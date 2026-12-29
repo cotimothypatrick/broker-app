@@ -16,7 +16,7 @@ module.exports = function google({ version = 2 } = {}) {
     const say = (o, status = 200) => rt.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: Buffer.isBuffer(o) ? o : JSON.stringify(o) });
     if (m === 'OPTIONS') return rt.fulfill({ status: 204, headers: cors });
     if (u.hostname === 'script.google.com') { const b = q.postData(); calls.push('script:' + JSON.parse(b).action); return rt.fulfill({ headers: cors, contentType: 'application/json', body: g.doPost({ postData: { contents: b } }).t }); }
-    if (u.hostname === 'generativelanguage.googleapis.com') { calls.push('ai'); G.prompt = q.postDataJSON().contents[0].parts[0].text; return say({ candidates: [{ content: { parts: [{ text: JSON.stringify(/^These/.test(G.prompt) ? { kinds: G.kinds(q.postDataJSON().contents[0].parts.length - 1) } : { updates: G.answer(G.prompt) }) }] } }] }); }
+    if (u.hostname === 'generativelanguage.googleapis.com') { calls.push('ai'); G.prompt = q.postDataJSON().contents[0].parts[0].text; return say({ candidates: [{ content: { parts: [{ text: JSON.stringify(/^This is a screenshot/.test(G.prompt) ? G.chat() : /^These/.test(G.prompt) ? { kinds: G.kinds(q.postDataJSON().contents[0].parts.length - 1) } : { updates: G.answer(G.prompt) }) }] } }] }); }
     if (q.headers().authorization !== 'Bearer TOKEN2') return say({}, 401);
     calls.push(m + ' ' + u.pathname);
     if (u.pathname.endsWith('/generateIds')) return say({ ids: Array.from({ length: 50 }, () => 'g' + ++n) });

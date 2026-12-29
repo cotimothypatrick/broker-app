@@ -11,7 +11,8 @@ const VIAS = ['Viber', 'WhatsApp', 'Telegram', 'Messenger', 'Instagram', 'WeChat
 const HOLDERS = ['Individual/s', 'Corporation'], DOC_KINDS = ['TCT', 'CCT', 'Tax Declaration', 'Tax Receipt', 'Lot Plan', 'Screenshot', 'Other'];
 const titleOf = l => [caps(l.titleNote), l.titleHolder && 'under ' + (l.titleHolder === 'Corporation' ? 'a corporation' : 'individual/s')].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase());
 const LAND_TITLES = ['Clean title', 'Mortgaged', 'Being transferred', 'Estate or inherited', 'Tax declaration only'];
-const fullAddress = l => [l.unit, l.address].filter(Boolean).join(', '), where = l => [l.village, l.brgy, l.city].filter(Boolean).join(', ');
+// Block and lot stand in for the house number when there is none.
+const atHouse = l => /\d/.test((l.address || '').replace(/\b\d{1,3}(?:st|nd|rd|th)\b/gi, '')), fullAddress = l => [l.unit, !atHouse(l) && l.block, l.address].filter(Boolean).join(', '), where = l => [l.village, l.brgy, l.city].filter(Boolean).join(', ');
 // Every detail a listing can have: its name, whether it is a number, and how it reads in a short message.
 const FIELDS = {
   lot: ['Lot Area', 1, v => v + ' sqm lot', ' sqm'], floor: ['Floor Area', 1, v => v + ' sqm floor', ' sqm'], beds: ['Bedrooms', 1, v => v + 'BR'], baths: ['Toilet & Bath', 1, v => v + 'T&B'], powder: ['Powder Room', 1, v => plural(v, 'Powder Room')], maid: ['Maid’s Room', 1, v => plural(v, 'Maid’s Room')], cars: ['Parking', 1, v => v + '-Car Parking', ' cars'],
@@ -58,7 +59,10 @@ const back = () => history.length > 1 ? history.back() : go('today');
 const btn = (text, onclick, cls = 'main', icon) => h('button', { type: 'button', class: cls, onclick }, icon && ic(icon), h('span', {}, text));
 const iconBtn = (icon, label, onclick) => h('button', { type: 'button', class: 'icon', 'aria-label': label, onclick }, ic(icon));
 let toastTimer;
-function toast(text) { $('toast').textContent = text; $('toast').className = 'on'; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').className = ''; }, 4500); }
+function toast(text, action, act) {
+  const hide = () => { $('toast').className = ''; };
+  $('toast').replaceChildren(text, ...(action ? [h('button', { type: 'button', onclick: () => { hide(); act(); } }, action)] : [])); $('toast').className = action ? 'on act' : 'on'; clearTimeout(toastTimer); toastTimer = setTimeout(hide, action ? 10000 : 4500);
+}
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const short = p => !p ? 'No price yet' : p >= 1e6 ? '₱' + (p / 1e6).toFixed(p % 1e6 ? 2 : 0).replace(/(\.\d)0$/, '$1') + 'M' : '₱' + p.toLocaleString('en-US');
 const full = p => '₱' + Number(p).toLocaleString('en-US');
@@ -176,7 +180,7 @@ function viewListings() {
     if (!chips.includes(filter)) filter = 'All';
     chipBar.replaceChildren(...chips.map(c => h('button', { type: 'button', 'aria-pressed': String(c === filter), onclick: () => { filter = c; draw(); } }, c)));
     const words = Parse.flat(query).split(' ').filter(Boolean);
-    const show = all.filter(l => (filter === 'Sold or off' ? !active(l) : active(l)) && (['All', 'Sold or off'].includes(filter) || (filter === 'Lots' ? l.type === 'Lot' : filter === 'Houses' ? ['House and lot', 'Townhouse'].includes(l.type) : (l.village || l.brgy) === filter)) && words.every(w => Parse.flat([Data.title(l), l.type, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, short(l.price), l.lot, l.remarks].join(' ')).includes(w)));
+    const show = all.filter(l => (filter === 'Sold or off' ? !active(l) : active(l)) && (['All', 'Sold or off'].includes(filter) || (filter === 'Lots' ? l.type === 'Lot' : filter === 'Houses' ? ['House and lot', 'Townhouse'].includes(l.type) : (l.village || l.brgy) === filter)) && words.every(w => Parse.flat([Data.title(l), l.type, l.block, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, short(l.price), l.lot, l.remarks].join(' ')).includes(w)));
     box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, short(l.price)), h('span', {}, Data.title(l)), h('small', {}, active(l) ? [l.type && l.address && kind(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : l.status === 'sold' ? 'Sold' : 'Off the market'))));
     if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap Add and paste one the way you received it.'));
     foot.replaceChildren(...(picked ? [btn(picked.size ? `Send ${plural(picked.size, 'listing')}` : 'Pick the listings to send', () => { if (picked.size) { const ids = [...picked]; picked = null; go('send-' + ids.join(',')); } }), btn('Cancel', () => { picked = null; draw(); }, 'plain')] : []));
@@ -195,7 +199,7 @@ function viewListing(id) {
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 1 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Swipe to see them.'),
     h('h1', { class: 'price' }, l.price ? full(l.price) : 'No price yet'), h('p', { class: 'lead' }, [kind(l), where(l)].filter(Boolean).join(', '), !active(l) && (l.status === 'sold' ? ' (sold)' : ' (off the market)')),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
-    facts([...fieldsOf(l).map(k => [nameOf(k, l), valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
+    facts([...fieldsOf(l).map(k => [nameOf(k, l), valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Gross', l.gross && 'Yes'], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
       ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
     fit.length > 0 && [h('h2', {}, 'Buyers this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
     documents(l),
@@ -265,7 +269,7 @@ function form(id, d, waiting) {
   const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
   const read = () => {
     const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, span = k => { const m = F[k].value.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/); return m && +m[2] > +m[1] ? { [k]: +m[1], [k + 'Max']: +m[2] } : { [k + 'Max']: undefined }; }, at = F.unit.value.trim() ? { address: F.address.value.trim() } : Parse.split(F.address.value), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
-    return { type: F.type.value || undefined, v: 2, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
+    return { type: F.type.value || undefined, v: 2, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, gross: F.gross.checked || undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
   };
   const look = () => {
     const v = read(), hit = listings().filter(l => l.id !== id).map(l => [l, Parse.same(v, l)]).find(x => x[1]);
@@ -279,7 +283,7 @@ function form(id, d, waiting) {
   // Only a sure property photo joins the photos. The rest stays private until someone says otherwise.
   const source = h('div', {}), sorting = h('span', { class: 'mut', role: 'status', hidden: true }), groups = h('p', { class: 'mut', hidden: true }), isPhoto = p => p.sort?.kind === 'photo', isPdf = p => p.type === 'application/pdf';
   const mine = shownForm = {}, here = () => shownForm === mine, blobOf = p => new Blob([p.data], { type: p.type });
-  let job = null; const used = d.used ||= [];
+  let job = null; const used = d.used ||= [], tried = new Set(), toRead = p => p.sort?.kind === 'Screenshot' && !p.sort.ai && !tried.has(p.id);
   const keep = async p => { if (waiting.includes(p)) await Store.putPhoto(p); };
   function sortAll() {
     return job ??= (async () => {
@@ -298,6 +302,14 @@ function form(id, d, waiting) {
           const kinds = await AI.sort(jpegs, aiKey); for (const [i, k] of kinds.entries()) { unsure[i].sort = { ...unsure[i].sort, kind: k, sure: k !== 'Other', asked: true }; await keep(unsure[i]); }
         } catch {}
       }
+      // With a Google AI key, screenshots are read again by Google, which reads busy chats far better.
+      const chats = aiKey ? waiting.filter(toRead).slice(0, 10) : []; let offline = false;
+      for (const [i, p] of chats.entries()) {
+        if (!here()) break; sorting.textContent = `Google AI is reading ${chats.length > 1 ? `screenshot ${i + 1} of ${chats.length}` : 'the screenshot'}…`;
+        try { const got = await AI.chat(await base64(await Data.small(blobOf(p), b => 1080 / b.width)), aiKey); p.sort = { ...p.sort, ...got, ai: true }; const at = used.indexOf(p.id); if (at >= 0) used.splice(at, 1); await keep(p); }
+        catch (e) { offline = e.message; tried.add(p.id); }
+      }
+      if (offline) toast(offline + '. Your phone read the screenshot instead, so check it closely.');
       sorting.hidden = true; job = null; if (!here()) return; drawThumbs();
       if (failed) toast('Some pictures could not be sorted, so they are under Documents. Tap one to change it.');
       if (!id) takeDetails();
@@ -310,6 +322,10 @@ function form(id, d, waiting) {
     const use = text => {
       used.push(...fresh.map(p => p.id));
       source.replaceChildren(h('details', { open: true }, h('summary', {}, 'Check the numbers against the picture'), h('div', { class: 'seen', tabindex: 0 }, fresh.map(p => h('img', { src: URL.createObjectURL(blobOf(p)), alt: 'The screenshot that was read' })))));
+      if (fresh.some(p => p.sort.link) && !F.pin.value) source.append(h('p', { class: 'mut' }, 'There is a map link in the picture. One wrong letter would open another place, so please copy it from the chat and paste it in Google Maps link.'));
+      if (!aiKey) source.append(h('p', { class: 'mut' }, 'Your phone read this by itself, and can miss words. ', h('a', { href: '#ai' }, 'Let Google AI read screenshots')));
+      // A better reading replaces the first one.
+      if (d.seen) F.raw.value = F.raw.value.replace(d.seen, ''); if (d.seenName && F.source.value === d.seenName) F.source.value = d.source = ''; d.seen = text; d.seenName = name;
       F.raw.value = d.raw = [F.raw.value.trim(), text].filter(Boolean).join('\n\n'); fill(); d.auto = auto; if (name && !F.source.value) F.source.value = d.source = name; F.raw.style.height = Math.min(320, F.raw.scrollHeight) + 'px';
       toast('Filled in from the screenshot. Please check the details before saving.');
     };
@@ -340,6 +356,15 @@ function form(id, d, waiting) {
     const photos = waiting.filter(isPhoto), papers = waiting.filter(p => !isPhoto(p)).map(p => ({ ...p, kind: p.sort.kind === 'Other' && !isPdf(p) ? '' : p.sort.kind, check: !p.sort.sure }));
     if (photos.length) await Data.attach(l, photos); if (papers.length) await Data.attach(l, papers, 'docs');
   }
+  // Empties this form only. Saved listings, Drive and the Gallery are not touched.
+  async function clearAll() {
+    const was = d, pics = waiting; if (!pics.length && !Object.values(d).some(x => Array.isArray(x) ? x.length : x && typeof x === 'object' ? Object.keys(x).length : x)) return toast('There is nothing to clear.');
+    waiting = []; draft = null; for (const p of pics) await Store.removePhoto(p.id); await render(); scrollTo(0, 0);
+    toast('Cleared.', 'Undo', async () => {
+      for (const p of pics) await Store.putPhoto(p);
+      draft = was; if (location.hash === '#add') await render(); else go('add');
+    });
+  }
   const old = h('div', { hidden: true }, id ? '' : btn('Add these to a listing I already have', () => {
     const finish = l => async () => { closeSheet(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
     sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, Data.title(l)), h('small', {}, [short(l.price), sizes(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
@@ -354,17 +379,19 @@ function form(id, d, waiting) {
   F.titleHolder = choose(HOLDERS, d.titleHolder, 'Not sure'); F.titleHolder.onchange = () => { d.titleHolder = F.titleHolder.value; };
   F.titleNote = choose([...new Set([...LAND_TITLES, ...(d.titleNote ? [d.titleNote] : [])])].map(t => [t, caps(t)]), d.titleNote, 'Not sure'); F.titleNote.onchange = () => { d.titleNote = F.titleNote.value; };
   F.nego = h('input', { type: 'checkbox', checked: !!d.nego, onchange: () => { d.nego = F.nego.checked; } });
+  F.gross = h('input', { type: 'checkbox', checked: !!d.gross, onchange: () => { d.gross = F.gross.checked; } });
   const money = k => { const i = inp(k, { inputmode: 'text', placeholder: '85M' }); if (typeof d[k] === 'number') i.value = d[k].toLocaleString('en-US'); return i; };
   const fill = () => {
     const got = Parse.read(F.raw.value);
     for (const k of Object.keys(auto)) if (!(k in got) && d[k] === auto[k]) { delete d[k]; }
     for (const [k, v] of Object.entries(got)) if (d[k] === undefined || d[k] === '' || d[k] === auto[k]) { d[k] = v; }
     auto = got;
-    for (const k of Object.keys(F)) { if (k === 'raw') continue; if (k === 'nego') F.nego.checked = !!d.nego; else F[k].value = typeof d[k] === 'number' && /rice/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
+    for (const k of Object.keys(F)) { if (k === 'raw') continue; if (k === 'nego' || k === 'gross') F[k].checked = !!d[k]; else F[k].value = typeof d[k] === 'number' && /rice/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
     range('lot'); range('floor'); look(); layout();
   };
   // Typing "Dasma" or "GH West" is enough. The barangay and city follow, unless they are filled in already.
   const settle = () => {
+    const b = Parse.blockOf(F.address.value); if (b) { if (!F.block.value.trim()) F.block.value = d.block = b; F.address.value = d.address = Parse.noBlock(F.address.value); }
     const v = F.village.value.trim(), k = v && Places.find(v, true); if (k) F.village.value = d.village = k.village;
     if (Places.isAH(F.brgy.value) && F.address.value.trim()) F.address.value = d.address = Places.street(F.address.value);
     for (const [n, x] of Object.entries(Places.complete({ village: d.village, brgy: F.brgy.value.trim(), city: F.city.value.trim(), address: F.address.value }))) F[n].value = d[n] = x;
@@ -373,9 +400,9 @@ function form(id, d, waiting) {
   let auto = d.auto || {}, typeAsked = false;
   if (!id) F.raw = h('textarea', { rows: 3, 'aria-label': 'Message', value: d.raw || '', placeholder: 'Paste the message, or add photos and screenshots', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; } });
   if (F.raw) F.raw.onpaste = e => { const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
-  const out = [bar(id ? 'Edit listing' : 'New listing'), h('div', { class: 'composer' }, thumbs, F.raw, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), id && h('span', { class: 'mut' }, 'Add photos or documents'), sorting)), groups, old, source, ask, placeAsk, warn,
-    h('h2', {}, id ? 'Details' : 'Filled in for you'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('label', { class: 'check' }, F.nego, 'Price is negotiable'),
-    h('div', { class: 'pair unit' }, field('Unit', inp('unit', { placeholder: 'D' })), field('Street address', inp('address', { placeholder: '123 Sample St.' }))), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Google Maps link', inp('pin', { inputmode: 'url' }))),
+  const out = [bar(id ? 'Edit listing' : 'New listing', !id && h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), h('div', { class: 'composer' }, thumbs, F.raw, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), id && h('span', { class: 'mut' }, 'Add photos or documents'), sorting)), groups, old, source, ask, placeAsk, warn,
+    h('h2', {}, id ? 'Details' : 'Filled in for you'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('div', { class: 'pair' }, h('label', { class: 'check' }, F.nego, 'Negotiable'), h('label', { class: 'check' }, F.gross, 'Gross price')),
+    h('div', { class: 'pair unit' }, field('Unit', inp('unit', { placeholder: 'D' })), field('Street address', inp('address', { placeholder: '123 Sample St.' }))), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Block and lot', inp('block', { placeholder: 'Block 1, Lot 2' }))), field('Google Maps link', inp('pin', { inputmode: 'url' })),
     details,
     h('h2', {}, 'Who gave it to you?'), h('div', { class: 'pair' }, field('Name', inp('source', { list: 'people', onchange: () => { const p = person(F.source.value); if (p?.via && !F.via.value) { F.via.value = d.via = p.via; } } })), field('Where you talk', F.via)),
     h('details', { open: !!(id && (d.titleNote || d.titleHolder || d.lastPrice || d.remarks)) }, h('summary', {}, 'Land title and private details'), field('Whose name is the TCT under?', F.titleHolder), field('What is the status of the land title?', F.titleNote, 'Hidden unless you tick it when sending.'), field('What is the lowest price the owner will take?', money('lastPrice'), 'Private. The app never sends this.'), field('Private notes', inp('remarks'))), people(),
@@ -395,7 +422,7 @@ function form(id, d, waiting) {
     }))];
   if (id && F.type) for (const k of ['price', 'lastPrice']) if (d[k]) F[k].value = Number(d[k]).toLocaleString('en-US');
   for (const k of ['village', 'brgy', 'address']) F[k].onchange = settle;
-  drawThumbs(); if (id) settle(); else look(); layout(); if (waiting.some(p => !p.sort)) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
+  drawThumbs(); if (id) settle(); else look(); layout(); if (waiting.some(p => !p.sort || (aiKey && !id && toRead(p)))) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
   return out;
 }
 
@@ -409,18 +436,19 @@ const CLOSING = 'Message me for more details or to schedule a viewing.';
 const me = () => Data.get('me') || {};
 const ending = () => [me().closing ?? CLOSING, me().sign].filter(Boolean).join('\n\n');
 // How much of the location to give. It starts at the village or barangay every time.
-const PLACES = [['full', 'Full Address', l => l.address], ['street', 'Street Only', l => streetOf(l.address)], ['village', 'Village', l => l.village], ['brgy', 'Barangay', l => l.brgy], ['city', 'City Only', l => l.city]];
+const PLACES = [['full', 'Full Address', l => l.address || l.block], ['street', 'Street Only', l => streetOf(l.address)], ['village', 'Village', l => l.village], ['brgy', 'Barangay', l => l.brgy], ['city', 'City Only', l => l.city]];
 function streetOf(address = '') {
   const kind = '(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|extension|ext|highway|hwy)\\b\\.?';
   const numbered = address.match(new RegExp('\\b\\d+(?:st|nd|rd|th)\\s+' + kind, 'i'));
   if (numbered) return numbered[0];
+  const bare = Parse.noBlock(address).match(/^#?\d{1,5}[a-z]?\s+([a-zñ][a-zñ.'’ -]*)$/i); if (bare) return bare[1].trim();
   const plain = address.replace(/\b(?:unit|blk|block|lot|no|house)\b\.?\s*#?\s*\w+(?:-\w+)*\b/gi, ',').replace(/#?\b\d[\w-]*/g, ',');
   return plain.match(new RegExp("[a-zñ][a-zñ.'’-]*(?:\\s+[a-zñ][a-zñ.'’-]*){0,4}?\\s+" + kind, 'i'))?.[0] || '';
 }
 function placeOf(l, level) {
   // Without a street or address on record it says less, never more.
   const parts = [], add = x => { if (x && !Parse.flat(parts.join(' ')).includes(Parse.flat(x))) parts.push(x); };
-  if (level === 'full') { add(l.unit); add(l.address); } if (level === 'street') add(streetOf(l.address));
+  if (level === 'full') { add(l.unit); if (!atHouse(l)) add(l.block); add(l.address); } if (level === 'street') add(streetOf(l.address));
   if (['full', 'street', 'village'].includes(level)) add(l.village);
   if (['full', 'street', 'brgy'].includes(level) || (level === 'village' && !l.village)) add(l.brgy);
   add(l.city);
@@ -429,7 +457,7 @@ function placeOf(l, level) {
 function message(ls, on, style, closing, level = 'village') {
   const has = (k, l) => on[k] && (k !== 'each' || on.price) && PARTS.find(p => p[0] === k)[3](l), value = (k, l) => FIELDS[k][2] ? FIELDS[k][2](['lot', 'floor'].includes(k) ? size(k, l) : caps(l[k])) : nice(l[k]);
   const place = l => placeOf(l, level);
-  const nego = l => l.nego ? ' negotiable' : '', join = (a, by) => a.filter(Boolean).join(by);
+  const nego = l => (l.gross ? ' gross' : '') + (l.nego ? (l.gross ? ', negotiable' : ' negotiable') : ''), join = (a, by) => a.filter(Boolean).join(by);
   const one = (l, i) => {
     const no = i === undefined ? '' : i + 1 + '. ', ks = fieldsOf(l).filter(k => has(k, l)), extra = [has('titleNote', l) && 'Title: ' + titleOf(l), has('pin', l) && 'Map: ' + l.pin];
     const slots = k => k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l), sizing = ks.filter(k => ['lot', 'floor'].includes(k));
@@ -607,9 +635,9 @@ function viewUpdate() {
 }
 function viewAI() {
   const key = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: '' });
-  return [bar('Messy notes'), h('p', {}, 'Google’s free AI reads your note and suggests updates. It also takes a second look at pictures the app could not sort by itself. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses or your property photos, only the pictures it could not sort, which can include titles.'),
-    h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'Get a key'), h('p', {}, 'Choose Create API key, then copy it.'), h('a', { class: 'button', href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Open Google AI Studio')), h('li', {}, h('b', {}, 'Paste it here'), key,
-      btn('Save the key', async () => { const k = key.value.trim(); if (!/^[\w.-]{20,200}$/.test(k)) return toast('That does not look like a full key.'); aiKey = k; await Store.set('ai', k); toast('Saved.'); go('note'); }))), aiKey && btn('Remove the key', async () => { aiKey = ''; await Store.set('ai', undefined); toast('Removed.'); render(); }, 'plain')];
+  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads your chat screenshots and messy notes, and takes a second look at pictures the app could not sort. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send chat screenshots as they are, with the names and messages in them, and pictures it could not sort, which can include titles.'),
+    h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'Get a key'), h('p', {}, 'Sign in and accept the terms. If a key is already there, copy it. If not, tap Create API key, then copy it.'), h('a', { class: 'button', href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Open Google AI Studio')), h('li', {}, h('b', {}, 'Paste it here'), key,
+      btn('Save the key', async () => { const k = key.value.trim(); if (!/^[\w.-]{20,500}$/.test(k)) return toast('That does not look like a full key.'); aiKey = k; await Store.set('ai', k); toast('Saved.'); go(draft?.seen ? 'add' : 'note'); }))), aiKey && btn('Remove the key', async () => { aiKey = ''; await Store.set('ai', undefined); toast('Removed.'); render(); }, 'plain')];
 }
 
 // Moves listings saved by the first version into the separate address fields, and adds what that version missed.

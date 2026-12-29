@@ -103,8 +103,8 @@ const Data = (() => {
   }
 
   // ---- photos ----
-  async function small(blob) {
-    const bmp = await createImageBitmap(blob), k = Math.min(1, 720 / Math.max(bmp.width, bmp.height));
+  async function small(blob, fit = b => 720 / Math.max(b.width, b.height)) {
+    const bmp = await createImageBitmap(blob), k = Math.min(1, fit(bmp));
     const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
     return new Promise(ok => c.toBlob(ok, 'image/jpeg', .82));
@@ -245,7 +245,7 @@ const Data = (() => {
 
   // The short name you see in the app: the address if there is one, or else the type and place.
   const title = l => {
-    const street = (l.address || '').split(',')[0].trim(), unit = (l.unit || '').replace(/^unit\s*/i, '');
+    const road = (l.address || '').split(',')[0].trim(), street = /\d/.test(road) ? road : [l.block, road].filter(Boolean).join(', '), unit = (l.unit || '').replace(/^unit\s*/i, '');
     if (street) return !unit ? street : /^#?\d+\s/.test(street) && /^[a-z]$/i.test(unit) ? street.replace(/^(#?\d+)\s+/, `$1-${unit} `) : `Unit ${unit}, ${street}`;
     return l.title || [l.type === 'House and lot' ? 'House and Lot' : l.type || 'Property', l.village || l.brgy || l.area || l.city].filter(Boolean).join(', ');
   };

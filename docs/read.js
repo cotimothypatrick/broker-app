@@ -7,20 +7,27 @@ const Reader = (() => {
   const tidy = t => t.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/(^|[\s,.(])[|l](?=\s+[a-z])/g, '$1I').replace(/\s*[|\\_~«»<>]+\s*$/g, '').replace(/^\s*[|\\_~«»<>]+\s*/g, '')
     .replace(/\bs[qg9]{1,2}\.?\s?m\b/gi, 'sqm').replace(/[#£€¥](?=\d{1,3}(?:,\d{3})+|\d[\d.]*\s*[mk]\b)/gi, '₱').replace(/\s+/g, ' ').trim();
 
+  // Buttons, link previews and links. A link in a picture is never used: one wrong letter opens another place.
+  const LINK = /^\W*(?:https?:\/*\S*|\S*(?:goo\.gl|maps\.app)\S*|\/\S{6,})\W*$/i, BUTTON = /^\W*(?:message|type a message|suggest replies|google maps|forwarded(?: message)?|read more|see more|edited|(?:\d+ )?unread messages?|reply|share|aa)\W*$/i;
   // Takes lines with their positions. Gives whole messages, newest first, with wrapped lines joined again.
   function messages(lines, width) {
-    const out = []; let now = [], name = '', timed = false;
+    const out = []; let now = [], name = '', timed = false, link = false;
+    // Words inside a map or a photo come out unsure, or much smaller than the chat itself.
+    const wide = l => l.letter || (l.x1 - l.x0) / Math.max(1, l.text.trim().length), sizes = lines.filter(l => l.confidence >= 85 && l.text.trim().length > 7).map(wide).sort((a, b) => a - b), usual = sizes[sizes.length >> 1] || 0;
+    const unclear = l => l.confidence < 62 || (l.confidence < 78 && /[©®{}=<>@§¢¥]/.test(l.text)) || (l.text.trim().length > 7 && wide(l) < usual * .75);
     const end = () => { if (now.length) out.push(now); now = []; };
     lines.forEach((l, i) => {
       const text = tidy(l.text);
-      if (i < 8 && !out.length && SEEN.test(text)) { name = now.map(x => x.text).pop() || ''; now = []; return; }
+      if (i < 8 && !out.length && SEEN.test(text)) { name = tidy(lines[i - 1]?.head ?? lines[i - 1]?.text ?? ''); now = []; return; }
       if (DAY.test(text)) return end();
-      const t = text.match(TIME), rest = t ? text.slice(0, t.index).trim() : text;
-      if ((rest.match(/[a-zñ0-9]/gi) || []).length > 1 && !(l.confidence < 40)) now.push({ ...l, text: rest });
+      if (!(l.confidence < 62) || /https?:|goo\.gl/i.test(text)) if (LINK.test(text)) { link = true; return; }
+      if (BUTTON.test(text)) return;
+      const t = !(l.confidence < 50) && text.match(TIME), rest = t ? text.slice(0, t.index).trim() : text;
+      if ((rest.match(/[a-zñ0-9]/gi) || []).length > 1 && !unclear(l)) now.push({ ...l, text: rest });
       if (t) { timed = true; end(); }
     });
     end();
-    const texts = out.map(m => {
+    const mine = new Set(), texts = out.map(m => {
       const right = Math.max(...m.map(l => l.x1), ...out.filter(o => Math.abs(o[0].x0 - m[0].x0) < width * .03).flat().map(l => l.x1));
       let s = '';
       m.forEach((l, i) => {
@@ -30,12 +37,15 @@ const Reader = (() => {
         const wrapped = !gap && p.x1 + (l.first || 0) + tall * .3 > right * .985 && !/^[-•*]/.test(l.text);
         s += (gap ? '\n\n' : wrapped ? ' ' : '\n') + l.text;
       });
+      // Your own messages sit on the right.
+      if (m[0].x0 > width * .22) mine.add(s);
       return s;
     }).filter((t, i, a) => a.indexOf(t) === i);
     const info = t => Object.keys(Parse.listing(t)).some(k => k !== 'remarks' && k !== 'priceNote') || Parse.perSqm(t);
     const useful = texts.filter(t => info(t) || !(CHAT.test(t) || t.split(/\s+/).length < 3));
     name = name.replace(/^[^a-zñ]+|[^a-zñ.)]+$/gi, '').replace(/,?\s*(?:19|20)\d\d$/, '').trim();
-    return { name: /[a-z]{2}/i.test(name) ? name : '', messages: (timed ? useful.reverse() : useful).filter((t, i, a) => info(t) || a.length > 1 || t.length > 20) };
+    const told = useful.filter(info); if (told.length && told.every(t => mine.has(t))) name = '';
+    return { link, name: /[a-z]{2}/i.test(name) ? name : '', messages: (timed ? useful.reverse() : useful).filter((t, i, a) => info(t) || a.length > 1 || t.length > 20) };
   }
   // Messages about the same property stay together. A different village, address or lot size starts another one.
   function group(list) {
@@ -71,7 +81,9 @@ const Reader = (() => {
   async function look(w, blob, max, turn) {
     const c = await prepare(blob, max, turn), { data } = await w.recognize(c, {}, { blocks: true });
     const raw = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).filter(l => l.words.length), words = raw.flatMap(l => l.words);
-    const lines = raw.map(l => ({ text: l.text, confidence: l.confidence, ...l.bbox, first: l.words[0].bbox.x1 - l.words[0].bbox.x0, x1: Math.max(...l.words.filter(x => /[a-z0-9]/i.test(x.text)).map(x => x.bbox.x1), l.bbox.x0) }));
+    // The part of a line with the most letters, so buttons beside a name are left out.
+    const head = l => { const runs = []; l.words.forEach((x, i) => { const p = l.words[i - 1]; if (!p || x.bbox.x0 - p.bbox.x1 > (l.bbox.y1 - l.bbox.y0) * .7) runs.push([]); runs[runs.length - 1].push(x.text); }); return runs.map(r => r.join(' ')).sort((a, b) => (b.match(/[a-zñ]/gi) || []).length - (a.match(/[a-zñ]/gi) || []).length)[0]; };
+    const lines = raw.map(l => ({ text: l.text, head: head(l), letter: l.words.reduce((n, x) => n + x.bbox.x1 - x.bbox.x0, 0) / l.words.reduce((n, x) => n + x.text.length, 0), confidence: l.confidence, ...l.bbox, first: l.words[0].bbox.x1 - l.words[0].bbox.x0, x1: Math.max(...l.words.filter(x => /[a-z0-9]/i.test(x.text)).map(x => x.bbox.x1), l.bbox.x0) }));
     return { lines, width: c.width, all: words.length, clear: words.filter(x => x.confidence > 60 && /^\W*[a-z]{3,}\W*$/i.test(x.text)).length, text: raw.map(l => l.text).join(' ').replace(/\s+/g, ' ') };
   }
   const PAPERS = [
@@ -98,10 +110,12 @@ const Reader = (() => {
       if (!kind) {
         const m = messages(f.lines, f.width), list = group(m.messages);
         const full = list.filter(t => Object.keys(Parse.listing(t)).filter(k => !['remarks', 'priceNote'].includes(k)).length >= 3);
-        if (full.length) return { kind: 'Screenshot', sure: true, name: m.name, listings: list };
-        if (m.name || f.lines.filter(l => TIME.test(l.text)).length > 1) return { kind: 'Screenshot', sure: true, name: m.name, listings: [] };
+        if (full.length) return { kind: 'Screenshot', sure: true, name: m.name, link: m.link, listings: list };
+        if (m.name || f.lines.filter(l => TIME.test(l.text)).length > 1) return { kind: 'Screenshot', sure: true, name: m.name, link: m.link, listings: [] };
       }
     }
+    // A map of the lots, with its block numbers.
+    if (!kind && /\b(?:blk|block)\b/i.test(r.text)) kind = 'Lot Plan';
     return { kind: kind || 'Other', sure: !!kind };
   }
   // One picture at a time. The reader is put away after a minute without work.
