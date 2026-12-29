@@ -2,15 +2,15 @@ const TYPES = ['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'];
 const ROLES = ['Buyer', 'Owner', 'Cobroker', 'Past client', 'Other'];
 // Every detail a listing can have: its name, whether it is a number, and how it reads in a short message.
 const FIELDS = {
-  lot: ['Lot area', 1, v => v + ' sqm lot', ' sqm'], floor: ['Floor area', 1, v => v + ' sqm floor', ' sqm'], beds: ['Bedrooms', 1, v => v + 'BR'], baths: ['Toilet & bath', 1, v => v + 'T&B'], powder: ['Powder room', 1, v => v + ' powder'], maid: ['Maid’s room', 1, v => v + ' maid’s'], cars: ['Parking / garage', 1, v => v + '-car garage', ' cars'],
-  floors: ['Number of floors', 1, v => v + (v === 1 ? ' storey' : ' storeys')], condition: ['Age or condition', 0], furnish: ['Furnishing', 0], building: ['Building', 0], level: ['Floor level', 0], dues: ['Monthly dues', 1, v => 'dues ' + full(v)],
-  front: ['Frontage', 1, v => v + ' m frontage', ' m'], shape: ['Shape', 0], facing: ['Facing', 0, v => 'facing ' + v.toLowerCase()], zoning: ['Zoning', 0], tenants: ['Tenants or income', 0],
+  lot: ['Lot area', 1, v => v + ' sqm lot', ' sqm'], floor: ['Floor area', 1, v => v + ' sqm floor', ' sqm'], beds: ['Bedrooms', 1, v => v + 'BR'], baths: ['Toilet & bath', 1, v => v + 'T&B'], powder: ['Powder room', 1, v => plural(v, 'Powder Room')], maid: ['Maid’s room', 1, v => plural(v, 'Maid’s Room')], cars: ['Garage', 1, v => v + '-Car Garage', ' cars'],
+  floors: ['Number of floors', 1, v => plural(v, 'Storey')], condition: ['Age or condition', 0], furnish: ['Furnishing', 0], building: ['Building', 0], level: ['Floor level', 0], dues: ['Monthly dues', 1, v => 'Dues ' + full(v)],
+  front: ['Frontage', 1, v => v + ' m Frontage', ' m'], shape: ['Shape', 0], facing: ['Facing', 0, v => 'Facing ' + v], zoning: ['Zoning', 0], tenants: ['Tenants or income', 0],
 };
 const HOUSE = ['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'condition', 'furnish'];
 const BY_TYPE = { '': ['lot', 'floor', 'beds', 'baths', 'cars'], Lot: ['lot', 'front', 'shape', 'facing'], 'House and lot': HOUSE, Townhouse: HOUSE, Condo: ['building', 'level', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'furnish', 'dues'], Commercial: ['lot', 'floor', 'front', 'cars', 'zoning', 'tenants'] };
 // The usual fields for the type, then anything else that was filled in, so no detail is ever hidden.
 const fieldsOf = l => { const base = BY_TYPE[l.type || ''] || BY_TYPE['']; return [...base, ...Object.keys(FIELDS).filter(k => !base.includes(k) && l[k])]; };
-const nameOf = (k, l) => l.type === 'Condo' ? { floor: 'Unit area', cars: 'Parking slots' }[k] || FIELDS[k][0] : FIELDS[k][0];
+const nameOf = (k, l) => ({ Condo: { floor: 'Unit area', cars: 'Parking slots' }, Commercial: { cars: 'Parking' } })[l.type]?.[k] || FIELDS[k][0];
 const valueOf = (k, l) => !l[k] ? '' : k === 'dues' ? full(l[k]) : k === 'cars' ? plural(l[k], l.type === 'Condo' ? 'slot' : 'car') : FIELDS[k][1] ? Number(l[k]).toLocaleString('en-US') + (FIELDS[k][3] || '') : l[k];
 const each = l => l.type === 'Lot' && l.lot && l.price ? full(Math.round(l.price / l.lot)) : '';
 const DAY = 864e5, MAX = 30 * 1024 * 1024;
@@ -244,7 +244,7 @@ function form(id, d, waiting) {
   if (!id) F.raw = h('textarea', { rows: 4, value: d.raw || '', placeholder: 'Paste the message the way you received it', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; } });
   const out = [bar(id ? 'Edit listing' : 'New listing'), F.raw && field('Message', F.raw), warn,
     h('h2', {}, id ? 'Photos to add' : 'Photos, if you have them'), thumbs, old,
-    h('h2', {}, id ? 'Details' : 'Filled in for you'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('div', { class: 'pair' }, field('Area', inp('area', { placeholder: 'Addition Hills' })), field('City', inp('city'))),
+    h('h2', {}, id ? 'Details' : 'Filled in for you'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('div', { class: 'pair' }, field('Village or barangay', inp('area', { placeholder: 'Addition Hills' })), field('City', inp('city'))),
     details,
     h('details', { open: !!id }, h('summary', {}, 'More details'), field('Name for this listing', inp('title', { placeholder: 'Corner lot, Addition Hills' }), 'Buyers can see this, so leave the exact address out.'), h('label', { class: 'check' }, F.nego, 'Price is negotiable'),
       h('p', { class: 'mut' }, 'Hidden unless you choose to send them:'), field('Exact address', inp('address')), field('Google Maps link', inp('pin', { inputmode: 'url' })), field('Title details', inp('titleNote')), h('p', { class: 'mut' }, 'Never sent:'), field('Last price', money('lastPrice')), field('Who it came from', inp('source', { list: 'people' })), field('Private notes', inp('remarks'))), people(),
@@ -267,22 +267,42 @@ function form(id, d, waiting) {
 // ---- Send ----
 let sendTo = '';
 // Details that can go out. The ones marked 0 start hidden every single time.
-const PARTS = [['price', 'Price', 1, l => l.price], ['area', 'Area', 1, l => l.area || l.city], ...Object.entries(FIELDS).map(([k, f]) => [k, f[0], 1, l => l[k]]), ['each', 'Price per sqm', 1, each], ['photos', 'Photos', 1, l => l.photos?.length], ['address', 'Exact address', 0, l => l.address], ['pin', 'Map pin', 0, l => l.pin], ['titleNote', 'Title details', 0, l => l.titleNote]];
+const PARTS = [['price', 'Price', 1, l => l.price], ...Object.entries(FIELDS).map(([k, f]) => [k, f[0], 1, l => l[k]]), ['each', 'Price per sqm', 1, each], ['photos', 'Photos', 1, l => l.photos?.length], ['pin', 'Map pin', 0, l => l.pin], ['titleNote', 'Title details', 0, l => l.titleNote]];
 const STYLES = [['labels', 'Labels'], ['short', 'Short'], ['line', 'One line each']];
-const CLOSING = 'Message me for details or a viewing.';
-function message(ls, on, style, closing) {
-  const has = (k, l) => on[k] && PARTS.find(p => p[0] === k)[3](l), brief = (k, l) => k === 'floor' && l.type === 'Condo' ? l.floor + ' sqm' : k === 'cars' && l.type === 'Condo' ? plural(l.cars, 'parking slot') : FIELDS[k][2] ? FIELDS[k][2](FIELDS[k][1] ? l[k] : String(l[k])) : l[k];
-  const kind = l => ({ 'House and lot': 'House and Lot' })[l.type] || l.type || 'Property', place = l => on.area ? [l.area, l.city].filter(Boolean).join(', ') : '';
-  const cost = l => has('price', l) ? full(l.price) + (l.nego ? ' negotiable' : '') : '';
+const CLOSING = 'Message me for more details or to schedule a viewing.';
+// Your closing line and sign-off are kept in Drive with everything else, never in this public code.
+const me = () => Data.get('me') || {};
+const ending = () => [me().closing ?? CLOSING, me().sign].filter(Boolean).join('\n\n');
+// How much of the location to give. It starts at the village or barangay every time.
+const PLACES = [['full', 'Full address', l => l.address], ['street', 'Street only', l => streetOf(l.address)], ['area', 'Village or barangay', l => l.area], ['city', 'City only', l => l.city]];
+function streetOf(address = '') {
+  const kind = '(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|extension|ext|highway|hwy)\\b\\.?';
+  const numbered = address.match(new RegExp('\\b\\d+(?:st|nd|rd|th)\\s+' + kind, 'i'));
+  if (numbered) return numbered[0];
+  const plain = address.replace(/\b(?:unit|blk|block|lot|no|house)\b\.?\s*#?\s*\w+(?:-\w+)*\b/gi, ',').replace(/#?\b\d[\w-]*/g, ',');
+  return plain.match(new RegExp("[a-zñ][a-zñ.'’-]*(?:\\s+[a-zñ][a-zñ.'’-]*){0,4}?\\s+" + kind, 'i'))?.[0] || '';
+}
+function placeOf(l, level) {
+  // Without a street or address on record it says less, never more.
+  const parts = [], add = x => { if (x && !Parse.flat(parts.join(' ')).includes(Parse.flat(x))) parts.push(x); };
+  if (level === 'full') add(l.address); if (level === 'street') add(streetOf(l.address));
+  if (level !== 'city') add(l.area); add(l.city);
+  return parts;
+}
+function message(ls, on, style, closing, level = 'area') {
+  const has = (k, l) => on[k] && (k !== 'each' || on.price) && PARTS.find(p => p[0] === k)[3](l), value = (k, l) => FIELDS[k][2] ? FIELDS[k][2](l[k]) : l[k];
+  const cap = t => t.replace(/(^|[ /])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  const kind = l => l.type === 'House and lot' ? 'House and Lot' : l.type || 'Property', name = l => level !== 'city' && l.title || kind(l);
+  const place = l => placeOf(l, level).filter(x => !Parse.flat(name(l)).includes(Parse.flat(x)));
+  const nego = l => l.nego ? ' negotiable' : '', join = (a, by) => a.filter(Boolean).join(by);
   const one = (l, i) => {
-    const no = i === undefined ? '' : i + 1 + '. ', ks = fieldsOf(l).filter(k => has(k, l)), extra = [has('address', l) && 'Address: ' + l.address, has('titleNote', l) && 'Title: ' + l.titleNote, has('pin', l) && 'Map: ' + l.pin];
-    if (style === 'line') return no + [kind(l), on.area && (l.area || l.city)].filter(Boolean).join(', ') + ': ' + [...ks.filter(k => ['lot', 'floor', 'beds'].includes(k)).map(k => brief(k, l)), has('price', l) && short(l.price)].filter(Boolean).join(', ') + extra.filter(Boolean).map(x => '\n' + x).join('');
-    if (style === 'short') { const size = ks.filter(k => ['lot', 'floor'].includes(k)), rest = ks.filter(k => !size.includes(k)); return [no + (on.area && l.title || [kind(l), place(l)].filter(Boolean).join(', ')), size.map(k => brief(k, l)).join(' | '), rest.map(k => brief(k, l)).join(' | '), has('price', l) && short(l.price) + (l.nego ? ' negotiable' : '') + (has('each', l) ? ` (${each(l)} per sqm)` : ''), ...extra].filter(Boolean).join('\n'); }
-    const block = [[no + (ls.length > 1 ? '' : 'FOR SALE: ') + (on.area && l.title || kind(l)), place(l)], ks.map(k => nameOf(k, l).replace(/(^|[ /])([a-z])/g, (m, a, b) => a + b.toUpperCase()) + ': ' + valueOf(k, l)), [cost(l) && 'Price: ' + cost(l), has('each', l) && 'Price per sqm: ' + each(l)], extra];
-    return block.map(b => b.filter(Boolean).join('\n')).filter(Boolean).join('\n\n');
+    const no = i === undefined ? '' : i + 1 + '. ', ks = fieldsOf(l).filter(k => has(k, l)), extra = [has('titleNote', l) && 'Title: ' + l.titleNote, has('pin', l) && 'Map: ' + l.pin];
+    const slots = k => k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l), size = ks.filter(k => ['lot', 'floor'].includes(k));
+    if (style === 'line') { const at = place(l); return join([no + join([name(l), ...(at.length > 1 ? at.slice(0, -1) : at)], ', ') + ': ' + join([...size.map(k => l.type === 'Condo' ? l[k] + ' sqm' : value(k, l)), has('beds', l) && value('beds', l), has('price', l) && short(l.price)], ', '), ...extra], '\n'); }
+    if (style === 'short') return join([no + join([name(l), ...place(l)], ', '), size.map(k => cap(nameOf(k, l)) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !size.includes(k)).map(slots).join(' | '), has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), ...extra], '\n');
+    return join([join([no + (ls.length > 1 ? '' : 'FOR SALE: ') + name(l), place(l).join(', ')], '\n'), ks.map(k => cap(nameOf(k, l)) + ': ' + (k === 'cars' && l.type === 'Condo' ? l.cars : valueOf(k, l))).join('\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per sqm: ' + each(l)], '\n'), join(extra, '\n')], '\n\n');
   };
-  const body = ls.length > 1 ? 'FOR SALE\n\n' + ls.map(one).join(style === 'line' ? '\n' : '\n\n') : one(ls[0]);
-  return body + (closing ? '\n\n' + closing : '');
+  return join([ls.length > 1 ? 'FOR SALE\n\n' + ls.map(one).join(style === 'line' ? '\n' : '\n\n') : one(ls[0]), closing], '\n\n');
 }
 async function viewSend(ids) {
   const ls = ids.split(',').map(Data.get).filter(Boolean);
@@ -290,14 +310,16 @@ async function viewSend(ids) {
   const kept = await Store.get('parts') || {}, on = {}, has = PARTS.filter(p => ls.some(l => p[3](l)));
   // Private details always start hidden, even if they were sent last time.
   for (const [k, , d] of has) on[k] = d ? kept[k] !== false : false;
-  const many = ls.length > 1 ? 'styleMany' : 'styleOne', closing = await Store.get('closing') ?? CLOSING;
+  const many = ls.length > 1 ? 'styleMany' : 'styleOne', closing = ending(), levels = PLACES.filter(p => ls.some(p[2]));
+  let level = levels.some(p => p[0] === 'area') ? 'area' : 'city';
+  const places = h('div', { class: 'chips wrap' }), pickPlace = () => places.replaceChildren(...levels.map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(v === level), onclick: () => { level = v; edited = false; pickPlace(); draw(); } }, n)));
   let style = await Store.get(many) || (ls.length > 1 ? 'short' : 'labels');
   const styles = h('div', { class: 'chips' }), pickStyle = () => styles.replaceChildren(...STYLES.map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(v === style), onclick: () => { style = v; Store.set(many, v); edited = false; pickStyle(); draw(); } }, n)));
   let edited = false, files = null, wanted = 0;
   const text = h('textarea', { rows: 13, class: 'msg', 'aria-label': 'Message', oninput: () => { edited = true; } });
   const hidden = h('p', { class: 'mut' }), who = h('input', { type: 'text', value: sendTo, list: 'people', autocomplete: 'off', placeholder: 'Name or group' }), remind = h('input', { type: 'checkbox', checked: true }); sendTo = '';
   const count = ls.reduce((n, l) => n + (l.photos?.length || 0), 0);
-  const draw = () => { if (!edited) text.value = message(ls, on, style, closing); const off = has.filter(p => !on[p[0]] && !p[2]).map(p => p[1].toLowerCase()); hidden.textContent = off.length ? 'Hidden: ' + off.join(', ') + '.' : ''; };
+  const draw = () => { if (!edited) text.value = message(ls, on, style, closing, level); const off = has.filter(p => !on[p[0]] && !p[2]).map(p => p[1].toLowerCase()); hidden.textContent = off.length ? 'Hidden: ' + off.join(', ') + '.' : ''; };
   const load = () => {
     if (!on.photos || !count) { files = []; share.disabled = false; return; }
     const my = ++wanted; files = null; share.disabled = true; share.lastChild.textContent = 'Getting photos…';
@@ -305,7 +327,7 @@ async function viewSend(ids) {
   };
   const log = async () => {
     const name = who.value.trim(), p = name && await personFor(name);
-    for (const l of ls) await Data.save({ id: l.id }, o => ({ sent: [...(o.sent || []), { to: name, at: Date.now(), parts: has.filter(x => on[x[0]]).map(x => x[0]) }] }));
+    for (const l of ls) await Data.save({ id: l.id }, o => ({ sent: [...(o.sent || []), { to: name, at: Date.now(), parts: has.filter(x => on[x[0]]).map(x => x[0]).concat('place: ' + level) }] }));
     if (!p) return;
     await Data.save({ id: p.id, last: Date.now() });
     if (remind.checked && !tasks().some(t => t.person === p.id && t.type !== 'viewing')) { await Data.make('task', { type: 'followup', person: p.id, listing: ls[0].id, what: `Ask about ${ls.length > 1 ? plural(ls.length, 'listing') : Data.title(ls[0])}.`, date: inDays(2) }); return ' I will remind you in 2 days.'; }
@@ -320,10 +342,11 @@ async function viewSend(ids) {
   }, 'main', 'send');
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(text.value); await done('Copied. Paste it in any chat.'); } catch { text.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
   if (navigator.share) load();
-  draw(); pickStyle();
+  draw(); pickStyle(); pickPlace();
   return [bar(ls.length > 1 ? `Send ${ls.length} listings` : 'Send listing'), h('h2', { class: 'big' }, 'What should they see?'),
-    h('div', { class: 'ticks' }, has.map(([k, n, d]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on[k], onchange: async e => { on[k] = e.target.checked; edited = false; draw(); if (k === 'photos' && navigator.share) load(); if (d) { kept[k] = on[k]; await Store.set('parts', kept); } } }), (FIELDS[k] && ls.length === 1 ? nameOf(k, ls[0]) : n) + (k === 'photos' ? ` (${count})` : '')))),
-    h('h2', {}, 'Message'), styles, text, hidden, people(), field('Sending to (optional)', who), h('label', { class: 'check' }, remind, 'Remind me to follow up in 2 days'), h('div', { class: 'foot two' }, copy, navigator.share && share)];
+    h('div', { class: 'ticks' }, has.map(([k, n, d]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on[k], id: 'part-' + k, disabled: k === 'each' && !on.price, onchange: async e => { on[k] = e.target.checked; edited = false; draw(); if (k === 'price' && $('part-each')) $('part-each').disabled = !on.price; if (k === 'photos' && navigator.share) load(); if (d) { kept[k] = on[k]; await Store.set('parts', kept); } } }), (FIELDS[k] && ls.length === 1 ? nameOf(k, ls[0]) : n) + (k === 'photos' ? ` (${count})` : '')))),
+    levels.length > 0 && [h('h2', {}, 'Location'), places],
+    h('h2', {}, 'Message'), styles, text, hidden, !me().sign && h('p', {}, h('a', { href: '#settings' }, 'Add your name and number to every message')), people(), field('Sending to (optional)', who), h('label', { class: 'check' }, remind, 'Remind me to follow up in 2 days'), h('div', { class: 'foot two' }, copy, navigator.share && share)];
 }
 
 // ---- People ----
@@ -427,11 +450,12 @@ function viewConnect() {
       b.disabled = false;
     } }, field('Web app address, or the code from another device', code), msg, b)];
 }
-async function viewSettings() {
-  const s = Data.status, closingBox = h('textarea', { rows: 2, 'aria-label': 'Last line of your messages', value: await Store.get('closing') ?? CLOSING });
-  return [bar('Settings'), h('h2', {}, 'Google Drive'), h('p', {}, s.old ? 'Photos are saving to Drive. Your listings, people and notes are only on this device until you do one short update.' : s.sync === 'error' ? 'Not up to date. ' + s.error + '.' : s.sync === 'done' ? 'Everything is saved in Drive.' : 'Checking…'),
+const driveState = () => { const s = Data.status; return s.old ? 'Photos are saving to Drive. Your listings, people and notes are only on this device until you do one short update.' : s.sync === 'error' ? 'Not up to date. ' + s.error + '.' : s.sync === 'done' ? 'Everything is saved in Drive.' : 'Checking…'; };
+function viewSettings() {
+  const s = Data.status, closingBox = h('textarea', { rows: 2, value: me().closing ?? CLOSING }), signBox = h('textarea', { rows: 3, value: me().sign || '' });
+  return [bar('Settings'), h('h2', {}, 'Google Drive'), h('p', { id: 'drive-state' }, driveState()),
     s.old ? btn('Do the update', () => go('update')) : btn('Sync now', () => Data.sync(), 'soft'), h('h2', {}, 'Messy notes'), h('p', {}, aiKey ? 'Google’s free AI is connected.' : 'Connect Google’s free AI to turn notes into updates.'), btn(aiKey ? 'Change the key' : 'Connect it', () => go('ai'), 'soft'),
-    h('h2', {}, 'Last line of your messages'), closingBox, btn('Save this line', async () => { await Store.set('closing', closingBox.value.trim()); closingBox.blur(); toast('Saved.'); }, 'soft'),
+    h('h2', {}, 'End of your messages'), field('Closing line', closingBox), field('Your name, number and license', signBox), btn('Save', async () => { await Data.save({ id: 'me', kind: 'me', closing: closingBox.value.trim(), sign: signBox.value.trim() }); document.activeElement?.blur(); toast('Saved.'); }, 'soft'),
     h('h2', {}, 'This device'), btn('Copy code for another device', async () => { try { await navigator.clipboard.writeText(btoa(JSON.stringify({ ...link, ai: aiKey }))); toast('Copied. Keep this code private. It works like a password.'); } catch { toast('Copying was blocked on this device.'); } }, 'soft'),
     btn('Disconnect this device', () => sheet(h('h2', {}, 'Disconnect this device?'), h('p', { class: 'mut' }, s.old || s.sync === 'error' || s.left ? 'Some things are not in Drive yet. They stay on this device, and go to Drive when you connect again.' : 'Everything stays in Drive.'), btn('Disconnect', async () => { closeSheet(); await Store.set('newKey', link.key); await Store.set('link', undefined); link = null; Data.connect(null); render(); }), btn('Cancel', closeSheet, 'plain')), 'plain')];
 }
@@ -453,7 +477,7 @@ function viewAI() {
 
 // ---- routing ----
 let dropFiles = null, turn = 0, shown = '';
-const VIEWS = { today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewNote], settings: [viewSettings, 1], update: [viewUpdate], ai: [viewAI] };
+const VIEWS = { today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewNote], settings: [viewSettings], update: [viewUpdate], ai: [viewAI] };
 async function render() {
   const my = ++turn, hash = location.hash.slice(1) || 'today', i = hash.indexOf('-'), name = i < 0 ? hash : hash.slice(0, i), route = VIEWS[name] ? name : 'today';
   dropFiles = null; live = link && VIEWS[route][1] ? route : null;
@@ -464,7 +488,7 @@ async function render() {
   main.replaceChildren(...kids.flat(9).filter(Boolean)); main.className = link ? route : 'connect'; frame(route); badge(); scrollTo(0, same ? y : 0);
 }
 let soon = 0;
-Data.onChange(() => { badge(); if (!live || document.activeElement?.matches('input,textarea') || picked) return; clearTimeout(soon); soon = setTimeout(() => { if (live && !picked) render(); }, 60); });
+Data.onChange(() => { badge(); if (shown === 'settings') $('drive-state')?.replaceChildren(driveState()); if (!live || document.activeElement?.matches('input,textarea') || picked) return; clearTimeout(soon); soon = setTimeout(() => { if (live && !picked) render(); }, 60); });
 addEventListener('hashchange', () => { if ($('sheet').open) closeSheet(); render(); });
 for (const t of ['dragover', 'drop']) addEventListener(t, e => { e.preventDefault(); if (t === 'drop' && link && e.dataTransfer.files.length) { const f = [...e.dataTransfer.files]; if (dropFiles) dropFiles(f); else { go('add'); setTimeout(() => dropFiles?.(f), 300); } } });
 let day = inDays(0);
