@@ -109,17 +109,33 @@ const Data = (() => {
     c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
     return new Promise(ok => c.toBlob(ok, 'image/jpeg', .82));
   }
-  async function attach(listing, waiting) {
-    for (const p of waiting) { try { await DB.putPic(p.id, await small(new Blob([p.data], { type: p.type }))); } catch {} await Store.setListing(p.id, listing.id); }
-    await save({ id: listing.id }, l => { const have = new Set((l.photos || []).map(p => p.id)); return { photos: [...(l.photos || []), ...waiting.filter(p => !have.has(p.id)).map(p => ({ id: p.id, name: p.name }))] }; });
+  // Photos go in the listing's folder. Papers such as the TCT go in a Documents folder inside it.
+  const docFolders = {};
+  function docsFor(l) {
+    if (l.docFolder) return l.docFolder;
+    return docFolders[l.id] ??= (async () => {
+      const parent = await folderFor(l), f = (await find('folder', 'docs-' + l.id)) || await send('drive/v3/files?fields=id', 'POST', { name: 'Documents', mimeType: FOLDER, parents: [parent], appProperties: { folder: 'docs-' + l.id, kind: 'docs' } });
+      await save({ id: l.id, docFolder: f.id }); return f.id;
+    })().finally(() => { delete docFolders[l.id]; });
+  }
+  async function attach(listing, waiting, key = 'photos') {
+    for (const p of waiting) { try { await DB.putPic(p.id, await small(new Blob([p.data], { type: p.type }))); } catch {} if (key === 'docs') await Store.putPhoto({ ...p, doc: true, listing: listing.id }); else await Store.setListing(p.id, listing.id); }
+    await save({ id: listing.id }, l => { const have = new Set((l[key] || []).map(p => p.id)); return { [key]: [...(l[key] || []), ...waiting.filter(p => !have.has(p.id)).map(p => ({ id: p.id, name: p.name, ...(key === 'docs' ? { type: p.type, kind: p.kind, check: p.check || undefined } : {}) }))] }; });
     wake();
+  }
+  // Moves a picture between the property photos and the documents, in the app and in Drive.
+  async function move(id, photoId, to) {
+    const from = to === 'docs' ? 'photos' : 'docs', l = recs.get(id), p = (l[from] || []).find(x => x.id === photoId); if (!p) return;
+    if (p.file) { const a = await (from === 'docs' ? docsFor(l) : folderFor(l)), b = await (to === 'docs' ? docsFor(l) : folderFor(l)); await drive(`drive/v3/files/${p.file}?addParents=${b}&removeParents=${a}&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' }); }
+    else { const w = await Store.photo(photoId); if (w) await Store.putPhoto({ ...w, doc: to === 'docs' }); }
+    await save({ id }, now => { const x = (now[from] || []).find(y => y.id === photoId); return x ? { [from]: now[from].filter(y => y !== x), [to]: [...(now[to] || []), { ...x, check: undefined }] } : {}; });
   }
   async function original(photo) {
     const w = await Store.photo(photo.id);
     if (w) return new File([w.data], w.name, { type: w.type });
     if (!photo.file) throw new Error('This photo is still on your other device');
     const b = await (await drive('drive/v3/files/' + photo.file + '?alt=media')).blob();
-    return new File([b], photo.name || 'photo.jpg', { type: b.type || 'image/jpeg' });
+    return new File([b], photo.name || 'photo.jpg', { type: photo.type || (/^(image|application\/pdf)/.test(b.type) ? b.type : 'image/jpeg') });
   }
   const urls = {}, fetching = {};
   function picture(photo) {
@@ -133,13 +149,13 @@ const Data = (() => {
   const b64 = buf => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(new Blob([buf])); });
 
   async function sendPhoto(w) {
-    const l = recs.get(w.listing);
-    if (!l || l.deleted || !(l.photos || []).some(p => p.id === w.id)) return Store.removePhoto(w.id);
+    const l = recs.get(w.listing), key = w.doc ? 'docs' : 'photos';
+    if (!l || l.deleted || !(l[key] || []).some(p => p.id === w.id)) return Store.removePhoto(w.id);
     let id, size;
     let direct = true;
     try { await token(); } catch (e) { if (!status.old) throw e; direct = false; }
     if (direct) {
-      const folder = await folderFor(l);
+      const folder = await (w.doc ? docsFor(l) : folderFor(l));
       if (!w.file) { w.file = await newId(); await Store.putPhoto(w); }
       id = w.file;
       try { size = (await upload({ id, name: w.name, parents: [folder], appProperties: { photo: w.id } }, new Blob([w.data], { type: w.type }))).size; }
@@ -150,17 +166,18 @@ const Data = (() => {
       if (!recs.get(l.id).folder) await save({ id: l.id, folder: r.folder });
     }
     if (Number(size) !== w.data.byteLength) throw new Error('Drive got an incomplete photo');
-    await save({ id: l.id }, now => ({ photos: (now.photos || []).map(p => p.id === w.id ? { ...p, file: id } : p) }));
+    await save({ id: l.id }, now => Object.fromEntries(['photos', 'docs'].filter(k => now[k]).map(k => [k, now[k].map(p => p.id === w.id ? { ...p, file: id } : p)])));
     await Store.removePhoto(w.id);
   }
   async function sendPhotos() {
-    const todo = (await Store.photos()).filter(p => p.listing);
+    let quick = true; try { await token(); } catch (e) { if (!status.old) throw e; quick = false; }
+    // Documents wait for the Google update, because the first script cannot file them apart from photos.
+    const todo = (await Store.photos()).filter(p => p.listing && (quick || !p.doc));
     status.left = todo.length; if (!todo.length) return;
     changed();
     const go = async w => { await sendPhoto(w); status.left--; changed(); };
     // One photo per listing goes first because it makes the folder. The rest go together.
     const first = todo.filter((w, i) => !recs.get(w.listing)?.folder && todo.findIndex(x => x.listing === w.listing) === i);
-    let quick = true; try { await token(); } catch (e) { if (!status.old) throw e; quick = false; }
     if (!quick) for (const w of first) await go(w);
     const rest = quick ? todo : todo.filter(w => !first.includes(w));
     const errs = [];
@@ -233,7 +250,7 @@ const Data = (() => {
     return l.title || [l.type === 'House and lot' ? 'House and Lot' : l.type || 'Property', l.village || l.brgy || l.area || l.city].filter(Boolean).join(', ');
   };
   return {
-    status, save, make, remove, list, sync, script, attach, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
+    status, save, make, remove, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
     onChange: f => listeners.push(f),
     connect(l) { link = l; pass = null; fileId = null; seen = null; rootAsk = null; ids = []; return l ? sync() : null; },
     async start(l) { link = l; recs = new Map((await DB.all()).map(r => [r.id, r])); if (l && typeof document !== 'undefined') sync(); }, reload,

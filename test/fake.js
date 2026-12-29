@@ -16,7 +16,7 @@ module.exports = function google({ version = 2 } = {}) {
     const say = (o, status = 200) => rt.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: Buffer.isBuffer(o) ? o : JSON.stringify(o) });
     if (m === 'OPTIONS') return rt.fulfill({ status: 204, headers: cors });
     if (u.hostname === 'script.google.com') { const b = q.postData(); calls.push('script:' + JSON.parse(b).action); return rt.fulfill({ headers: cors, contentType: 'application/json', body: g.doPost({ postData: { contents: b } }).t }); }
-    if (u.hostname === 'generativelanguage.googleapis.com') { calls.push('ai'); G.prompt = q.postDataJSON().contents[0].parts[0].text; return say({ candidates: [{ content: { parts: [{ text: JSON.stringify({ updates: G.answer(G.prompt) }) }] } }] }); }
+    if (u.hostname === 'generativelanguage.googleapis.com') { calls.push('ai'); G.prompt = q.postDataJSON().contents[0].parts[0].text; return say({ candidates: [{ content: { parts: [{ text: JSON.stringify(/^These/.test(G.prompt) ? { kinds: G.kinds(q.postDataJSON().contents[0].parts.length - 1) } : { updates: G.answer(G.prompt) }) }] } }] }); }
     if (q.headers().authorization !== 'Bearer TOKEN2') return say({}, 401);
     calls.push(m + ' ' + u.pathname);
     if (u.pathname.endsWith('/generateIds')) return say({ ids: Array.from({ length: 50 }, () => 'g' + ++n) });
@@ -25,6 +25,7 @@ module.exports = function google({ version = 2 } = {}) {
     if (m === 'GET') return !f ? say({}, 404) : u.searchParams.get('alt') === 'media' ? say(f.bytes) : say(f);
     let meta, bytes;
     if (up) { const buf = q.postDataBuffer(), b = q.headers()['content-type'].split('boundary=')[1], parts = []; let i = buf.indexOf('--' + b); while (true) { const j = buf.indexOf('--' + b, i + 5); if (j < 0) break; parts.push(buf.subarray(buf.indexOf('\r\n\r\n', i) + 4, j - 2)); i = j; } meta = JSON.parse(parts[0]); bytes = Buffer.from(parts[1]); } else meta = q.postDataJSON();
+    if (m === 'PATCH' && !up) { f.parents = f.parents.filter(x => x !== u.searchParams.get('removeParents')).concat(u.searchParams.get('addParents')); return say(f); }
     if (m === 'PATCH') { Object.assign(f, { bytes, size: String(bytes.length), headRevisionId: 'r' + ++rev }); return say(f); }
     if (meta.id && files.some(x => x.id === meta.id)) return say({}, 409);
     const made = { id: 'f' + ++n, ...meta, bytes, size: bytes && String(bytes.length), headRevisionId: 'r' + ++rev }; files.push(made);

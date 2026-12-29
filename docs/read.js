@@ -49,10 +49,10 @@ const Reader = (() => {
   }
 
   // Dark chats and big photos read better as a plain light picture of a normal size.
-  async function prepare(blob) {
-    const bmp = await createImageBitmap(blob), long = Math.max(bmp.width, bmp.height), k = bmp.width < 700 ? Math.min(2, 1080 / bmp.width) : Math.min(1, Math.max(3000 / long, Math.min(1, 1080 / bmp.width)));
-    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+  async function prepare(blob, max = 0, turn = 0) {
+    const bmp = await createImageBitmap(blob), long = Math.max(bmp.width, bmp.height), k = max ? Math.min(1, max / long) : bmp.width < 700 ? Math.min(2, 1080 / bmp.width) : Math.min(1, Math.max(3000 / long, Math.min(1, 1080 / bmp.width)));
+    const c = document.createElement('canvas'); const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k), side = turn % 180 !== 0; c.width = side ? h : w; c.height = side ? w : h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.translate(c.width / 2, c.height / 2); g.rotate(turn * Math.PI / 180); g.drawImage(bmp, -w / 2, -h / 2, w, h); bmp.close();
     const im = g.getImageData(0, 0, c.width, c.height), d = im.data; let sum = 0;
     for (let i = 0; i < d.length; i += 4) { const v = d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; d[i] = v; sum += v; }
     const dark = sum / (d.length / 4) < 110;
@@ -68,17 +68,45 @@ const Reader = (() => {
       return Tesseract.createWorker('eng', 1, { workerPath: at + 'worker.min.js', corePath: at + 'tesseract-core-simd-lstm.wasm.js', langPath: at, workerBlobURL: false, cacheMethod: 'none', gzip: true });
     })().catch(e => { engine = null; throw e instanceof Error ? e : new Error('The text reader did not load. It needs internet the first time.'); });
   }
-  async function read(blobs) {
-    clearTimeout(stop); const w = await start(), all = []; let name = '';
-    try {
-      for (const b of blobs) {
-        const c = await prepare(b), { data } = await w.recognize(c, {}, { blocks: true });
-        const lines = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).map(l => ({ text: l.text, confidence: l.confidence, ...l.bbox, first: l.words[0] ? l.words[0].bbox.x1 - l.words[0].bbox.x0 : 0, x1: Math.max(...l.words.filter(x => /[a-z0-9]/i.test(x.text)).map(x => x.bbox.x1), l.bbox.x0) }));
-        const r = messages(lines, c.width); name ||= r.name; all.push(...r.messages.filter(m => !all.includes(m)));
-      }
-    } finally { stop = setTimeout(() => { engine = null; w.terminate(); }, 60000); }
-    return { name, listings: group(all) };
+  async function look(w, blob, max, turn) {
+    const c = await prepare(blob, max, turn), { data } = await w.recognize(c, {}, { blocks: true });
+    const raw = (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).filter(l => l.words.length), words = raw.flatMap(l => l.words);
+    const lines = raw.map(l => ({ text: l.text, confidence: l.confidence, ...l.bbox, first: l.words[0].bbox.x1 - l.words[0].bbox.x0, x1: Math.max(...l.words.filter(x => /[a-z0-9]/i.test(x.text)).map(x => x.bbox.x1), l.bbox.x0) }));
+    return { lines, width: c.width, all: words.length, clear: words.filter(x => x.confidence > 60 && /^\W*[a-z]{3,}\W*$/i.test(x.text)).length, text: raw.map(l => l.text).join(' ').replace(/\s+/g, ' ') };
   }
-  return { read, messages, group };
+  const PAPERS = [
+    ['CCT', /condominium certificate|condominium unit no/gi],
+    ['TCT', /certificate of title|transfer certificate|registry of deeds|register of deeds|land registration|fee simple|technical description|bounded on the|encumbrance|property registration/gi],
+    ['Tax Declaration', /tax declaration|declaration of real|assessor|assessed value|assessment level|property (?:identification|index) n/gi],
+    ['Tax Receipt', /official receipt|treasurer|real property tax receipt|tax clearance/gi],
+    ['Lot Plan', /geodetic|vicinity map|lot plan|location plan|as surveyed|subdivision plan of/gi],
+  ];
+  function paper(text) {
+    const hits = PAPERS.map(([k, re]) => [k, new Set((text.toLowerCase().match(re) || [])).size]).sort((a, b) => b[1] - a[1]);
+    if (/condominium certificate/i.test(text)) return 'CCT';
+    return hits[0][1] ? hits[0][0] : '';
+  }
+  // Says what a picture is. A page with words is never called a property photo, even if it is sideways or unclear.
+  async function sort(blob) {
+    const w = await start(); let r = await look(w, blob, 1000), turn = 0;
+    if (r.clear < 3 && r.all >= 25) { const side = await look(w, blob, 1000, 90); if (side.clear >= 3) { r = side; turn = 90; } else if (side.clear) { const other = await look(w, blob, 1000, 270); if (other.clear >= 3) { r = other; turn = 270; } } }
+    if (r.clear < 3) return { kind: 'photo', sure: true };
+    if (r.clear < 12 && !paper(r.text)) for (const t of [180, turn || 90]) { const more = await look(w, blob, 1400, (turn + t) % 360); if (more.clear > r.clear) { r = more; turn = (turn + t) % 360; } }
+    let kind = paper(r.text);
+    if (!kind) {
+      const f = await look(w, blob, 0, turn); kind = paper(f.text);
+      if (!kind) {
+        const m = messages(f.lines, f.width), list = group(m.messages);
+        const full = list.filter(t => Object.keys(Parse.listing(t)).filter(k => !['remarks', 'priceNote'].includes(k)).length >= 3);
+        if (full.length) return { kind: 'Screenshot', sure: true, name: m.name, listings: list };
+        if (m.name || f.lines.filter(l => TIME.test(l.text)).length > 1) return { kind: 'Screenshot', sure: true, name: m.name, listings: [] };
+      }
+    }
+    return { kind: kind || 'Other', sure: !!kind };
+  }
+  // One picture at a time. The reader is put away after a minute without work.
+  let line = Promise.resolve();
+  const next = job => { clearTimeout(stop); const run = line.then(job); line = run.catch(() => {}).then(() => { clearTimeout(stop); stop = setTimeout(async () => { const e = engine; engine = null; (await e)?.terminate(); }, 60000); }); return run; };
+  return { sort: b => next(() => sort(b)), messages, group, paper };
 })();
 if (typeof module !== 'undefined') module.exports = Reader;

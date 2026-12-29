@@ -86,6 +86,8 @@ const Parse = (() => {
     const du = t.match(/(?:assoc\w*|condo|monthly)?\s*dues\D{0,15}(\d[\d,]*)\s*(k)?/i);
     if (du) o.dues = num(du[1]) * (du[2] ? 1000 : 1);
     if (/clean\s*title/i.test(t)) o.titleNote = 'Clean title';
+    const own = t.match(/\b(?:tct|cct|title|owned|registered|owner)\b[^\n.;]{0,30}\b(corp\w*|company|individuals?)\b/i) || t.match(/\b(corporate|individual)[ -]*(?:owned|title)\b/i);
+    if (own) o.titleHolder = /^indiv/i.test(own[1]) ? 'Individual/s' : 'Corporation';
     const pin = t.match(/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\S+/i);
     if (pin) o.pin = pin[0];
     const di = t.match(/direct\s*(?:to\s*)?(?:the\s*)?(owner|seller)/i);
