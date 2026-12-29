@@ -20,7 +20,7 @@ textarea{resize:vertical;display:block;line-height:1.5}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 input[type=checkbox]{width:24px;height:24px;margin:0;flex:none;accent-color:var(--nav)}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.pair .field{display:flex;flex-direction:column;justify-content:flex-end}
-.check{display:flex;align-items:center;gap:10px;min-height:46px;cursor:pointer}.check.tall{width:100%;padding:8px 0}.check b,.check small{display:block}
+.check{display:flex;align-items:center;gap:10px;min-height:46px;cursor:pointer}.check.low{align-self:end;margin-bottom:18px}.check.tall{width:100%;padding:8px 0}.check b,.check small{display:block}
 .ticks{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 button{font:inherit;font-weight:600;line-height:1.2;color:inherit;border:0;cursor:pointer;min-height:48px;border-radius:14px;background:none;padding:0 14px}
 .main,.soft,.plain,.button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;text-align:center}

@@ -85,7 +85,10 @@ const Parse = (() => {
     const p = money(t.replace(/(?:assoc\w*|condo|monthly)?\s*dues\D{0,15}\d[\d,]*\s*k?/ig, ' '));
     if (p.price) o.price = p.price; else if (p.each && o.lot) { o.price = Math.round(p.each * o.lot); o.priceNote = '₱' + p.each.toLocaleString('en-US') + ' per sqm'; }
     if (/\bnego/i.test(t) && !/\b(?:non|not|no)\b[- ]*nego/i.test(t)) o.nego = true;
-    if (/\bgross\b(?!\s*(?:floor|area|leas))/i.test(t)) o.gross = true;
+    // Gross: usually the seller pays the CGT and the broker's fee. Net: net to the owner, the buyer pays taxes and fees.
+    const tags = [...t.matchAll(/(?<![\w-])(gross|net|nett)\b(?!\s*(?:floor|area|leas|usable|income|worth|rent|yield))/gi)].map(m => ({ word: /^g/i.test(m[1]) ? 'gross' : 'net', at: m.index })), amount = t.search(/\d[\d,.]*\s*(?:m|mil|million)\b(?!²|2)|\d{1,3}(?:,\d{3}){2,}/i);
+    if (tags.length) o.basis = tags.sort((a, b) => Math.abs(a.at - amount) - Math.abs(b.at - amount))[0].word;
+    if (new Set(tags.map(x => x.word)).size > 1) { const m = t.match(new RegExp(`[^\\n;•*|]*\\b${o.basis === 'net' ? 'gross' : 'nett?'}\\b[^\\n;•*|]*`, 'i')); if (m) o.remarks = 'The message has two prices: ' + m[0].trim(); }
     const ad = t.match(new RegExp("(?:\\bunit[ \\t]*#?[ \\t]*[\\w-]+[ \\t]*,?[ \\t]+)?#?\\b\\d{1,5}(?:[ \\t]*-[ \\t]*[a-z]\\b|[a-z]\\b)?[ \\t]+(?!sq|m\\b|br|car|bed|floor|lot)(?:[a-zñ0-9][\\w.'’ñ-]*[ \\t]+){1,4}?" + STREET, 'i'));
     if (ad) Object.assign(o, split(ad[0]));
     // "123 Hoover, Addition Hills" is an address even without the word street.
@@ -116,7 +119,7 @@ const Parse = (() => {
     const pin = raw.match(/https?:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)[^\s*<>"]{4,}/i);
     if (pin) o.pin = pin[0].replace(/[).,]+$/, '');
     const di = t.match(/direct\s*(?:to\s*)?(?:the\s*)?(owner|seller)/i);
-    if (di) o.remarks = 'Direct to ' + di[1].toLowerCase();
+    if (di) o.remarks = [o.remarks, 'Direct to ' + di[1].toLowerCase()].filter(Boolean).join('. ');
     const first = x => x.trim().replace(/[.,\s]+$/, '').slice(0, 120).replace(/^./, c => c.toUpperCase());
     const built = t.match(/\b(?:(?:built|constructed)(?:[ \t]+(?:in|on|around|about|circa|last|since))?|(?:re)?(?:novated|modeled)[ \t]+(?:in|on|around|about|last|since|just))[ \t]+(?:the[ \t]+)?[^\n.;•*|]*/i);
     if (built && /\d|year|last|recent/i.test(built[0])) o.condition = first(built[0].split(/\s+(?:LA|FA|lot|floor)\b/)[0]);
@@ -213,7 +216,8 @@ const Parse = (() => {
     const v = o.village && place.find(o.village, true); if (v) o.village = v.village;
     if (o.address) o.address = noBlock(o.address); if (!o.address) delete o.address; else if (place.isAH(o.brgy)) o.address = place.street(o.address);
     Object.assign(o, place.complete(o, raw));
-    for (const k of ['nego', 'gross']) if (ai[k] === true || ai[k] === false) { if (ai[k] && (k === 'nego' ? /nego/i : /gross/i).test(raw)) o[k] = true; else delete o[k]; }
+    if (ai.nego === true && /nego/i.test(raw)) o.nego = true; else if (ai.nego === false) delete o.nego;
+    if (['gross', 'net'].includes(ai.basis) && new RegExp(`\\b${ai.basis}`, 'i').test(raw)) o.basis = ai.basis; else if (ai.basis === '') delete o.basis;
     // Leftovers: Google's split between details and private notes, but private words never move to Other Details.
     if (typeof ai.other === 'string' && typeof ai.private === 'string') {
       const cut = s => s.split(/(?<=\D)\.\s+|\n+/).map(x => x.trim()).filter(x => x && real(x)), keep = cut(ai.other).filter(x => !PRIVATE.test(x)), hide = [...cut(ai.private), ...cut(ai.other).filter(x => PRIVATE.test(x)), ...(o.remarks ? cut(o.remarks) : [])];

@@ -27,6 +27,8 @@ const WIDE = ['condition', 'tenants', 'taxes', 'other'];
 const nameOf = (k, l) => ({ Condo: { floor: 'Unit Area', cars: 'Parking Slots' }, Commercial: { cars: 'Parking' } })[l.type]?.[k] || FIELDS[k][0];
 const valueOf = (k, l) => !l[k] ? '' : k === 'dues' ? full(l[k]) : k === 'cars' ? plural(l[k], l.type === 'Condo' ? 'Slot' : 'Car') : FIELDS[k][1] ? size(k, l) + (FIELDS[k][3] || '') : nice(l[k]);
 const each = l => l.type === 'Lot' && l.lot && l.price ? full(Math.round(l.price / l.lot)) : '';
+// How the broker uses these words. What the message says about taxes comes first.
+const BASIS = { gross: ['Gross', 'usually the seller pays the CGT and broker’s fee'], net: ['Net', 'usually net to owner, and the buyer pays all taxes and fees'] };
 const DAY = 864e5, MAX = 30 * 1024 * 1024;
 const $ = id => document.getElementById(id), main = $('main');
 let link = null, aiKey = '', live = null;
@@ -199,7 +201,7 @@ function viewListing(id) {
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 1 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Swipe to see them.'),
     h('h1', { class: 'price' }, l.price ? full(l.price) : 'No price yet'), h('p', { class: 'lead' }, [kind(l), where(l)].filter(Boolean).join(', '), !active(l) && (l.status === 'sold' ? ' (sold)' : ' (off the market)')),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
-    facts([...fieldsOf(l).map(k => [nameOf(k, l), valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Gross', l.gross && 'Yes'], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
+    facts([...fieldsOf(l).map(k => [nameOf(k, l), valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis && BASIS[l.basis][0] + ', ' + BASIS[l.basis][1]], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
       ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
     fit.length > 0 && [h('h2', {}, 'Buyers this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
     documents(l),
@@ -269,7 +271,7 @@ function form(id, d, waiting) {
   const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
   const read = () => {
     const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, span = k => { const m = F[k].value.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/); return m && +m[2] > +m[1] ? { [k]: +m[1], [k + 'Max']: +m[2] } : { [k + 'Max']: undefined }; }, at = F.unit.value.trim() ? { address: F.address.value.trim() } : Parse.split(F.address.value), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
-    return { type: F.type.value || undefined, v: 2, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, gross: F.gross.checked || undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
+    return { type: F.type.value || undefined, v: 2, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
   };
   let oddNow = '', oddSeen = '';
   const look = () => {
@@ -279,7 +281,7 @@ function form(id, d, waiting) {
     placeAsk.replaceChildren(...(q ? [h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, q.text)), h('div', { class: 'chips wrap' }, q.cities.map(c => h('button', { type: 'button', onclick: () => { F.city.value = d.city = d.cityOk = c; look(); } }, c))))] : []));
     const odd = Parse.doubts(v, F.raw ? F.raw.value : d.raw || '');
     numbers.replaceChildren(...(odd.length ? [h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, 'Please check the numbers'), odd.map(x => h('span', { class: 'odd' }, x))))] : [])); oddNow = odd.join();
-    ask.hidden = !!v.type || !(id || F.raw?.value.trim());
+    basisNote(v); ask.hidden = !!v.type || !(id || F.raw?.value.trim());
   };
   const numbers = h('div'), placeAsk = h('div'), ask = h('div', { hidden: true }, h('h2', {}, 'What type is it? The message doesn’t say.'), h('div', { class: 'chips wrap' }, TYPES.map(t => h('button', { type: 'button', onclick: () => { F.type.value = t; F.type.onchange(); } }, kind({ type: t })))));
   // Everything can be added at once. The app sorts it on this device: property photos, documents and screenshots.
@@ -382,7 +384,8 @@ function form(id, d, waiting) {
   F.titleHolder = choose(HOLDERS, d.titleHolder, 'Not sure'); F.titleHolder.onchange = () => { d.titleHolder = F.titleHolder.value; };
   F.titleNote = choose([...new Set([...LAND_TITLES, ...(d.titleNote ? [d.titleNote] : [])])].map(t => [t, caps(t)]), d.titleNote, 'Not sure'); F.titleNote.onchange = () => { d.titleNote = F.titleNote.value; };
   F.nego = h('input', { type: 'checkbox', checked: !!d.nego, onchange: () => { d.nego = F.nego.checked; } });
-  F.gross = h('input', { type: 'checkbox', checked: !!d.gross, onchange: () => { d.gross = F.gross.checked; } });
+  const means = h('p', { class: 'mut', hidden: true }), basisNote = v => { means.hidden = !v.basis; means.textContent = v.basis ? BASIS[v.basis].join(': ') + '.' + (v.taxes ? ` The message also says “${v.taxes}”, and that comes first.` : '') : ''; };
+  F.basis = choose(Object.entries(BASIS).map(([k, x]) => [k, x[0]]), d.basis, 'Not stated'); F.basis.onchange = () => { d.basis = F.basis.value; look(); };
   const money = k => { const i = inp(k, { inputmode: 'text', placeholder: '85M' }); if (typeof d[k] === 'number') i.value = d[k].toLocaleString('en-US'); return i; };
   // The rules fill the form at once. With a Google AI key, Google then reads the message too and corrects it.
   const thinking = h('span', { class: 'mut', role: 'status', hidden: true }); let wait = 0, asking = null, told = false;
@@ -399,7 +402,7 @@ function form(id, d, waiting) {
     for (const k of Object.keys(auto)) if (!(k in got) && d[k] === auto[k]) { delete d[k]; }
     for (const [k, v] of Object.entries(got)) if (d[k] === undefined || d[k] === '' || d[k] === auto[k]) { d[k] = v; }
     d.auto = auto = got;
-    for (const k of Object.keys(F)) { if (k === 'raw') continue; if (k === 'nego' || k === 'gross') F[k].checked = !!d[k]; else F[k].value = typeof d[k] === 'number' && /rice/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
+    for (const k of Object.keys(F)) { if (k === 'raw') continue; if (k === 'nego') F.nego.checked = !!d.nego; else F[k].value = typeof d[k] === 'number' && /rice/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
     range('lot'); range('floor'); look(); layout(); refine();
   };
   // Typing "Dasma" or "GH West" is enough. The barangay and city follow, unless they are filled in already.
@@ -414,7 +417,7 @@ function form(id, d, waiting) {
   if (!id) F.raw = h('textarea', { rows: 3, 'aria-label': 'Message', value: d.raw || '', placeholder: 'Paste the message, or add photos and screenshots', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; } });
   if (F.raw) F.raw.onpaste = e => { const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
   const out = [bar(id ? 'Edit listing' : 'New listing', !id && h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), h('div', { class: 'composer' }, thumbs, F.raw, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), id && h('span', { class: 'mut' }, 'Add photos or documents'), sorting, thinking)), groups, old, source, ask, numbers, placeAsk, warn,
-    h('h2', {}, id ? 'Details' : 'Filled in for you'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('div', { class: 'pair' }, h('label', { class: 'check' }, F.nego, 'Negotiable'), h('label', { class: 'check' }, F.gross, 'Gross price')),
+    h('h2', {}, id ? 'Details' : 'Filled in for you'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('div', { class: 'pair' }, field('Price is', F.basis), h('label', { class: 'check low' }, F.nego, 'Negotiable')), means,
     h('div', { class: 'pair unit' }, field('Unit', inp('unit', { placeholder: 'D' })), field('Street address', inp('address', { placeholder: '123 Sample St.' }))), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Block and lot', inp('block', { placeholder: 'Block 1, Lot 2' }))), field('Google Maps link', inp('pin', { inputmode: 'url' })),
     details,
     h('h2', {}, 'Who gave it to you?'), h('div', { class: 'pair' }, field('Name', inp('source', { list: 'people', onchange: () => { const p = person(F.source.value); if (p?.via && !F.via.value) { F.via.value = d.via = p.via; } } })), field('Where you talk', F.via)),
@@ -472,7 +475,7 @@ function placeOf(l, level) {
 function message(ls, on, style, closing, level = 'village') {
   const has = (k, l) => on[k] && (k !== 'each' || on.price) && PARTS.find(p => p[0] === k)[3](l), value = (k, l) => FIELDS[k][2] ? FIELDS[k][2](['lot', 'floor'].includes(k) ? size(k, l) : caps(l[k])) : nice(l[k]);
   const place = l => placeOf(l, level);
-  const nego = l => (l.gross ? ' gross' : '') + (l.nego ? (l.gross ? ', negotiable' : ' negotiable') : ''), join = (a, by) => a.filter(Boolean).join(by);
+  const nego = l => (l.basis ? ' ' + l.basis : '') + (l.nego ? (l.basis ? ', negotiable' : ' negotiable') : ''), join = (a, by) => a.filter(Boolean).join(by);
   const one = (l, i) => {
     const no = i === undefined ? '' : i + 1 + '. ', ks = fieldsOf(l).filter(k => has(k, l)), extra = [has('titleNote', l) && 'Title: ' + titleOf(l), has('pin', l) && 'Map: ' + l.pin];
     const slots = k => k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l), sizing = ks.filter(k => ['lot', 'floor'].includes(k));
@@ -521,11 +524,13 @@ async function viewSend(ids) {
     catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy text.'); }
   }, 'main', 'send');
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(text.value); await done('Copied. Paste it in any chat.'); } catch { text.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
+  const netOnes = ls.filter(l => l.basis === 'net' && l.price);
   if (navigator.share) load();
   draw(); pickStyle(); pickPlace();
   return [bar(ls.length > 1 ? `Send ${ls.length} listings` : 'Send listing'), h('h2', { class: 'big' }, 'What should they see?'),
     h('div', { class: 'ticks' }, has.map(([k, n, d]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on[k], id: 'part-' + k, disabled: k === 'each' && !on.price, onchange: async e => { on[k] = e.target.checked; edited = false; draw(); if (k === 'price' && $('part-each')) $('part-each').disabled = !on.price; if ((k === 'photos' || k.startsWith('doc-')) && navigator.share) load(); if (d) { kept[k] = on[k]; await Store.set('parts', kept); } } }), (FIELDS[k] && ls.length === 1 ? nameOf(k, ls[0]) : n) + (k === 'photos' ? ` (${count})` : '')))),
     levels.length > 0 && [h('h2', {}, 'Location'), places],
+    netOnes.length > 0 && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `${netOnes.map(Data.title).join(', ')}: net price` : 'This price is net to owner'), h('span', { class: 'odd' }, (ls.length === 1 && ls[0].taxes ? `The message says “${ls[0].taxes}”. ` : 'Usually, the buyer pays all taxes and fees on top. ') + 'Most buyers prefer to know the gross price.'))),
     h('h2', {}, 'Message'), styles, text, hidden, !me().sign && h('p', {}, h('a', { href: '#settings' }, 'Add your name and number to every message')), people(), field('Sending to (optional)', who), h('label', { class: 'check' }, remind, 'Remind me to follow up in 2 days'), h('div', { class: 'foot two' }, copy, navigator.share && share)];
 }
 
@@ -657,6 +662,7 @@ function viewAI() {
 
 // Moves listings saved by the first version into the separate address fields, and adds what that version missed.
 function tidy() {
+  for (const l of Data.list('listing')) if (l.gross) Data.save({ id: l.id }, o => o.gross ? { gross: undefined, basis: o.basis || 'gross' } : {});
   for (const l of Data.list('listing')) if (l.carsNote) Data.save({ id: l.id }, o => o.carsNote ? { carsNote: undefined, other: [o.other, o.carsNote].filter(Boolean).join('. ') } : {});
   for (const l of Data.list('listing')) if (!l.v) {
     const got = l.raw ? Parse.listing(l.raw) : {}, at = Parse.split(l.address), place = l.area ? { [Parse.isVillage(l.area) ? 'village' : 'brgy']: l.area } : {};
