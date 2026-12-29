@@ -18,7 +18,15 @@ const OLD = 'Hi Ana, I have direct to seller Valle Verde 9 for sale. With house 
   const [cam] = await Promise.all([q.waitForEvent('filechooser'), item('Camera').tap()]); assert.equal(await cam.element().getAttribute('capture'), 'environment'); assert(!await item('Camera').isVisible());
   await plus.tap(); const [ph] = await Promise.all([q.waitForEvent('filechooser'), item('Photos').tap()]); assert.equal(await ph.element().getAttribute('accept'), 'image/*'); assert(ph.isMultiple());
   await q.evaluate(() => { window.showOpenFilePicker = async () => [{ getFile: async () => new File(['%PDF'], 'tax.pdf', { type: 'application/pdf' }) }]; }); await plus.tap(); await item('Files').tap(); await q.locator('.thumb', { hasText: 'PDF' }).waitFor();
-  await plus.tap(); await q.locator('header b').tap(); assert(!await item('Files').isVisible()); await m.close(); console.log('ok  the + menu offers Camera, Photos and Files');
+  await plus.tap(); await q.locator('header b').tap(); assert(!await item('Files').isVisible()); 
+  // The message box sits at the bottom: above the tabs, then right above the keyboard (a shorter screen)
+  const box = q.locator('.composer'), msg = q.getByLabel('Message', { exact: true }), end = async l => { const x = await l.boundingBox(); return x.y + x.height; }, near = async (n, l) => { await q.waitForTimeout(150); const e = await end(l); assert(n - e >= 0 && n - e < 24, `bottom ${e} of ${n}`); };
+  await near((await q.locator('#tabs').boundingBox()).y, box); await msg.tap(); await q.setViewportSize({ width: 390, height: 520 }); await near(520, box); assert(!await q.locator('#tabs').isVisible());
+  await msg.fill('Lot Pasig 60M\n' + 'One more line\n'.repeat(40)); await near(520, box); assert((await box.boundingBox()).y > 180); await plus.tap(); const top = await q.locator('.menu').boundingBox(); assert(top.y >= 0 && top.y + top.height < 520); await q.locator('header b').tap();
+  await q.getByLabel('Village', { exact: true }).focus(); await q.waitForTimeout(150); assert(!await box.isVisible()); await q.setViewportSize({ width: 390, height: 844 }); await q.waitForTimeout(150); assert(await box.isVisible() && await q.locator('#tabs').isVisible());
+  // The last field can still be scrolled clear of the box
+  await q.locator('main summary').last().tap(); await q.evaluate(() => scrollTo(0, 1e6)); await q.waitForTimeout(150); assert(await end(q.getByLabel('Private notes')) <= (await box.boundingBox()).y);
+  await m.close(); console.log('ok  the message box stays at the bottom, above the keyboard'); console.log('ok  the + menu offers Camera, Photos and Files');
   for (const dark of [false, true]) {
     const pic = await shoot(chat('Sample Agent, 2031', [['Mon, 21 Dec', OLD, '11:09 AM'], ['Wed, 23 Dec', 'Blessed Christmas to you and your family, Ana!', '10:57 AM'], ['Today, 29 Dec', NEW, '8:37 AM']], dark));
     await p.goto(HOME + '#today'); await p.goto(HOME + '#add'); await p.locator('#files').setInputFiles([pic]); await p.getByText('Check the numbers against').waitFor();

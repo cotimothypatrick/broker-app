@@ -352,7 +352,7 @@ function form(id, d, waiting) {
       if (!aiKey) source.append(h('p', { class: 'mut' }, 'Your phone read this by itself, and can miss words. ', h('a', { href: '#ai' }, 'Let Google AI Read Screenshots')));
       // A better reading replaces the first one.
       if (d.seen) F.raw.value = F.raw.value.replace(d.seen, ''); if (d.seenName && F.source.value === d.seenName) F.source.value = d.source = ''; d.seen = text; d.seenName = name;
-      F.raw.value = d.raw = [F.raw.value.trim(), text].filter(Boolean).join('\n\n'); fill(); d.auto = auto; if (name && !F.source.value) F.source.value = d.source = name; F.raw.style.height = Math.min(320, F.raw.scrollHeight) + 'px';
+      F.raw.value = d.raw = [F.raw.value.trim(), text].filter(Boolean).join('\n\n'); fill(); d.auto = auto; if (name && !F.source.value) F.source.value = d.source = name; grow();
       toast('Filled in from the screenshot. Please check the details before saving.');
     };
     if (list.length === 1) use(list[0]);
@@ -442,21 +442,25 @@ function form(id, d, waiting) {
     look();
   };
   let auto = d.auto || {}, typeAsked = false;
-  if (!id) F.raw = h('textarea', { rows: 3, 'aria-label': 'Message', value: d.raw || '', placeholder: 'Paste the message, or add photos and screenshots', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; } });
-  if (F.raw) F.raw.onpaste = e => { const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
-  const out = [bar(id ? 'Edit listing' : 'New listing', !id && h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), h('div', { class: 'composer' }, thumbs, F.raw, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), id && h('span', { class: 'mut' }, 'Add photos or documents'), sorting, thinking)), groups, old, source, ask, numbers, placeAsk, warn,
+  if (!id) F.raw = h('textarea', { rows: 1, 'aria-label': 'Message', value: d.raw || '', placeholder: 'Paste a message or add photos', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; grow(); } });
+  // For browsers that do not size a text box by themselves.
+  const grow = () => { if (F.raw && !CSS.supports('field-sizing', 'content')) { F.raw.style.height = 'auto'; F.raw.style.height = F.raw.scrollHeight + 'px'; } };
+  // The filled-in details are shown from the top after a paste.
+  if (F.raw) F.raw.onpaste = e => { setTimeout(() => here() && scrollTo({ top: 0, behavior: 'smooth' }), 60); const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
+  const out = [bar(id ? 'Edit listing' : 'New listing', !id && h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), groups, old, source, ask, numbers, placeAsk, warn,
     h('h2', {}, id ? 'Details' : 'Filled In for You'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('div', { class: 'pair' }, field('Price is', F.basis), h('label', { class: 'check low' }, F.nego, 'Negotiable')), payBox,
     h('div', { class: 'pair unit' }, field('Unit', inp('unit', { placeholder: 'D' })), field('Street address', inp('address', { placeholder: '123 Sample St.' }))), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Block and lot', inp('block', { placeholder: 'Block 1, Lot 2' }))), field('Google Maps link', inp('pin', { inputmode: 'url' })),
     details,
     h('h2', {}, 'Who gave it to you?'), h('div', { class: 'pair' }, field('Name', inp('source', { list: 'people', onchange: () => { const p = person(F.source.value); if (p?.via && !F.via.value) { F.via.value = d.via = p.via; } } })), field('Where you talk', F.via)),
     h('details', { open: !!(id && (d.titleNote || d.titleHolder || d.lastPrice || d.remarks)) }, h('summary', {}, 'Land title and private details'), field('Whose name is the TCT under?', F.titleHolder), field('What is the status of the land title?', F.titleNote, 'Hidden unless you tick it when sending.'), field('What is the lowest price the owner will take?', money('lastPrice'), 'Private. The app never sends this.'), field('Private notes', inp('remarks'))), people(),
-    h('div', { class: 'foot' }, btn(id ? 'Save changes' : 'Save listing', async e => {
+    // The message box stays at the bottom, above the keyboard, with everything you need inside it.
+    h('div', { class: 'dock' }, h('div', { class: 'composer' }, thumbs, F.raw, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), sorting, thinking, btn(id ? 'Save changes' : 'Save listing', async e => {
       const b = e.currentTarget, v = read();
       if (F.price.value.trim() && !v.price) return toast('Check the price. Try 85M or 85,000,000.');
       if (F.lastPrice.value.trim() && !v.lastPrice) return toast('Check the lowest price. Try 82M or 82,000,000.');
       if (!id && !v.type && !v.village && !v.brgy && !v.city && !v.lot && !v.price && !v.address && !waiting.length && !v.raw) return toast('Paste a message or fill in something first.');
-      if (!v.type && !typeAsked) { typeAsked = true; ask.hidden = false; ask.scrollIntoView({ block: 'center' }); return toast('What type of property is it? Tap one, or tap Save again to skip.'); }
-      if (oddNow && oddSeen !== oddNow) { oddSeen = oddNow; numbers.scrollIntoView({ block: 'center' }); return toast('Please check the numbers first. If they are right, tap Save again.'); }
+      if (!v.type && !typeAsked) { typeAsked = true; ask.hidden = false; ask.scrollIntoView({ block: 'start' }); return toast('What type of property is it? Tap one, or tap Save again to skip.'); }
+      if (oddNow && oddSeen !== oddNow) { oddSeen = oddNow; numbers.scrollIntoView({ block: 'start' }); return toast('Please check the numbers first. If they are right, tap Save again.'); }
       b.disabled = true;
       if (asking) { b.lastChild.textContent = 'Google AI is reading it…'; await Promise.race([asking, new Promise(ok => setTimeout(ok, 10000))]); if (!here()) return; b.disabled = false; b.lastChild.textContent = 'Save Listing'; if (JSON.stringify(read()) !== JSON.stringify(v)) return toast('Google AI changed some details. Check them, then save.'); b.disabled = true; }
       while (waiting.some(p => !p.sort)) { b.lastChild.textContent = 'Sorting the pictures…'; await sortAll(); if (!here()) return; }
@@ -465,10 +469,10 @@ function form(id, d, waiting) {
       const n = waiting.length; if (n) await attachAll(l);
       draft = null; toast(n ? `Saved. ${plural(n, 'file')} going to Drive. You can use your phone.` : 'Saved.');
       history.replaceState(null, '', '#l-' + l.id); render();
-    }))];
+    }, 'main save'))))];
   if (id && F.type) for (const k of ['price', 'lastPrice']) if (d[k]) F[k].value = Number(d[k]).toLocaleString('en-US');
   for (const k of ['village', 'brgy', 'address']) F[k].onchange = settle;
-  drawThumbs(); if (id) settle(); else look(); layout(); if (waiting.some(p => !p.sort || (aiKey && !id && toRead(p)))) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
+  setTimeout(grow, 0); drawThumbs(); if (id) settle(); else look(); layout(); if (waiting.some(p => !p.sort || (aiKey && !id && toRead(p)))) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
   return out;
 }
 
@@ -721,6 +725,16 @@ let soon = 0;
 Data.onChange(() => { tidy(); badge(); if (shown === 'settings') $('drive-state')?.replaceChildren(driveState()); if (!live || document.activeElement?.matches('input,textarea') || picked) return; clearTimeout(soon); soon = setTimeout(() => { if (live && !picked) render(); }, 60); });
 addEventListener('hashchange', () => { if ($('sheet').open) closeSheet(); render(); });
 for (const t of ['dragover', 'drop']) addEventListener(t, e => { e.preventDefault(); if (t === 'drop' && link && e.dataTransfer.files.length) { const f = [...e.dataTransfer.files]; if (dropFiles) dropFiles(f); else { go('add'); setTimeout(() => dropFiles?.(f), 300); } } });
+// While the keyboard is up, the tabs step aside. The message box sits right above the keys, and leaves too while another field is typed in.
+const view = window.visualViewport, tallest = {};
+function keyboard() {
+  const w = Math.round(innerWidth), tall = view ? view.height * view.scale : innerHeight; tallest[w] = Math.max(tallest[w] || 0, tall);
+  const up = matchMedia('(pointer: coarse)').matches && tallest[w] - tall > 140, at = document.activeElement;
+  document.body.classList.toggle('typing', up); document.body.classList.toggle('field-on', up && !!at?.matches('input:not([type=checkbox]):not([type=file]),textarea,select') && !at.closest('.dock'));
+  // Safari lays the keyboard over the page instead of making the page shorter.
+  document.body.style.setProperty('--keys', (up && view ? Math.max(0, Math.round(innerHeight - view.height - view.offsetTop)) : 0) + 'px');
+}
+for (const t of ['resize', 'scroll']) view?.addEventListener(t, keyboard); addEventListener('resize', keyboard); for (const t of ['focusin', 'focusout']) addEventListener(t, () => setTimeout(keyboard, 0)); keyboard();
 let day = inDays(0);
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (day !== inDays(0)) { day = inDays(0); render(); } if (link) Data.sync(); });
 addEventListener('online', () => link && Data.sync());
