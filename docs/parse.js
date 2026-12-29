@@ -43,6 +43,38 @@ const Parse = (() => {
     }
   }
 
+  // ---- Who pays which taxes and fees ----
+  // Only what the message says. Lines nobody mentioned stay empty.
+  const EJS = /\bejs\b|\bextra[- ]?judicial|\bestate tax|\bsettlement of (?:the )?estate|\bestate settlement/i, EJ = '(?:ejs|extra[- ]?judicial(?: settlement)?(?: of (?:the )?estate)?)(?:(?: |-)(?:and|&|related|processing|fees?|expenses?|costs?|taxes|process|publication))*';
+  const ITEMS = [['ejsAll', `(?:all|any|everything|whole|entire)\\b[^,;.\\n]{0,40}?\\b${EJ}`], ['estate', 'estate tax(?:es)?'], ['ejsFees', EJ], ['vat', "(?:12% )?(?:vat|value[- ]added(?: tax)?)"], ['sellerTax', "cgt|capital gains?(?: tax(?:es)?)?|c[/ ]?ewt|cwt|ewt|(?:creditable |expanded )*withholding(?: tax(?:es)?)?|(?:seller|owner|vendor)['’]?s['’]? (?:tax(?:es)?|share)"], ['broker', "(?:broker|agent)['’]?s?['’]? (?:fees?|commissions?|share)|commissions?|professional fees?|broker['’]?s fee"], ['dst', "dst|doc(?:umentary)?[. ]*stamps?(?: tax(?:es)?)?"], ['transfer', 'transfer (?:tax(?:es)?|fees?)|transfer(?= (?:and|&) registration)'], ['registration', 'registration(?: fees?)?|rod fees?'], ['all', "(?:all|any)(?: of)?(?: the)? (?:taxes(?: and (?:other )?(?:fees|expenses))?|taxes (?:&|\\/) fees|fees and taxes|expenses|other (?:taxes|fees|expenses)(?: and fees)?)|the rest|everything else"]];
+  const ITEM = new RegExp(ITEMS.map(([k, re]) => `(?<${k}>\\b(?:${re})\\b)`).join('|') + "|(?<seller>\\b(?:seller|owner|vendor)s?\\b)|(?<buyer>\\b(?:buyer|vendee|purchaser)s?\\b)", 'gi');
+  const LINES = ['sellerTax', 'broker', 'dst', 'transfer', 'registration'];
+  function whoPays(raw) {
+    const pays = {}, open = [], t = raw.replace(/https?:\/+\S+/gi, ' ').replace(/\b(?:non|no)[- ]?vat(?:able)?\b/gi, ' ').replace(/\bdirect(?: to)?(?: the)? (?:seller|owner|buyer)s?\b/gi, ' ');
+    const put = (k, who) => { if (k === 'all') open.push(who); else if (k === 'ejsAll') { pays.estate ??= who; pays.ejsFees ??= who; } else pays[k] ??= who; };
+    for (const part of t.split(/[\n;•*|]+|(?<=\D)\.(?=\s|$)/)) {
+      const m = [...part.matchAll(ITEM)].map(x => { const k = Object.keys(x.groups).find(k => x.groups[k]); return { k, at: x.index, end: x.index + x[0].length }; });
+      const said = m.filter(x => ['seller', 'buyer'].includes(x.k)), items = m.filter(x => !['seller', 'buyer'].includes(x.k)); if (!items.length) continue;
+      if (!said.length) { const inc = part.match(/\b(inclusive|includes?|including|included)\b/i), exc = part.match(/\bexclusive\b|\bexcluding\b|\bnot included\b|(?:\bplus\b|\+)\s*(?:12% ?)?(?:vat|value)/i); if (exc || inc) for (const x of items) put(x.k, exc ? 'buyer' : 'seller'); continue; }
+      // "Seller pays CGT" names the payer first. "CGT for buyer" names the payer last.
+      const first = x => /^\s*(?:(?:will|shall|to|only|also|has to|must|can|agrees? to|is|are)\s+)*(?:(?:not|only|also)\s+)*(?:pays?|paying|shoulders?|shouldering|covers?|covering|handles?|settles?|process(?:es)?|takes? care|pass|:|-|=|for\b)/i.test(part.slice(x.end)) || /^\s*(?:won['’]?t|does ?n['’]?t|do(?:es)? not|will not)/i.test(part.slice(x.end));
+      const lead = said.map(first);
+      for (const it of items) {
+        const before = said.map((x, i) => [x, i]).filter(([x, i]) => x.at < it.at && lead[i]).pop(), after = said.map((x, i) => [x, i]).find(([x, i]) => x.at > it.at && !lead[i]);
+        const comma = (a, b) => /,|\b(?:while|but)\b/i.test(part.slice(a, b)), pick = before && after && comma(before[0].end, it.at) && !comma(it.end, after[0].at) ? after : before || after; if (!pick) continue;
+        const between = part.slice(Math.min(pick[0].end, it.end), Math.max(pick[0].at, it.at));
+        put(it.k, /\b(?:not|won['’]?t|n['’]t|never|except)\b/i.test(between) ? 'unknown' : pick[0].k);
+      }
+    }
+    // "All taxes" never covers VAT, estate tax or EJS costs. They are too large to assume.
+    for (const who of open) for (const k of LINES) pays[k] ??= who;
+    const cgt = /\bcgt\b|capital gains/i.test(t), cwt = /\b(?:c[/ ]?ewt|cwt|ewt)\b|withholding/i.test(t), vat = /\bvat\b|value[- ]added|\bvatable\b/i.test(t);
+    if (vat) pays.vat ??= 'unknown';
+    // CGT is for capital assets. Withholding tax is for ordinary assets, sometimes with VAT.
+    const taxKind = cgt === cwt ? undefined : cgt ? 'CGT' : 'CWT';
+    return { pays: Object.keys(pays).length ? pays : undefined, taxKind, ejs: EJS.test(t) || undefined };
+  }
+
   function listing(raw) {
     let t = raw.replace(/\u00a0/g, ' ').replace(/https?:\/+\S+/gi, ' ').replace(/[*_~]/g, ''); const o = {}, block = blockOf(t);
     if (block) t = t.replace(BLOCK, ' ');
@@ -127,6 +159,7 @@ const Parse = (() => {
     if (demolish || pk) o.other = [demolish, pk].filter(Boolean).map(x => first(x[0])).join('. ');
     const tx = t.match(/\b(?:buyer|seller|owner|vendor|vendee|net|exclusive|inclusive|all|plus)\b[^\n.;•*|]*\b(?:tax(?:es)?|cgt|dst|transfer fees?)\b(?![ \t]*dec)[^\n.;•*|]*/i) || t.match(/\b(?:cgt|dst|capital gains|transfer tax)\b[^\n.;•*|]*/i);
     if (tx) o.taxes = first(tx[0]);
+    Object.assign(o, whoPays(raw)); if (!o.basis && o.pays && new Set(LINES.concat('vat').map(k => o.pays[k]).filter(x => x && x !== 'unknown')).size > 1) o.basis = 'mixed';
     for (const k in o) if (o[k] === undefined) delete o[k];
     return o;
   }
@@ -173,7 +206,7 @@ const Parse = (() => {
   });
   // Every listing is different. Whatever has no field of its own goes to Other Details, so nothing is lost.
   // Words about the deal, and phone numbers, go to the private notes.
-  const PRIVATE = /commission|\bcomm\b|co-?\s?brok|sharing|last price|lowest|bottom price|net (?:to|price)|motivated|urgent|\bowner\b|\bseller\b|\bagents?\b|\bbrokers?\b|\bbuyers?\b|\bcontact\b|\bcall\b|\btext\b|viber|whatsapp|telegram|@|https?:|\+?\d[\d\s-]{8,}/i;
+  const PRIVATE = /\bejs\b|extra-?\s?judicial|estate tax|commission|\bcomm\b|co-?\s?brok|sharing|last price|lowest|bottom price|net (?:to|price)|motivated|urgent|\bowner\b|\bseller\b|\bagents?\b|\bbrokers?\b|\bbuyers?\b|\bcontact\b|\bcall\b|\btext\b|viber|whatsapp|telegram|@|https?:|\+?\d[\d\s-]{8,}/i;
   function read(raw) {
     const o = listing(raw), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw);
     const other = uniq([o.other, ...about(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
@@ -218,6 +251,10 @@ const Parse = (() => {
     Object.assign(o, place.complete(o, raw));
     if (ai.nego === true && /nego/i.test(raw)) o.nego = true; else if (ai.nego === false) delete o.nego;
     if (['gross', 'net'].includes(ai.basis) && new RegExp(`\\b${ai.basis}`, 'i').test(raw)) o.basis = ai.basis; else if (ai.basis === '') delete o.basis;
+    if (ai.pays && typeof ai.pays === 'object') {
+      const pays = { ...o.pays }; for (const [k, re] of ITEMS) if (['seller', 'buyer'].includes(ai.pays[k]) && !['all', 'ejsAll'].includes(k) && new RegExp(`\\b(?:${re}${LINES.includes(k) ? '|' + ITEMS.find(x => x[0] === 'all')[1] : k === 'estate' ? '|' + EJ : ''})\\b`, 'i').test(raw)) pays[k] = ai.pays[k];
+      if (Object.keys(pays).length) o.pays = pays;
+    }
     // Leftovers: Google's split between details and private notes, but private words never move to Other Details.
     if (typeof ai.other === 'string' && typeof ai.private === 'string') {
       const cut = s => s.split(/(?<=\D)\.\s+|\n+/).map(x => x.trim()).filter(x => x && real(x)), keep = cut(ai.other).filter(x => !PRIVATE.test(x)), hide = [...cut(ai.private), ...cut(ai.other).filter(x => PRIVATE.test(x)), ...(o.remarks ? cut(o.remarks) : [])];
@@ -226,6 +263,6 @@ const Parse = (() => {
     }
     return o;
   }
-  return { split, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat };
+  return { split, whoPays, LINES, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;

@@ -82,3 +82,6 @@ textarea+.main{margin-top:12px}
 #tabs{inset:0 auto 0 0;width:220px;flex-direction:column;border:0;border-right:1px solid var(--line);padding:28px 14px;gap:4px}#tabs a{flex:none;flex-direction:row;gap:12px;font-size:16px;min-height:46px;padding:0 12px;color:var(--ink)}#tabs [aria-current]{background:var(--tint);color:var(--nav)}#tabs .plus{order:-1;background:var(--nav);color:var(--on)!important;margin-bottom:14px}#tabs .plus i{width:auto;background:none}
 .foot{bottom:0}dialog{margin:auto;border-radius:22px}}
 @media(min-width:600px) and (max-width:899px){.cards{columns:3}}
+
+.pays{margin:0 0 14px}.pays summary span{font-weight:600}.pays .pair{margin-top:10px}.pays .field[hidden]{display:none}
+.askbox+.askbox{margin-top:10px}.pays summary span{flex:1}.pays summary::before{flex:none}

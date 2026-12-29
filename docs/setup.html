@@ -5,40 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<title>Google setup</title>
+<title>Google Setup</title>
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 <div id="page"><main>
-<h1>Google setup</h1>
+<h1>Google Setup</h1>
 <p class="mut">You do this once. It lets the app save into your Google Drive. The app can only see files it made itself.</p>
 <ol>
-  <li><b>Make a new script</b>
+  <li><b>Make a New Script</b>
     <p>Open Google Apps Script and choose New project. On a phone, open the Chrome menu and tick Desktop site first.</p>
     <p><strong>Check the account first.</strong> The photos go to the Drive of the account shown at the top right. If you use more than one Google account, open script.google.com in a new Incognito tab and sign in there with only the right one. Keep this setup page in your normal tab and copy from here.</p>
     <a class="button" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Open Google Apps Script</a></li>
-  <li><b>Paste the code</b>
+  <li><b>Paste the Code</b>
     <p>In Code.gs, select everything, delete it, and paste this.</p>
-    <button class="main" id="copy-code" type="button" disabled>Copy the code</button><p id="msg-code" role="status"></p></li>
-  <li><b>Show the settings file</b>
+    <button class="main" id="copy-code" type="button" disabled>Copy the Code</button><p id="msg-code" role="status"></p></li>
+  <li><b>Show the Settings File</b>
     <p>Tap the gear on the left, called Project Settings. Tick the box to show the appsscript.json file in the editor. Then go back to the editor with the &lt; &gt; icon.</p></li>
-  <li><b>Paste the settings</b>
+  <li><b>Paste the Settings</b>
     <p>Open appsscript.json, select everything, delete it, and paste this. Then save with the disk icon.</p>
     <p><strong>If it will not save on a phone:</strong> look at the very end. The editor sometimes adds one extra } on its own line at the bottom. Delete only that last one, then save again.</p>
-    <button class="main" id="copy-manifest" type="button" disabled>Copy the settings</button><p id="msg-manifest" role="status"></p></li>
-  <li><b>Turn it on</b>
+    <button class="main" id="copy-manifest" type="button" disabled>Copy the Settings</button><p id="msg-manifest" role="status"></p></li>
+  <li><b>Turn It On</b>
     <p>Choose Deploy, then New deployment. Tap the gear and pick Web app. Set Execute as to Me, and Who has access to Anyone. Choose Deploy and allow access to your Google account.</p>
     <p class="mut">Anyone means the app can reach the script without signing in. Saving still needs the private key inside your code.</p></li>
-  <li><b>Connect the app</b>
+  <li><b>Connect the App</b>
     <p>Copy the web app address, which ends with /exec, and paste it here.</p>
     <label for="address">Web app address</label>
     <input id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button class="main" id="connect" type="button">Connect</button><p id="msg-connect" role="status"></p>
-    <a class="button" id="open-app" href="./">Open the app</a></li>
+    <a class="button" id="open-app" href="./">Open the App</a></li>
 </ol>
 </main></div>
-<script src="store.js?v=20"></script>
+<script src="store.js?v=21"></script>
 <script>
 (async () => {
   const $ = id => document.getElementById(id);

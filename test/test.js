@@ -8,7 +8,7 @@ async function until(f, what) { for (let i = 0; i < 80; i++) { if (await f()) re
   const srv = await google.serve(PORT), b = await chromium.launch(), errs = [];
   const open = async (G, o = {}) => { const c = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 }, ...o }); c.setDefaultTimeout(8000); await c.route(/script\.google\.com|googleapis\.com/, G.route); const p = await c.newPage(); p.on('pageerror', e => errs.push(e.message)); return [c, p]; };
   const G = google({ version: 1 }); let [c, p] = await open(G);
-  const tap = (t, o = {}) => p.getByRole('button', { name: t, exact: true, ...o }).first().click(), clip = () => p.evaluate(() => navigator.clipboard.readText()), shot = async n => shots && p.screenshot({ path: `${shots}/${n}.png` }), see = t => p.getByText(t).first().waitFor();
+  const tap = (t, o = {}) => p.getByRole('button', { name: new RegExp('^' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i'), ...o }).first().click(), clip = () => p.evaluate(() => navigator.clipboard.readText()), shot = async n => shots && p.screenshot({ path: `${shots}/${n}.png` }), see = t => p.getByText(t).first().waitFor();
   const pics = page => page.locator('#files');
 
   // Setup and connection
