@@ -16,7 +16,7 @@
 <ol>
   <li><b>Make a new script</b>
     <p>Open Google Apps Script and choose New project. On a phone, open the Chrome menu and tick Desktop site first.</p>
-    <p><strong>Check the account first.</strong> The photos go to the Drive of the account shown at the top right. If you use more than one Google account, open script.google.com in a new Incognito tab and sign in there with only the right one. Keep this page open to copy from.</p>
+    <p><strong>Check the account first.</strong> The photos go to the Drive of the account shown at the top right. If you use more than one Google account, open script.google.com in a new Incognito tab and sign in there with only the right one. Keep this setup page in your normal tab and copy from here.</p>
     <a class="button" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Open Google Apps Script</a></li>
   <li><b>Paste the code</b>
     <p>In Code.gs, select everything, delete it, and paste this.</p>
@@ -30,7 +30,10 @@
     <p>Choose Deploy, then New deployment. Tap the gear and pick Web app. Set Execute as to Me, and Who has access to Anyone. Choose Deploy and allow access to your Google account.</p>
     <p class="mut">Anyone means the app can reach the script without signing in. Saving still needs the private key inside your code.</p></li>
   <li><b>Connect the app</b>
-    <p>Copy the web app address. It ends with /exec. Then open the app on this same device and paste it.</p>
+    <p>Copy the web app address, which ends with /exec, and paste it here.</p>
+    <label for="address">Web app address</label>
+    <input id="address" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="main" id="connect" type="button">Connect</button><p id="msg-connect" role="status"></p>
     <a class="button" id="open-app" href="./">Open the app</a></li>
 </ol>
 </main>
@@ -42,7 +45,8 @@
   // The private key is made on this device and goes only into the copied code.
   const link = await Store.get('link');
   let key = (link && link.key) || await Store.get('newKey');
-  if (!key) { key = crypto.randomUUID() + crypto.randomUUID(); await Store.set('newKey', key); }
+  if (!key) key = crypto.randomUUID() + crypto.randomUUID();
+  if (await Store.get('newKey') !== key) await Store.set('newKey', key);
   const load = async (file, button, msg, fill) => {
     try {
       const r = await fetch('script/' + file, { cache: 'no-cache' });
@@ -54,6 +58,26 @@
         catch { $(msg).textContent = 'Copying was blocked. Try again in Chrome.'; }
       };
     } catch { $(msg).textContent = 'This did not load. Check your internet and reload.'; }
+  };
+  // Checks the script, connects this browser, and copies a code that also works if the app is elsewhere
+  // (for example when this page was opened in Incognito, which keeps its own separate storage).
+  $('connect').onclick = async () => {
+    const say = t => { $('msg-connect').textContent = t; };
+    const url = $('address').value.replace(/\s+/g, '');
+    if (!/^https:\/\/script\.google\.com\/\S+\/exec$/.test(url)) return say('Use the web app address that ends with /exec.');
+    $('connect').disabled = true; say('Checking…');
+    const copied = navigator.clipboard.writeText(btoa(JSON.stringify({ url, key }))).then(() => true, () => false);
+    try {
+      const r = await fetch(url, { method: 'POST', body: JSON.stringify({ key, action: 'hello' }), headers: { 'Content-Type': 'text/plain;charset=utf-8' } });
+      const o = await r.json();
+      if (o.ok) {
+        await Store.set('link', { url, key });
+        say('Connected. Open the app.' + (await copied ? ' If it still asks for a code, paste. The code is already copied. Keep it private.' : ''));
+      } else if (o.error === 'Wrong connection code') {
+        say('The script has different code from this page. Do step 2 again from this page, and save. Then choose Deploy, Manage deployments, the pencil, New version, Deploy. Then tap Connect again.');
+      } else say('The script answered with a problem: ' + o.error);
+    } catch { say('Google did not answer correctly. Check step 5: Execute as Me, and access for Anyone.'); }
+    $('connect').disabled = false;
   };
   load('Code.gs', 'copy-code', 'msg-code', t => t.replace('PASTE-KEY', key));
   load('appsscript.json', 'copy-manifest', 'msg-manifest', t => t);

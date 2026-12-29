@@ -24,19 +24,20 @@ const pic = i => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: Buffer.con
 const shots = process.env.SHOTS;
 (async () => {
   await new Promise(r => srv.listen(8123, r));
-  const b = await chromium.launch(), c = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } }), p = await c.newPage();
+  const b = await chromium.launch(), c = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } }), p = await c.newPage(); c.setDefaultTimeout(8000);
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   let mode = 'ok', drop = 0;
-  await c.route('https://script.google.com/**', async rt => {
+  const answer = async rt => {
     if (mode === 'down') return rt.abort();
     const out = g.doPost({ postData: { contents: rt.request().postData() } }).t;
     if (drop && JSON.parse(rt.request().postData()).action === 'photo') { drop--; return rt.abort(); } // saved, but the answer is lost
     rt.fulfill({ body: out, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' } });
-  });
+  };
+  await c.route('https://script.google.com/**', answer);
   const pics = () => files.filter(f => f.bytes), step = s => console.log('ok  ' + s), msg = re => p.locator('#msg', { hasText: re }).waitFor({ timeout: 30000 });
   await p.goto('http://localhost:8123/broker/'); await p.locator('#code').waitFor();
   await p.fill('#code', 'nonsense'); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: /not complete/ }).waitFor({ timeout: 5000 }); step('bad code refused');
-  await p.fill('#code', Buffer.from(JSON.stringify({ url: URL_, key: 'wrong' })).toString('base64')); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: 'Wrong' }).waitFor(); step('wrong key refused');
+  await p.fill('#code', Buffer.from(JSON.stringify({ url: URL_, key: 'wrong' })).toString('base64')); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: 'not copied for this app' }).waitFor(); step('wrong key refused');
   await p.fill('#code', URL_); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: /same device/ }).waitFor({ timeout: 5000 }); step('address without setup is explained');
   await p.click('a.button'); await p.waitForFunction(() => !document.getElementById('copy-code').disabled);
   if (shots) await p.screenshot({ path: shots + '/0.png', fullPage: true });
@@ -44,7 +45,14 @@ const shots = process.env.SHOTS;
   await p.click('#copy-manifest'); await p.locator('#msg-manifest', { hasText: 'Copied' }).waitFor(); assert.deepEqual(JSON.parse(await clip()).oauthScopes, ['https://www.googleapis.com/auth/drive.file']);
   await p.click('#copy-code'); await p.locator('#msg-code', { hasText: 'Copied' }).waitFor(); const src = await clip(); assert(!src.includes('PASTE-KEY')); load(src);
   await p.reload(); await p.waitForFunction(() => !document.getElementById('copy-code').disabled); await p.click('#copy-code'); await p.locator('#msg-code', { hasText: 'Copied' }).waitFor(); assert.equal(await clip(), src); step('setup page copies the script, with one lasting private key');
-  await p.click('#open-app'); await p.locator('#code').waitFor(); await p.fill('#code', URL_); await p.click('#connect-btn'); await p.locator('#pick').waitFor(); step('connects');
+  const inc = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'] }); await inc.route('https://script.google.com/**', answer); const ip = await inc.newPage();
+  await ip.goto('http://localhost:8123/broker/setup.html'); await ip.waitForFunction(() => !document.getElementById('copy-code').disabled);
+  await ip.fill('#address', URL_); await ip.click('#connect'); await ip.locator('#msg-connect', { hasText: 'different code' }).waitFor(); step('setup page explains a key mismatch');
+  await ip.click('#copy-code'); await ip.locator('#msg-code', { hasText: 'Copied' }).waitFor(); load(await ip.evaluate(() => navigator.clipboard.readText()));
+  await ip.click('#connect'); await ip.locator('#msg-connect', { hasText: 'Connected' }).waitFor(); const carried = await ip.evaluate(() => navigator.clipboard.readText());
+  await p.click('#open-app'); await p.locator('#code').waitFor(); await p.fill('#code', carried); await p.click('#connect-btn'); await p.locator('#pick').waitFor(); step('setup done in Incognito still connects the app');
+  await p.click('summary'); await p.click('#disconnect'); await p.locator('#code').waitFor(); await p.goto('http://localhost:8123/broker/setup.html'); await p.waitForFunction(() => !document.getElementById('copy-code').disabled); await p.click('#copy-code'); await p.locator('#msg-code', { hasText: 'Copied' }).waitFor(); load(await clip());
+  await inc.close(); await p.click('#open-app'); await p.locator('#code').waitFor(); await p.fill('#code', URL_); await p.click('#connect-btn'); await p.locator('#pick').waitFor(); step('connects');
   if (shots) await p.screenshot({ path: shots + '/1.png' });
   await p.setInputFiles('#files', [1, 2, 3, 4, 5].map(pic)); await p.locator('.ph').nth(4).waitFor(); await p.fill('#name', 'Corner lot'); 
   if (shots) await p.screenshot({ path: shots + '/2.png' });

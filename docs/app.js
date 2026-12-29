@@ -151,7 +151,9 @@ $('connect-form').onsubmit = async e => {
     await Store.set('link', got);
     link = got; $('code').value = ''; say(msg, ''); draw(); recent();
   } catch (err) {
-    say(msg, 'Google did not answer correctly. Check that the web app is set to run as you, with access for Anyone. (' + err.message + ')', true);
+    say(msg, err.message === 'Wrong connection code'
+      ? 'Your Google script answered, but its code was not copied for this app. Tap “Start the Google setup” above, tap Copy the code, and paste it over everything in Code.gs. Save. Then choose Deploy, Manage deployments, the pencil, New version, Deploy. Come back and tap Connect again with the same address.'
+      : 'Google did not answer correctly. Check that the web app is set to run as you, with access for Anyone. (' + err.message + ')', true);
   }
   $('connect-btn').disabled = false;
 };
@@ -162,7 +164,7 @@ $('copy-code').onclick = async () => {
   try { await navigator.clipboard.writeText(btoa(JSON.stringify(link))); say($('dev-msg'), 'Copied. Keep this code private. It lets a device add photos to your Drive.'); }
   catch { say($('dev-msg'), 'Copying was blocked on this device.', true); }
 };
-$('disconnect').onclick = async () => { if (busy) return; await Store.set('link', undefined); link = null; draw(); };
+$('disconnect').onclick = async () => { if (busy) return; await Store.set('newKey', link.key); await Store.set('link', undefined); link = null; draw(); };
 
 for (const t of ['dragover', 'drop', 'dragleave']) addEventListener(t, e => {
   e.preventDefault();
