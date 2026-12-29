@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Google setup</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1>Google setup</h1>
+<p class="mut">You do this once. It lets the app save into your Google Drive. The app can only see files it made itself.</p>
+<ol>
+  <li><b>Make a new script</b>
+    <p>Open Google Apps Script and choose New project. On a phone, open the Chrome menu and tick Desktop site first.</p>
+    <a class="button" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Open Google Apps Script</a></li>
+  <li><b>Paste the code</b>
+    <p>In Code.gs, select everything, delete it, and paste this.</p>
+    <button class="main" id="copy-code" type="button" disabled>Copy the code</button><p id="msg-code" role="status"></p></li>
+  <li><b>Show the settings file</b>
+    <p>Tap the gear on the left, called Project Settings. Tick the box to show the appsscript.json file in the editor. Then go back to the editor with the &lt; &gt; icon.</p></li>
+  <li><b>Paste the settings</b>
+    <p>Open appsscript.json, select everything, delete it, and paste this. Then save with the disk icon.</p>
+    <button class="main" id="copy-manifest" type="button" disabled>Copy the settings</button><p id="msg-manifest" role="status"></p></li>
+  <li><b>Turn it on</b>
+    <p>Choose Deploy, then New deployment. Tap the gear and pick Web app. Set Execute as to Me, and Who has access to Anyone. Choose Deploy and allow access to your Google account.</p>
+    <p class="mut">Anyone means the app can reach the script without signing in. Saving still needs the private key inside your code.</p></li>
+  <li><b>Connect the app</b>
+    <p>Copy the web app address. It ends with /exec. Then open the app on this same device and paste it.</p>
+    <a class="button" id="open-app" href="./">Open the app</a></li>
+</ol>
+</main>
+<script src="store.js"></script>
+<script>
+(async () => {
+  const $ = id => document.getElementById(id);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // The private key is made on this device and goes only into the copied code.
+  const link = await Store.get('link');
+  let key = (link && link.key) || await Store.get('newKey');
+  if (!key) { key = crypto.randomUUID() + crypto.randomUUID(); await Store.set('newKey', key); }
+  const load = async (file, button, msg, fill) => {
+    try {
+      const r = await fetch('script/' + file, { cache: 'no-cache' });
+      if (!r.ok) throw 0;
+      const text = fill(await r.text());
+      $(button).disabled = false;
+      $(button).onclick = async () => {
+        try { await navigator.clipboard.writeText(text); $(msg).textContent = 'Copied. Now paste it in the script.'; }
+        catch { $(msg).textContent = 'Copying was blocked. Try again in Chrome.'; }
+      };
+    } catch { $(msg).textContent = 'This did not load. Check your internet and reload.'; }
+  };
+  load('Code.gs', 'copy-code', 'msg-code', t => t.replace('PASTE-KEY', key));
+  load('appsscript.json', 'copy-manifest', 'msg-manifest', t => t);
+})();
+</script>
+</body>
+</html>

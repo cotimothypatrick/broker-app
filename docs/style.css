@@ -36,3 +36,8 @@ button{font:inherit;font-weight:600;line-height:1.2;border:0;cursor:pointer;min-
 #recent a span{color:var(--mut);flex:none}
 details{margin-top:36px;border-top:1px solid var(--line);padding-top:8px}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--mut)}
+.button{display:flex;align-items:center;justify-content:center;min-height:54px;border-radius:14px;background:var(--soft);color:var(--nav);font-weight:600;text-decoration:none;text-align:center;padding:8px 16px}
+ol{padding:0;margin:0;list-style:none;counter-reset:s}
+ol>li{counter-increment:s;padding:18px 0;border-top:1px solid var(--line)}
+ol>li>b{display:block;font-size:18px;margin-bottom:4px}ol>li>b::before{content:counter(s) ". "}
+ol p{margin:4px 0 12px}

@@ -10,9 +10,11 @@ const thumbs = {};    // photo id -> object URL
 const say = (el, text, bad) => { el.textContent = text; el.classList.toggle('bad', !!bad); };
 const count = n => n === 1 ? '1 photo' : n + ' photos';
 
-function readCode(text) {
+// Takes a code copied from another device, or the web app address right after setup on this one.
+function readCode(text, newKey) {
+  text = text.replace(/\s+/g, '');
   try {
-    const o = JSON.parse(atob(text.trim().replace(/\s+/g, '')));
+    const o = text.startsWith('https:') ? { url: text, key: newKey } : JSON.parse(atob(text));
     const u = new URL(o.url);
     if (u.protocol === 'https:' && u.hostname === 'script.google.com' && u.pathname.endsWith('/exec') && o.key) return { url: u.href, key: o.key };
   } catch {}
@@ -141,8 +143,8 @@ async function recent() {
 
 $('connect-form').onsubmit = async e => {
   e.preventDefault();
-  const got = readCode($('code').value), msg = $('connect-msg');
-  if (!got) return say(msg, 'That code is not complete. Copy all of it and paste again.', true);
+  const got = readCode($('code').value, await Store.get('newKey')), msg = $('connect-msg');
+  if (!got) return say(msg, $('code').value.includes('script.google.com') ? 'Use the address that ends with /exec, on the same device you did the setup on.' : 'That is not complete. Copy all of it and paste again.', true);
   $('connect-btn').disabled = true; say(msg, 'Checking…');
   try {
     await call({ action: 'hello' }, got);

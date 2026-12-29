@@ -6,25 +6,25 @@ const match = (q, f) => {
   for (const m of q.matchAll(/appProperties has \{ key='(\w+)' and value='([^']+)' \}/g)) if ((f.appProperties || {})[m[1]] !== m[2]) return false;
   const p = q.match(/'([^']+)' in parents/); return !p || (f.parents || []).includes(p[1]);
 };
-const props = {};
 const g = vm.createContext({ console,
   Drive: { Files: { list: o => ({ files: files.filter(f => match(o.q, f)).reverse().slice(0, o.pageSize) }),
     create: (m, blob) => { const f = { ...m, id: 'f' + ++n, bytes: blob && blob.bytes, size: blob ? String(blob.bytes.length) : undefined }; files.push(f); return f; } } },
-  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
   Utilities: { getUuid: () => crypto.randomUUID(), base64Decode: s => Buffer.from(s, 'base64'), newBlob: b => ({ bytes: b }), formatDate: () => '2027-01-12 3.00 PM' },
   ContentService: { MimeType: { JSON: 1 }, createTextOutput: t => ({ t, setMimeType() { return this; } }) } });
-vm.runInContext(fs.readFileSync(__dirname + '/../google-script/Code.gs', 'utf8'), g);
-g.setup();
-const URL_ = 'https://script.google.com/macros/s/TEST/exec', code = Buffer.from(JSON.stringify({ url: URL_, key: props.key })).toString('base64');
-const root = __dirname + '/../docs', types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
+const source = fs.readFileSync(__dirname + '/../docs/script/Code.gs', 'utf8');
+const load = src => vm.runInContext('{' + src.replace(/^const /gm, 'var ').replace(/^function (\w+)/gm, 'globalThis.$1 = function $1') + '}', g);
+load(source);
+assert.match(g.doPost({ postData: { contents: JSON.stringify({ key: 'PASTE-KEY', action: 'hello' }) } }).t, /Wrong/);
+const URL_ = 'https://script.google.com/macros/s/TEST/exec';
+const root = __dirname + '/../docs', types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json', gs: 'text/plain', json: 'application/json' };
 const srv = http.createServer((q, r) => { let p = q.url.split('?')[0].replace('/broker/', '') || 'index.html'; const f = path.join(root, p);
   if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': types[f.split('.').pop()] }); r.end(fs.readFileSync(f)); });
 const pic = i => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([fs.readFileSync(root + '/icon-192.png'), Buffer.from('x'.repeat(i))]) });
 const shots = process.env.SHOTS;
 (async () => {
   await new Promise(r => srv.listen(8123, r));
-  const b = await chromium.launch(), c = await b.newContext({ viewport: { width: 390, height: 844 } }), p = await c.newPage();
+  const b = await chromium.launch(), c = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } }), p = await c.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   let mode = 'ok', drop = 0;
   await c.route('https://script.google.com/**', async rt => {
@@ -35,9 +35,16 @@ const shots = process.env.SHOTS;
   });
   const pics = () => files.filter(f => f.bytes), step = s => console.log('ok  ' + s), msg = re => p.locator('#msg', { hasText: re }).waitFor({ timeout: 30000 });
   await p.goto('http://localhost:8123/broker/'); await p.locator('#code').waitFor();
-  await p.fill('#code', 'nonsense'); await p.click('#connect-btn'); assert.match(await p.textContent('#connect-msg'), /not complete/); step('bad code refused');
+  await p.fill('#code', 'nonsense'); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: /not complete/ }).waitFor({ timeout: 5000 }); step('bad code refused');
   await p.fill('#code', Buffer.from(JSON.stringify({ url: URL_, key: 'wrong' })).toString('base64')); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: 'Wrong' }).waitFor(); step('wrong key refused');
-  await p.fill('#code', code); await p.click('#connect-btn'); await p.locator('#pick').waitFor(); step('connects');
+  await p.fill('#code', URL_); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: /same device/ }).waitFor({ timeout: 5000 }); step('address without setup is explained');
+  await p.click('a.button'); await p.waitForFunction(() => !document.getElementById('copy-code').disabled);
+  if (shots) await p.screenshot({ path: shots + '/0.png', fullPage: true });
+  const clip = () => p.evaluate(() => navigator.clipboard.readText());
+  await p.click('#copy-manifest'); await p.locator('#msg-manifest', { hasText: 'Copied' }).waitFor(); assert.deepEqual(JSON.parse(await clip()).oauthScopes, ['https://www.googleapis.com/auth/drive.file']);
+  await p.click('#copy-code'); await p.locator('#msg-code', { hasText: 'Copied' }).waitFor(); const src = await clip(); assert(!src.includes('PASTE-KEY')); load(src);
+  await p.reload(); await p.waitForFunction(() => !document.getElementById('copy-code').disabled); await p.click('#copy-code'); await p.locator('#msg-code', { hasText: 'Copied' }).waitFor(); assert.equal(await clip(), src); step('setup page copies the script, with one lasting private key');
+  await p.click('#open-app'); await p.locator('#code').waitFor(); await p.fill('#code', URL_); await p.click('#connect-btn'); await p.locator('#pick').waitFor(); step('connects');
   if (shots) await p.screenshot({ path: shots + '/1.png' });
   await p.setInputFiles('#files', [1, 2, 3, 4, 5].map(pic)); await p.locator('.ph').nth(4).waitFor(); await p.fill('#name', 'Corner lot'); 
   if (shots) await p.screenshot({ path: shots + '/2.png' });

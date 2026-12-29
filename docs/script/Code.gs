@@ -3,26 +3,8 @@
 
 const FOLDER = 'application/vnd.google-apps.folder';
 
-// 1. Run this once, before you deploy, and allow access.
-function setup() {
-  key_();
-  root_();
-  console.log('Ready. Now choose Deploy, then New deployment.');
-}
-
-// 2. After you deploy, paste the web app address between the quotes and run this.
-function showCode() {
-  const address = 'PASTE THE WEB APP ADDRESS HERE';
-  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(address)) throw new Error('Paste the web app address first. It ends with /exec');
-  console.log(Utilities.base64Encode(JSON.stringify({ url: address, key: key_() })));
-}
-
-function key_() {
-  const p = PropertiesService.getScriptProperties();
-  let k = p.getProperty('key');
-  if (!k) { k = Utilities.getUuid() + Utilities.getUuid(); p.setProperty('key', k); }
-  return k;
-}
+// The setup page fills this in. Keep it private.
+const KEY = 'PASTE-KEY';
 
 function doGet() { return ContentService.createTextOutput('Broker app is running.'); }
 
@@ -30,7 +12,7 @@ function doPost(e) {
   let out;
   try {
     const q = JSON.parse(e.postData.contents);
-    if (q.key !== key_()) throw new Error('Wrong connection code');
+    if (KEY.length < 40 || q.key !== KEY) throw new Error('Wrong connection code');
     if (q.action === 'hello') out = {};
     else if (q.action === 'photo') out = photo_(q);
     else if (q.action === 'recent') out = { folders: recent_() };
