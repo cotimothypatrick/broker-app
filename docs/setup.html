@@ -25,6 +25,7 @@
     <p>Tap the gear on the left, called Project Settings. Tick the box to show the appsscript.json file in the editor. Then go back to the editor with the &lt; &gt; icon.</p></li>
   <li><b>Paste the settings</b>
     <p>Open appsscript.json, select everything, delete it, and paste this. Then save with the disk icon.</p>
+    <p><strong>If it will not save on a phone:</strong> look at the very end. The editor sometimes adds one extra } on its own line at the bottom. Delete only that last one, then save again.</p>
     <button class="main" id="copy-manifest" type="button" disabled>Copy the settings</button><p id="msg-manifest" role="status"></p></li>
   <li><b>Turn it on</b>
     <p>Choose Deploy, then New deployment. Tap the gear and pick Web app. Set Execute as to Me, and Who has access to Anyone. Choose Deploy and allow access to your Google account.</p>
@@ -80,7 +81,7 @@
     $('connect').disabled = false;
   };
   load('Code.gs', 'copy-code', 'msg-code', t => t.replace('PASTE-KEY', key));
-  load('appsscript.json', 'copy-manifest', 'msg-manifest', t => t);
+  load('appsscript.json', 'copy-manifest', 'msg-manifest', t => JSON.stringify(JSON.parse(t)));
 })();
 </script>
 </body>
