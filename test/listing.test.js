@@ -11,7 +11,7 @@ const RAW = "929-D Sample St., Addition Hills, Mandaluyong City\n- Newly Renovat
 
   await p.goto(HOME + '#add'); await p.getByLabel('Message', { exact: true }).fill(RAW);
   assert.deepEqual([await val('Unit'), await val('Street Address'), await val('Barangay'), await val('Village'), await val('City'), await val('Occupancy'), await p.locator('main select').first().inputValue()], ['Unit D', '929 Sample St.', 'Addition Hills', '', 'Mandaluyong', 'Tenanted until August 1, 2030', '']);
-  assert(await p.getByLabel('Price is negotiable').isChecked()); await p.getByText('Not filled in: “Pet friendly”').waitFor(); await shot('n-add', true);
+  assert(await p.getByLabel('Price is negotiable').isChecked()); assert.equal(await p.getByLabel('Other Details').inputValue(), 'Pet friendly'); await shot('n-add', true);
   await tap('Save listing'); await p.getByText('What type of property is it?').waitFor(); await tap('Townhouse');
   await p.getByLabel('Name', { exact: true }).fill('Sample Agent'); await p.getByLabel('Where You Talk').selectOption('Viber'); await tap('Save listing'); await p.locator('h1.price').waitFor();
   const page = await p.locator('main').innerText(); for (const t of ['Townhouse, Addition Hills, Mandaluyong', 'Newly Renovated', 'Toilet & Bath', 'Parking', '2 Cars', 'Negotiable', 'Unit D', '929 Sample St.', 'Sample Agent on Viber', 'Tenanted until August 1, 2030']) assert(page.includes(t), t + '\n' + page); await shot('n-listing', true);
@@ -25,6 +25,13 @@ const RAW = "929-D Sample St., Addition Hills, Mandaluyong City\n- Newly Renovat
   await tap('Send'); assert(!/corporation|TCT/.test(await m.inputValue())); await p.getByRole('button', { name: 'Share', exact: true }).click(); await p.waitForFunction(() => window.shared); assert.deepEqual(await p.evaluate(() => window.shared), []);
   await p.getByLabel('TCT', { exact: true }).check(); await p.getByRole('button', { name: 'Share with 1 file' }).click(); await p.waitForFunction(() => window.shared.length); assert.deepEqual(await p.evaluate(() => window.shared), ['scan.png image/png']); await p.getByLabel('Land Title', { exact: true }).check(); assert((await m.inputValue()).includes('Title: Under a corporation')); await shot('n-docsend', true); console.log('ok  documents are filed apart and stay private');
   await p.goto(HOME + '#listings'); await p.getByText('929-D Sample St.').waitFor(); await shot('n-list'); console.log('ok  reads, asks, saves and sends');
+
+  // Places: short names, streets on both sides of Addition Hills, and typing by hand
+  const add = async t => { await p.goto(HOME + '#today'); await p.locator('h1', { hasText: 'Today' }).waitFor(); await p.evaluate(() => { draft = null; }); await p.goto(HOME + '#add'); await p.getByLabel('Message', { exact: true }).fill(t); };
+  await add('Lot for sale\n10 Araullo St., Addition Hills\n300 sqm, 90M\nCan be split into two titles\n2% commission'); await p.getByText('Araullo runs through both cities. Which side is this one?').waitFor(); assert.deepEqual([await val('City'), await val('Other Details')], ['', 'Can be split into two titles']); await shot('n-side', true);
+  await tap('San Juan'); assert.equal(await val('City'), 'San Juan'); assert(!await p.getByText('runs through both').isVisible()); await tap('Save listing'); await p.locator('h1.price').waitFor(); await tap('Send'); const sent = await m.inputValue(); assert(sent.includes('Other Details: Can be split into two titles') && !/commission/.test(sent), sent);
+  await add('House 5BR 120M'); await p.getByLabel('Village', { exact: true }).fill('north gh'); await p.getByLabel('Village', { exact: true }).blur(); assert.deepEqual([await val('Village'), await val('Barangay'), await val('City')], ['North Greenhills', 'Greenhills', 'San Juan']); await p.evaluate(() => { draft = null; }); console.log('ok  places fill themselves in, and the app asks when it cannot know');
+  const old = await p.evaluate(async () => (await Data.make('listing', { v: 2, type: 'Lot', carsNote: 'Fits 4 cars', status: 'active', photos: [] })).id); await p.waitForFunction(id => Data.get(id).other === 'Fits 4 cars' && !Data.get(id).carsNote, old);
 
   // What the first version saved
   const id = await p.evaluate(async raw => (await Data.make('listing', { type: 'House and lot', area: 'Addition Hills', city: 'Mandaluyong', address: '12-D Sample St., Brgy. Addition Hills, Mandaluyong City', lot: 70, floors: 3, status: 'active', photos: [], raw })).id, RAW);

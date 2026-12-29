@@ -1,10 +1,9 @@
 // Reads a messy listing message without sending it anywhere.
 const Parse = (() => {
-  const VILLAGES = ['Northeast Greenhills', 'North Greenhills', 'West Greenhills', 'East Greenhills', 'New Manila', 'Valle Verde', 'Corinthian Gardens', 'Dasmariñas Village', 'Forbes Park', 'San Lorenzo Village', 'Bel-Air', 'Magallanes Village', 'Ayala Alabang', 'BGC', 'Rockwell', 'Ortigas Center'];
-  const BRGYS = ['Addition Hills', 'Little Baguio', 'Greenhills', 'Wack Wack', 'Corazon de Jesus', 'Balong-Bato', 'Santa Lucia', 'San Perfecto', 'Pasadeña', 'Maytunas', 'Ermitaño', 'Kabayanan', 'Salapan', 'Isabelita', 'Progreso', 'Rivera', 'Tibagan', 'West Crame', 'St. Joseph', 'Onse', 'Batis', 'Highway Hills', 'Plainview', 'Barangka', 'Hulo', 'Mauway', 'Malamig', 'New Zañiga', 'Old Zañiga', 'Pag-asa', 'Vergara', 'Hagdang Bato', 'Buayang Bato', 'Namayan', 'Mabini-J. Rizal'];
-  const isVillage = a => VILLAGES.some(v => flat(v) === flat(a)) || /village|subd/i.test(a);
-  const CITIES = [['San Juan', /san\s*juan|\bsjc\b/i], ['Mandaluyong', /mandaluyong|\bmanda\b/i], ['Quezon City', /quezon\s*city|\bq\.?c\.?\b/i], ['Makati', /makati/i], ['Pasig', /pasig/i], ['Taguig', /taguig|\bbgc\b/i], ['Manila', /(?<!metro |new )manila/i], ['Marikina', /marikina/i], ['Parañaque', /para[nñ]aque/i], ['Muntinlupa', /muntinlupa|alabang/i], ['Las Piñas', /las\s*pi[nñ]as/i], ['Pasay', /pasay/i]];
-  const flat = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9&]/g, ' ').replace(/\s+/g, ' ').trim();
+  const place = typeof require === 'function' ? require('./places.js') : Places, flat = place.flat;
+  const BRGYS = ['Addition Hills', 'Little Baguio', 'Greenhills', 'Wack-Wack Greenhills', 'Corazon de Jesus', 'Balong-Bato', 'Santa Lucia', 'San Perfecto', 'Pasadeña', 'Maytunas', 'Ermitaño', 'Kabayanan', 'Salapan', 'Isabelita', 'Progreso', 'Rivera', 'Tibagan', 'West Crame', 'St. Joseph', 'Onse', 'Batis', 'Highway Hills', 'Plainview', 'Barangka', 'Hulo', 'Mauway', 'Malamig', 'New Zañiga', 'Old Zañiga', 'Pag-asa', 'Vergara', 'Hagdang Bato', 'Buayang Bato', 'Namayan', 'Mabini-J. Rizal', 'Kapitolyo', 'Oranbo', 'Bagong Ilog', 'Ugong Norte', 'Ugong', 'Loyola Heights', 'Matandang Balara', 'Batasan Hills'];
+  const isVillage = a => !!place.find(a, true) || /village|subd/i.test(a);
+  const CITIES = [['San Juan', /san\s*juan|\bsjc\b/i], ['Mandaluyong', /mandaluyong|\bmanda\b/i], ['Quezon City', /quezon\s*city|\bq\.?c\.?\b/i], ['Makati', /makati/i], ['Pasig', /pasig/i], ['Taguig', /taguig/i], ['Manila', /(?<!metro |new )manila/i], ['Marikina', /marikina/i], ['Parañaque', /para[nñ]aque/i], ['Muntinlupa', /muntinlupa/i], ['Las Piñas', /las\s*pi[nñ]as/i], ['Pasay', /pasay/i]];
   const num = s => Number(String(s).replace(/,/g, ''));
   const N = '(\\d[\\d,]*(?:\\.\\d+)?)', SQM = '(?:\\s*(?:sq\\.?\\s*m(?:trs?|eters?)?\\b\\.?|sqms?\\b|m2\\b|m²|square meters?))';
 
@@ -59,15 +58,21 @@ const Parse = (() => {
     const bm = here.match(/\b(?:brgy|barangay|bgy)\b\.?[ \t]*([A-ZÑ][\w.ñ'’-]*(?:[ \t]+[A-ZÑ][\w.ñ'’-]*){0,3})/i), vm = here.match(/((?:[A-ZÑ][\wñ'’-]*[ \t]+){1,3}(?:Village|Subdivision|Subd))\b/);
     // "Valle Verde 1" and "Valle Verde 5" are different villages.
     const numbered = v => { const m = v && here.match(new RegExp(v.replace(/ /g, '\\s+') + '[ \\t]+(?:(?:phase|ph\\.?)[ \\t]*)?(\\d{1,2}|[IVX]{1,4})\\b(?![ \\t]*(?:sq|br|bed|car|m\\b|storey|t&b|%|[-.,/]?\\d))', 'i')); return m ? v + ' ' + m[1].toUpperCase() : v; };
-    o.village = numbered(known(VILLAGES)) || numbered(vm && vm[1].trim()) || undefined;
-    o.brgy = known(BRGYS.filter(b => !o.village || !flat(o.village).includes(flat(b)))) || (bm && !CITIES.some(([, re]) => re.test(bm[1])) ? bm[1].trim() : undefined);
     o.city = (CITIES.find(([, re]) => re.test(here)) || [])[0];
+    const at = place.find(here);
+    o.village = at?.village || place.smaller(f.trim(), o.city) || numbered(vm && vm[1].trim()) || undefined;
+    o.brgy = (/(?:^| )addition hills?(?= |$)/.test(flat(here)) ? 'Addition Hills' : known(BRGYS.filter(b => !o.village || !flat(o.village).includes(flat(b))))) || (bm && !CITIES.some(([, re]) => re.test(bm[1])) ? bm[1].trim() : undefined);
+    if (!o.brgy && !o.village) o.brgy = / gh /.test(f) ? 'Greenhills' : / wack wack /.test(f) ? 'Wack-Wack Greenhills' : undefined;
+    Object.assign(o, place.complete(o, here));
+    if (!o.city && /alabang/i.test(here)) o.city = 'Muntinlupa';
     if (!o.lot) { const m = t.match(new RegExp(N + SQM, 'i')); if (m && !(o.floor && num(m[1]) === o.floor)) { if (o.type === 'Condo') o.floor ??= num(m[1]); else o.lot = num(m[1]); } }
     const p = money(t.replace(/(?:assoc\w*|condo|monthly)?\s*dues\D{0,15}\d[\d,]*\s*k?/ig, ' '));
     if (p.price) o.price = p.price; else if (p.each && o.lot) { o.price = Math.round(p.each * o.lot); o.priceNote = '₱' + p.each.toLocaleString('en-US') + ' per sqm'; }
     if (/\bnego/i.test(t) && !/\b(?:non|not|no)\b[- ]*nego/i.test(t)) o.nego = true;
     const ad = t.match(new RegExp("(?:\\bunit[ \\t]*#?[ \\t]*[\\w-]+[ \\t]*,?[ \\t]+)?#?\\b\\d{1,5}(?:[ \\t]*-[ \\t]*[a-z]\\b|[a-z]\\b)?[ \\t]+(?!sq|m\\b|br|car|bed|floor|lot)(?:[a-zñ0-9][\\w.'’ñ-]*[ \\t]+){1,4}?" + STREET, 'i'));
     if (ad) Object.assign(o, split(ad[0]));
+    // "123 Hoover, Addition Hills" is an address even without the word street.
+    else if (o.brgy === 'Addition Hills') { const m = here.match(/(?:^|[\s,])(#?\d{1,5}(?:[ \t]*-[ \t]*[a-z]\b)?[ \t]+[A-Za-z][A-Za-z. ]*?)(?=[,\n]|[ \t]+(?:brgy|barangay|addition)\b|$)/i); if (m && place.streets(m[1]).length) Object.assign(o, split(m[1])); }
     if (!o.unit) { const u = t.match(/\b[Uu](?:nit|NIT)[ \t]*#?[ \t]*(\d+[A-Z]?|[A-Z]-?\d*)\b(?![ \t]*(?:sq|br|bed))/); if (u) o.unit = 'Unit ' + u[1]; }
     const te = t.match(/\b(?:tenanted|(?:with|has)[ \t]+(?:an?[ \t]+)?(?:existing[ \t]+)?tenants?|leased|rented|occupied|occupants?|vacant(?![ \t]*(?:lot|land))|unoccupied)\b(?:(?!\.\s+[A-Z])[^\n;*•|])*/i);
     if (te && !/\b(?:not|non|un)[- ]*$/i.test(t.slice(0, te.index))) o.tenants = te[0].trim().replace(/[.,\s]+$/, '').slice(0, 90).replace(/^./, c => c.toUpperCase());
@@ -96,7 +101,7 @@ const Parse = (() => {
     const built = t.match(/\b(?:(?:built|constructed)(?:[ \t]+(?:in|on|around|about|circa|last|since))?|(?:re)?(?:novated|modeled)[ \t]+(?:in|on|around|about|last|since|just))[ \t]+(?:the[ \t]+)?[^\n.;•*|]*/i);
     if (built && /\d|year|last|recent/i.test(built[0])) o.condition = first(built[0].split(/\s+(?:LA|FA|lot|floor)\b/)[0]);
     const pk = t.match(/\b(?:can|could|may)[ \t]+(?:still[ \t]+)?(?:be[ \t]+)?(?:transformed|converted|expanded|extended|made|increased|fit|accommodate)\b[^\n.;•*|]*?\d+[ \t-]*(?:cars?|slots?)\b/i);
-    if (pk) o.carsNote = first(pk[0]);
+    if (pk) o.other = first(pk[0]);
     const tx = t.match(/\b(?:buyer|seller|owner|vendor|vendee|net|exclusive|inclusive|all|plus)\b[^\n.;•*|]*\b(?:tax(?:es)?|cgt|dst|transfer fees?)\b(?![ \t]*dec)[^\n.;•*|]*/i) || t.match(/\b(?:cgt|dst|capital gains|transfer tax)\b[^\n.;•*|]*/i);
     if (tx) o.taxes = first(tx[0]);
     for (const k in o) if (o[k] === undefined) delete o[k];
@@ -109,7 +114,7 @@ const Parse = (() => {
     const A = split(a.address), B = split(b.address), ua = flat(a.unit || A.unit), ub = flat(b.unit || B.unit), street = x => flat((x.address || '').split(',')[0]).replace(/\bstreet\b/, 'st');
     if (ua && ub && ua !== ub) return;
     if (street(A) && street(A) === street(B)) return 'Same address';
-    const at = x => [x.village, x.brgy, x.area].filter(Boolean).map(flat), pa = at(a), pb = at(b);
+    const at = x => [x.village, x.brgy, x.area].filter(Boolean).map(v => flat(place.canon(v.replace(/ \(.*\)$/, '')))), pa = at(a), pb = at(b);
     if (!(pa.length && pb.length ? pa.some(x => pb.includes(x)) : a.city && b.city && flat(a.city) === flat(b.city))) return;
     if (a.city && b.city && flat(a.city) !== flat(b.city)) return;
     if (near(a.lot, b.lot, .02) && (!a.price || !b.price || near(a.price, b.price, .15))) return 'Same area and lot size' + (near(a.price, b.price, .01) ? ', same price' : '');
@@ -121,18 +126,31 @@ const Parse = (() => {
     const any = want.types?.length || want.areas || want.max || want.minLot || want.maxLot;
     if (!any) return false;
     if (want.types?.length && !want.types.includes(l.type)) return false;
-    if (want.areas) { const here = flat([l.village, l.brgy, l.area, l.city, l.address].filter(Boolean).join(' ')); if (!want.areas.split(/,| or |\//).some(a => flat(a) && here.includes(flat(a)))) return false; }
+    if (want.areas) { const here = flat([l.village, l.brgy, l.area, l.city, l.address].filter(Boolean).join(' ')); if (!want.areas.split(/,| or |\//).some(a => flat(a) && (here.includes(flat(a)) || here.includes(flat(place.canon(a)))))) return false; }
     if (want.max && l.price && l.price > want.max) return false;
     if (want.minLot && (l.lot || 0) < want.minLot) return false;
     if (want.maxLot && l.lot > want.maxLot) return false;
     return true;
   }
   const amount = s => { s = String(s || '').trim(); if (!s) return; const m = s.replace(/[₱,\s]|php/gi, '').match(/^(\d+(?:\.\d+)?)(k|m|mil|million)?$/i); if (!m) return; let v = Number(m[1]); if (m[2]) v *= /k/i.test(m[2]) ? 1e3 : 1e6; else if (v < 1000) v *= 1e6; return Math.round(v); };
-  // Lines the app could not use, so nothing in a message is dropped without a word.
   const perSqm = t => !!money(t).each;
   const CHATTER = /^\W*(?:hi|hello|hey|good (?:morning|afternoon|evening|day)|merry|happy|blessed|thanks?|thank you|noted|(?:pls|please)\b|let me know|for sale|fs|rush|details?|dm|pm|message me|available)\b/i;
   const skipped = raw => raw.split('\n').flatMap(line => { const parts = line.split(/(?<=\D)\.\s+|[;,•*]\s*|\s+but\s+/), hello = /^\W*(?:hi|hello|hey|good )/i.test(line); return parts.filter((x, i) => !(hello && i === 1 && x.trim().split(/\s+/).length === 1)); })
     .map(x => x.replace(/^[\s*•\-–]+/, '').replace(/[\s.]+$/, '')).filter(x => /[a-z]{3}/i.test(x) && !CHATTER.test(x) && !perSqm(x) && !Object.keys(listing(x)).length);
-  return { split, isVillage, skipped, perSqm, listing, same, fits, amount, flat };
+  // A detail said about the rooms or the parking, such as "3 bedrooms all on the second floor".
+  const about = raw => raw.split('\n').flatMap(line => line.split(/(?<=\D)\.\s+|[;•*]\s*|\s+but\s+/)).map(x => x.replace(/^[\s*•\-–]+/, '').replace(/[\s.]+$/, '')).filter(x => {
+    const m = x.match(/^.*\b(?:t\s*&\s*b|baths?|bathrooms?|bedrooms?|br|cars?|garage|parking|carport)\b/i), rest = m && x.slice(m[0].length).trim();
+    return rest && !/\d|[,:|/]/.test(rest) && rest.split(/\s+/).length > 2 && !CHATTER.test(rest) && !Object.keys(listing(rest)).length && !Object.keys(listing(x)).some(k => ['address', 'village', 'price', 'other', 'tenants', 'condition', 'type', 'brgy', 'city'].includes(k));
+  });
+  // Every listing is different. Whatever has no field of its own goes to Other Details, so nothing is lost.
+  // Words about the deal, and phone numbers, go to the private notes.
+  const PRIVATE = /commission|\bcomm\b|co-?\s?brok|sharing|last price|lowest|bottom price|net (?:to|price)|motivated|urgent|\bowner\b|\bseller\b|\bagents?\b|\bbrokers?\b|\bbuyers?\b|\bcontact\b|\bcall\b|\btext\b|viber|whatsapp|telegram|@|https?:|\+?\d[\d\s-]{8,}/i;
+  function read(raw) {
+    const o = listing(raw), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw);
+    const other = uniq([o.other, ...about(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
+    if (other) o.other = other; if (remarks) o.remarks = remarks;
+    return o;
+  }
+  return { split, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;
