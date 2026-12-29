@@ -45,7 +45,8 @@ function h(tag, o = {}, ...kids) {
 const ICON = {
   today: 'M4 6h16M4 12h16M4 18h10', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
   plus: 'M12 5v14M5 12h14', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
-  send: 'M12 15V4M7.500 8L12 3.500 16.500 8M5 13v7h14v-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', camera: 'M4 8h4l1.500-2.500h5L16 8h4v11H4zM12 16.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', note: 'M5 20l1-4L17 5l3 3L9 19z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
+  camera: 'M8.500 6l1.500-2h4l1.500 2H18a2.500 2.500 0 0 1 2.500 2.500v8A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500v-8A2.500 2.500 0 0 1 6 6zM12 15.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', image: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l4.500-5 9 9M15.500 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z', file: 'M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 18v-5M9.500 15L12 12.500l2.500 2.500',
+  send: 'M12 15V4M7.500 8L12 3.500 16.500 8M5 13v7h14v-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', note: 'M5 20l1-4L17 5l3 3L9 19z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
 };
 function ic(name) {
   const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
@@ -208,13 +209,13 @@ function viewListing(id) {
 // Papers for a listing. They stay out of every message unless ticked when sending.
 const docFiles = f => f.type.startsWith('image/') || f.type === 'application/pdf';
 function documents(l) {
-  const pick = h('input', { id: 'docs', type: 'file', accept: 'image/*,application/pdf', multiple: true, onchange: async e => {
-    const f = [...e.target.files], good = f.filter(x => docFiles(x) && x.size && x.size <= MAX), kept = []; e.target.value = '';
+  const pick = adder('docs', 'Add documents', async f => {
+    const good = f.filter(x => docFiles(x) && x.size && x.size <= MAX), kept = [];
     for (const x of good) { try { kept.push(await Store.addPhoto(x, kept.length)); } catch {} }
     if (kept.length) await Data.attach(l, kept, 'docs');
     for (const p of kept) if (p.type !== 'application/pdf') Reader.sort(new Blob([p.data], { type: p.type })).then(r => { if (DOC_KINDS.includes(r.kind) && r.kind !== 'Other') change(p.id, { kind: r.kind }, true); }).catch(() => {});
     toast(kept.length < f.length ? plural(f.length - kept.length, 'file') + ' could not be added. Pictures and PDFs under 30 MB work.' : 'Added. Saving to Drive in the background.');
-  } });
+  }, 'Add documents');
   const change = (id, o, guess) => Data.save({ id: l.id }, now => ({ docs: (now.docs || []).map(x => x.id === id && !(guess && x.kind) ? { ...x, check: undefined, ...o } : x) }));
   const row = d => {
     const kind = choose(DOC_KINDS, d.kind, 'What is it?'); kind.setAttribute('aria-label', 'Kind of document: ' + d.name); kind.onchange = () => change(d.id, { kind: kind.value });
@@ -224,7 +225,31 @@ function documents(l) {
       d.type !== 'application/pdf' && btn('This is a property photo', async () => { closeSheet(); try { await Data.move(l.id, d.id, 'photos'); toast('Moved to the property photos.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'),
       btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id: l.id }, now => ({ docs: (now.docs || []).filter(x => x.id !== d.id) })); toast(d.file ? 'Removed. The file is still in your Drive folder.' : 'Removed.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, d.check ? 'Check' : 'More'));
   };
-  return [h('h2', {}, 'Documents'), h('p', { class: 'mut' }, 'TCT, tax declaration and other papers. Private unless you tick them when sending.'), l.docs?.length > 0 && h('ul', { class: 'rows docs' }, l.docs.map(row)), h('div', { hidden: true }, pick), btn('Add documents', () => pick.click(), 'soft', 'plus')];
+  return [h('h2', {}, 'Documents'), h('p', { class: 'mut' }, 'TCT, tax declaration and other papers. Private unless you tick them when sending.'), l.docs?.length > 0 && h('ul', { class: 'rows docs' }, l.docs.map(row)), pick];
+}
+
+// ---- adding pictures and files ----
+// A small menu with Camera, Photos and Files. On a computer it opens the files straight away.
+function adder(id, label, onFiles, face) {
+  const take = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) onFiles(f); };
+  const any = h('input', { id, type: 'file', accept: 'image/*,application/pdf', multiple: true, onchange: take }), camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', onchange: take }), photos = h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: take });
+  const files = async () => {
+    // Goes straight to Files. The plain way makes Android ask again whether to use the camera.
+    if (!window.showOpenFilePicker) return any.click();
+    try { const got = await showOpenFilePicker({ multiple: true }); onFiles(await Promise.all(got.map(x => x.getFile()))); }
+    catch (e) { if (e.name !== 'AbortError') any.click(); }
+  };
+  const item = (icon, name, act) => h('button', { type: 'button', role: 'menuitem', onclick: () => { close(); act(); } }, ic(icon), name);
+  const menu = h('div', { class: 'menu', role: 'menu', hidden: true }, item('camera', 'Camera', () => camera.click()), item('image', 'Photos', () => photos.click()), item('file', 'Files', files));
+  const outside = e => { if (!box.contains(e.target)) close(); }, esc = e => { if (e.key === 'Escape') { close(); button.focus(); } };
+  const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', outside); removeEventListener('keydown', esc); };
+  const button = h('button', { type: 'button', class: face ? 'soft' : 'round', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => {
+    if (matchMedia('(hover: hover) and (pointer: fine)').matches) return any.click();
+    if (!menu.hidden) return close();
+    menu.hidden = false; menu.classList.toggle('up', button.getBoundingClientRect().bottom + menu.offsetHeight + 90 > innerHeight); button.setAttribute('aria-expanded', 'true'); addEventListener('pointerdown', outside); addEventListener('keydown', esc); menu.firstChild.focus({ preventScroll: true });
+  } }, ic('plus'), face && h('span', {}, face));
+  const box = h('div', { class: 'adder' }, button, menu, h('div', { hidden: true }, any, camera, photos));
+  return box;
 }
 
 // ---- Add and edit ----
@@ -252,7 +277,7 @@ function form(id, d, waiting) {
   const unread = h('p', { class: 'mut', hidden: true }), ask = h('div', { hidden: true }, h('h2', {}, 'What type is it? The message doesn’t say.'), h('div', { class: 'chips wrap' }, TYPES.map(t => h('button', { type: 'button', onclick: () => { F.type.value = t; F.type.onchange(); } }, kind({ type: t })))));
   // Everything can be added at once. The app sorts it on this device: property photos, documents and screenshots.
   // Only a sure property photo joins the photos. The rest stays private until someone says otherwise.
-  const source = h('div', {}), sorting = h('p', { class: 'mut', role: 'status', hidden: true }), groups = h('div', {}), isPhoto = p => p.sort?.kind === 'photo', isPdf = p => p.type === 'application/pdf';
+  const source = h('div', {}), sorting = h('span', { class: 'mut', role: 'status', hidden: true }), groups = h('p', { class: 'mut', hidden: true }), isPhoto = p => p.sort?.kind === 'photo', isPdf = p => p.type === 'application/pdf';
   const mine = shownForm = {}, here = () => shownForm === mine, blobOf = p => new Blob([p.data], { type: p.type });
   let job = null; const used = d.used ||= [];
   const keep = async p => { if (waiting.includes(p)) await Store.putPhoto(p); };
@@ -296,9 +321,10 @@ function form(id, d, waiting) {
   const thumb = p => { const u = isPdf(p) ? '' : URL.createObjectURL(blobOf(p)); if (u) urls.push(u); return h('div', { class: 'thumb' + (p.sort ? '' : ' wait') }, h('button', { type: 'button', class: 'what', 'aria-label': 'Change what this is: ' + p.name, onclick: () => p.sort && choice(p) }, u ? h('img', { src: u, alt: p.name }) : 'PDF'), h('button', { type: 'button', class: 'x', 'aria-label': 'Remove ' + p.name, onclick: () => drop(p) }, h('i', {}, '×')), p.sort && !isPhoto(p) && h('small', {}, p.sort.sure || isPdf(p) ? p.sort.kind === 'Other' ? 'Document' : p.sort.kind : 'Check this')); };
   const drawThumbs = () => {
     urls.splice(0).forEach(u => URL.revokeObjectURL(u));
-    const papers = waiting.filter(p => p.sort && !isPhoto(p));
-    thumbs.replaceChildren(...waiting.filter(p => !p.sort || isPhoto(p)).map(thumb), h('label', { class: 'thumb add', 'aria-label': 'Add photos' }, ic('plus'), h('input', { id: 'files', type: 'file', accept: 'image/*,application/pdf', multiple: true, onchange: async e => { const f = [...e.target.files]; e.target.value = ''; await addFiles(f); } })));
-    groups.replaceChildren(...(papers.length ? [h('h2', {}, 'Private documents and screenshots'), h('div', { class: 'thumbs' }, papers.map(thumb)), h('p', { class: 'mut' }, 'Kept in Documents and left out when you send. Tap one to change what it is.')] : []));
+    // What needs a look comes first, then the private papers, then the property photos.
+    const rank = p => !p.sort ? 3 : isPhoto(p) ? 2 : p.sort.sure ? 1 : 0, papers = waiting.filter(p => p.sort && !isPhoto(p)), n = waiting.filter(isPhoto).length;
+    thumbs.replaceChildren(...[...waiting].sort((a, b) => rank(a) - rank(b)).map(thumb)); thumbs.hidden = !waiting.length;
+    groups.hidden = !papers.length; groups.textContent = papers.length ? [n && plural(n, 'property photo'), plural(papers.length, 'private document')].filter(Boolean).join(' and ') + '. Only property photos are sent, unless you choose otherwise. Tap a picture to change what it is.' : '';
     old.hidden = !waiting.length || !listings().length;
   };
   async function addFiles(files) {
@@ -338,9 +364,9 @@ function form(id, d, waiting) {
     range('lot'); range('floor'); look(); layout();
   };
   let auto = d.auto || {}, typeAsked = false;
-  if (!id) F.raw = h('textarea', { rows: 4, value: d.raw || '', placeholder: 'Paste the message the way you received it', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; } });
+  if (!id) F.raw = h('textarea', { rows: 3, 'aria-label': 'Message', value: d.raw || '', placeholder: 'Paste the message, or add photos and screenshots', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; } });
   if (F.raw) F.raw.onpaste = e => { const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
-  const out = [bar(id ? 'Edit listing' : 'New listing'), F.raw && field('Message', F.raw), h('h2', {}, id ? 'Add more' : 'Photos, screenshots and documents'), !id && !waiting.length && h('p', { class: 'mut' }, 'Add everything at once. The app sorts it for you.'), thumbs, sorting, groups, old, source, ask, unread, warn,
+  const out = [bar(id ? 'Edit listing' : 'New listing'), h('div', { class: 'composer' }, thumbs, F.raw, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), id && h('span', { class: 'mut' }, 'Add photos or documents'), sorting)), groups, old, source, ask, unread, warn,
     h('h2', {}, id ? 'Details' : 'Filled in for you'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('label', { class: 'check' }, F.nego, 'Price is negotiable'),
     h('div', { class: 'pair unit' }, field('Unit', inp('unit', { placeholder: 'D' })), field('Street address', inp('address', { placeholder: '123 Sample St.' }))), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Google Maps link', inp('pin', { inputmode: 'url' }))),
     details,

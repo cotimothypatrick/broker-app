@@ -11,6 +11,14 @@ const OLD = 'Hi Ana, I have direct to seller Valle Verde 9 for sale. With house 
   const p = await c.newPage(); p.on('pageerror', e => errs.push(e.message)); c.on('request', r => { if (r.url().startsWith('http')) hosts.add(new URL(r.url()).host); });
   const tap = t => p.getByRole('button', { name: t, exact: true }).first().click(), val = l => p.getByLabel(l, { exact: true }).first().inputValue();
   await p.goto(HOME); await p.fill('#code', Buffer.from(JSON.stringify({ url: 'https://script.google.com/macros/s/T/exec', key })).toString('base64')); await p.click('#connect-btn'); await p.locator('h1', { hasText: 'Today' }).waitFor();
+  // The + menu, on a phone
+  const m = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await m.route(/script\.google\.com|googleapis\.com/, G.route); const q = await m.newPage(); q.on('pageerror', e => errs.push(e.message)); await q.goto(HOME); await q.fill('#code', Buffer.from(JSON.stringify({ url: 'https://script.google.com/macros/s/T/exec', key })).toString('base64')); await q.click('#connect-btn'); await q.locator('h1', { hasText: 'Today' }).waitFor(); await q.goto(HOME + '#add');
+  const plus = q.getByRole('button', { name: 'Add photos, screenshots or documents' }), item = n => q.getByRole('menuitem', { name: n });
+  await plus.tap(); assert.deepEqual(await q.getByRole('menuitem').allInnerTexts(), ['Camera', 'Photos', 'Files']); if (shots) await q.screenshot({ path: shots + '/menu.png' });
+  const [cam] = await Promise.all([q.waitForEvent('filechooser'), item('Camera').tap()]); assert.equal(await cam.element().getAttribute('capture'), 'environment'); assert(!await item('Camera').isVisible());
+  await plus.tap(); const [ph] = await Promise.all([q.waitForEvent('filechooser'), item('Photos').tap()]); assert.equal(await ph.element().getAttribute('accept'), 'image/*'); assert(ph.isMultiple());
+  await q.evaluate(() => { window.showOpenFilePicker = async () => [{ getFile: async () => new File(['%PDF'], 'tax.pdf', { type: 'application/pdf' }) }]; }); await plus.tap(); await item('Files').tap(); await q.locator('.thumb', { hasText: 'PDF' }).waitFor();
+  await plus.tap(); await q.locator('header b').tap(); assert(!await item('Files').isVisible()); await m.close(); console.log('ok  the + menu offers Camera, Photos and Files');
   for (const dark of [false, true]) {
     const pic = await shoot(chat('Sample Agent, 2031', [['Mon, 21 Dec', OLD, '11:09 AM'], ['Wed, 23 Dec', 'Blessed Christmas to you and your family, Ana!', '10:57 AM'], ['Today, 29 Dec', NEW, '8:37 AM']], dark));
     await p.goto(HOME + '#today'); await p.goto(HOME + '#add'); await p.locator('#files').setInputFiles([pic]); await p.getByText('Check the numbers against').waitFor();
