@@ -31,10 +31,10 @@ const valueOf = (k, l) => !l[k] ? '' : k === 'dues' ? full(l[k]) : k === 'cars' 
 const each = l => l.type === 'Lot' && l.lot && l.price ? full(Math.round(l.price / l.lot)) : '';
 // How the broker uses these words. Gross: usually the seller pays their tax and the broker's fee, and the buyer pays to move the title to their name. Net: the buyer pays everything.
 // What the message says, or a line changed by hand, comes first. A later expense computation can start from payOf().
-const BASIS = { gross: 'Gross', net: 'Net', mixed: 'Mixed' }, TAX_KINDS = [['CGT', 'CGT'], ['CWT', 'CWT/EWT']];
-const PAYS = { sellerTax: 'Seller’s Tax', vat: 'VAT', broker: 'Broker’s Fee', dst: 'Documentary Stamp Tax', transfer: 'Transfer Tax', registration: 'Registration Fees', notary: 'Notary Fees', misc: 'Misc. Transfer Fees', estate: 'Estate Tax', ejsFees: 'EJS Processing and Fees' };
+const BASIS = { gross: 'Gross', net: 'Net', mixed: 'Mixed' };
+const PAYS = { sellerTax: 'CGT/EWT', vat: 'VAT', broker: 'Broker’s Fee', dst: 'Documentary Stamp Tax', transfer: 'Transfer Tax', registration: 'Registration Fees', notary: 'Notary Fees', misc: 'Misc. Transfer Fees', estate: 'Estate Tax', ejsFees: 'EJS Processing and Fees' };
 // VAT, estate tax and EJS costs are never assumed from Gross. Estate tax and EJS costs are not assumed from Net either.
-const EJS_LINES = ['estate', 'ejsFees'], hasLine = (l, k) => k === 'vat' ? l.taxKind === 'CWT' || !!l.pays?.vat : EJS_LINES.includes(k) ? !!l.ejs : true;
+const EJS_LINES = ['estate', 'ejsFees'], hasLine = (l, k) => EJS_LINES.includes(k) ? !!l.ejs : true;
 const payOf = (l, k) => {
   if (!hasLine(l, k)) return '';
   const set = l.pays?.[k]; if (set) return set === 'unknown' ? '' : set;
@@ -43,10 +43,12 @@ const payOf = (l, k) => {
 };
 const and = a => a.length > 2 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a.join(' and ');
 function whoText(l, lines = Object.keys(PAYS).filter(k => !EJS_LINES.includes(k))) {
-  const name = k => k === 'sellerTax' ? l.taxKind ? TAX_KINDS.find(x => x[0] === l.taxKind)?.[1] : PAYS[k] : { dst: 'DST' }[k] || PAYS[k], ks = lines.filter(k => hasLine(l, k)), of = who => ks.filter(k => payOf(l, k) === who);
+  const name = k => ({ dst: 'DST' })[k] || PAYS[k], ks = lines.filter(k => hasLine(l, k)), of = who => ks.filter(k => payOf(l, k) === who);
   // Three or more of the smaller fees read as one: "Registration, Notary and Misc. Fees".
   const fees = ['registration', 'notary', 'misc'], short = a => fees.every(k => a.includes(k)) ? [...a.filter(k => !fees.includes(k)).map(name), 'Registration', 'Notary', 'Misc. Fees'] : a.map(name);
-  const line = (who, a) => a.length && `${who} Pays ` + (lines.length > 2 && a.length === ks.length && !l.ejs ? 'All Taxes and Fees' : and(short(a)));
+  // VAT that nobody mentioned does not stop "All Taxes and Fees".
+  const open = ks.filter(k => k !== 'vat' || l.pays?.vat || l.taxKind === 'CWT' || payOf(l, k));
+  const line = (who, a) => a.length && `${who} Pays ` + (lines.length > 2 && a.length === open.length && !l.ejs ? 'All Taxes and Fees' : and(short(a)));
   return [line('Seller', of('seller')), line('Buyer', of('buyer'))].filter(Boolean).join('; ');
 }
 const DAY = 864e5, MAX = 30 * 1024 * 1024;
@@ -292,7 +294,7 @@ function form(id, d, waiting) {
   const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
   const read = () => {
     const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, span = k => { const m = F[k].value.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/); return m && +m[2] > +m[1] ? { [k]: +m[1], [k + 'Max']: +m[2] } : { [k + 'Max']: undefined }; }, at = F.unit.value.trim() ? { address: F.address.value.trim() } : Parse.split(F.address.value), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
-    return { type: F.type.value || undefined, v: 2, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: F.taxKind.value || undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
+    return { type: F.type.value || undefined, v: 2, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
   };
   let oddNow = '', oddSeen = '';
   const look = () => {
@@ -406,12 +408,11 @@ function form(id, d, waiting) {
   F.titleNote = choose([...new Set([...LAND_TITLES, ...(d.titleNote ? [d.titleNote] : [])])].map(t => [t, caps(t)]), d.titleNote, 'Not sure'); F.titleNote.onchange = () => { d.titleNote = F.titleNote.value; };
   F.nego = h('input', { type: 'checkbox', checked: !!d.nego, onchange: () => { d.nego = F.nego.checked; } });
   F.basis = choose(Object.entries(BASIS), d.basis, 'Not stated'); F.basis.setAttribute('aria-label', 'Price Is'); F.basis.onchange = () => { d.basis = F.basis.value; if (d.basis === 'mixed') payBox.open = true; look(); };
-  F.taxKind = choose(TAX_KINDS, d.taxKind, 'Not stated'); F.taxKind.onchange = () => { d.taxKind = F.taxKind.value; look(); };
   F.ejs = h('input', { type: 'checkbox', checked: !!d.ejs, onchange: () => { d.ejs = F.ejs.checked; look(); } });
   // Each line follows Gross or Net until the message, or you, say otherwise.
   const payers = Object.fromEntries(Object.keys(PAYS).map(k => { const c = choose([['seller', 'Seller'], ['buyer', 'Buyer']], '', 'Not stated'); c.setAttribute('aria-label', PAYS[k]); c.onchange = () => { d.pays = { ...d.pays, [k]: c.value || 'unknown' }; look(); }; return [k, c]; }));
   const payLine = h('span'), lines = Object.fromEntries(Object.keys(PAYS).map(k => [k, field(PAYS[k], payers[k])])), payBox = h('details', { class: 'pays', open: !!(d.pays || d.taxKind || d.ejs || d.basis === 'mixed') }, h('summary', {}, payLine),
-    h('div', { class: 'pair' }, field('Kind of seller’s tax', F.taxKind), Object.keys(PAYS).filter(k => !EJS_LINES.includes(k)).map(k => lines[k])), h('label', { class: 'check' }, F.ejs, 'EJS (Extrajudicial Settlement)'), h('div', { class: 'pair' }, EJS_LINES.map(k => lines[k])));
+    h('div', { class: 'pair' }, Object.keys(PAYS).filter(k => !EJS_LINES.includes(k)).map(k => lines[k])), h('label', { class: 'check' }, F.ejs, 'EJS (Extrajudicial Settlement)'), h('div', { class: 'pair' }, EJS_LINES.map(k => lines[k])));
   const drawPays = v => { for (const k in payers) payers[k].value = payOf(v, k); for (const k in lines) lines[k].hidden = !hasLine(v, k); const t = [whoText(v), v.ejs && ('EJS' + (whoText(v, EJS_LINES) ? ': ' + whoText(v, EJS_LINES) : ''))].filter(Boolean).join('; '); payLine.textContent = t || 'Who Pays Taxes and Fees'; };
   const money = k => { const i = inp(k, { inputmode: 'text', placeholder: '85M' }); if (typeof d[k] === 'number') i.value = d[k].toLocaleString('en-US'); return i; };
   // The rules fill the form at once. With a Google AI key, Google then reads the message too and corrects it.
