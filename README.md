@@ -4,6 +4,6 @@ A small personal web app for one real estate broker: listings, sending, people, 
 
 - `docs/` is the app, served by GitHub Pages.
 - `docs/script/` is the Google Apps Script that does the saving. `docs/setup.html` walks through installing it.
-- `test/test.js` runs the app against a pretend Google (`test/fake.js`). It needs Playwright. `test/parse.test.js` checks how messy messages are read.
+- `test/test.js` and `test/listing.test.js` run the app against a pretend Google (`test/fake.js`). It needs Playwright. `test/parse.test.js` checks how messy messages are read.
 
 This repository is public. Never add listings, client details, photos, web app addresses or connection codes.

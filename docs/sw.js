@@ -1,5 +1,5 @@
-importScripts('store.js?v=11', 'parse.js?v=11', 'data.js?v=11');
-const CACHE = 'broker-11';
+importScripts('store.js?v=12', 'parse.js?v=12', 'data.js?v=12');
+const CACHE = 'broker-12';
 const SHELL = ['./', 'setup.html', 'style.css', 'store.js', 'parse.js', 'data.js', 'ai.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', e => {

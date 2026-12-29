@@ -39,7 +39,7 @@ ul{list-style:none;margin:0;padding:0}
 .tick{width:44px;min-height:44px;margin-left:-11px;padding:0;display:grid;place-items:center;flex:none}.tick i{width:22px;height:22px;border:2px solid var(--mut);border-radius:50%}
 .day,.late{font-size:14px;font-weight:600;color:var(--nav);flex:none;padding-left:10px}.late{color:var(--warn)}
 .chips{display:flex;gap:8px;overflow-x:auto;margin:0 -20px 16px;padding:2px 20px;scrollbar-width:none}.chips button{flex:none;min-height:44px;border-radius:22px;background:var(--soft);font-size:14px;padding:0 16px}.chips [aria-pressed=true]{background:var(--nav);color:var(--on)}
-.chips.wrap{flex-wrap:wrap}
+.chips.wrap{flex-wrap:wrap}.pair.unit{grid-template-columns:1fr 2fr}
 input:disabled{opacity:.4}
 input[type=search]{margin-bottom:12px}
 .cards{columns:2;column-gap:14px}.card{display:block;width:100%;break-inside:avoid;text-align:left;padding:0 0 18px;font-weight:400;border-radius:14px}.card b,.card span,.card small{display:block}.card b{margin-top:8px;font-weight:700}.card span{font-size:14px;font-weight:500}.card[aria-pressed=true] .pic{outline:4px solid var(--nav);outline-offset:-4px}

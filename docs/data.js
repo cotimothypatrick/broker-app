@@ -226,7 +226,12 @@ const Data = (() => {
   // Asks Android to finish sending even if the app is put away.
   function wake() { if (typeof document !== 'undefined') navigator.serviceWorker?.ready.then(r => r.sync?.register('send')).catch(() => {}); }
 
-  const title = l => l.title || [l.type || 'Property', l.area || l.city].filter(Boolean).join(', ');
+  // The short name you see in the app: the address if there is one, or else the type and place.
+  const title = l => {
+    const street = (l.address || '').split(',')[0].trim(), unit = (l.unit || '').replace(/^unit\s*/i, '');
+    if (street) return !unit ? street : /^#?\d+\s/.test(street) && /^[a-z]$/i.test(unit) ? street.replace(/^(#?\d+)\s+/, `$1-${unit} `) : `Unit ${unit}, ${street}`;
+    return l.title || [l.type === 'House and lot' ? 'House and Lot' : l.type || 'Property', l.village || l.brgy || l.area || l.city].filter(Boolean).join(', ');
+  };
   return {
     status, save, make, remove, list, sync, script, attach, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
     onChange: f => listeners.push(f),

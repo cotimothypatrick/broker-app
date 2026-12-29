@@ -4,7 +4,7 @@ const AI = (() => {
   const day = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   function prompt(note) {
     const people = Data.list('person').slice(0, 300).map(p => ({ id: p.id, name: p.name, role: p.role }));
-    const listings = Data.list('listing').filter(l => (l.status || 'active') === 'active').slice(0, 300).map(l => ({ id: l.id, title: Data.title(l), lot: l.lot, price: l.price }));
+    const listings = Data.list('listing').filter(l => (l.status || 'active') === 'active').slice(0, 300).map(l => ({ id: l.id, type: l.type, street: streetOf(l.address) || undefined, place: [l.village, l.brgy, l.city].filter(Boolean).join(', '), lot: l.lot, price: l.price }));
     const now = new Date();
     return `You turn a real estate broker's messy note into updates for their records. The broker works in the Philippines and mixes English and Tagalog.
 Today is ${now.toLocaleDateString('en-US', { weekday: 'long' })}, ${day(now)}.
