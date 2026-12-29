@@ -32,6 +32,9 @@ const Store = (() => {
       return p;
     },
     photos: async () => (await run('photos', 'readonly', s => s.getAll())).sort((a, b) => a.at - b.at),
+    photo: id => run('photos', 'readonly', s => s.get(id)),
+    putPhoto: p => run('photos', 'readwrite', s => s.put(p)),
+    async setListing(id, listing) { const p = await this.photo(id); if (p) await this.putPhoto({ ...p, listing }); },
     removePhoto: id => run('photos', 'readwrite', s => s.delete(id)),
     get: k => run('settings', 'readonly', s => s.get(k)),
     set: (k, v) => run('settings', 'readwrite', s => v === undefined ? s.delete(k) : s.put(v, k)),

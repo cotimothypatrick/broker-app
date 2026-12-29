@@ -1,14 +1,26 @@
-importScripts('store.js');
-const CACHE = 'broker-3';
-const SHELL = ['./', 'style.css', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
+importScripts('store.js?v=10', 'parse.js?v=10', 'data.js?v=10');
+const CACHE = 'broker-10';
+const SHELL = ['./', 'setup.html', 'style.css', 'store.js', 'parse.js', 'data.js', 'ai.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k.startsWith('broker-') && k !== CACHE) await caches.delete(k);
     await self.clients.claim();
+  })());
+});
+
+// Android calls this when there is internet, even if the app has been put away.
+self.addEventListener('sync', e => {
+  if (e.tag !== 'send') return;
+  e.waitUntil((async () => {
+    const link = await Store.get('link');
+    if (!link) return;
+    await Data.start(link);
+    await Data.sync();
+    if (Data.status.sync === 'error') throw new Error('Try again later');
   })());
 });
 
@@ -21,7 +33,7 @@ async function takeShared(request) {
       try { await Store.addPhoto(f, n++); } catch { bad++; }
     }
   } catch { bad = 1; }
-  return Response.redirect('./' + (bad ? '?missed=' + bad : '?shared=' + n), 303);
+  return Response.redirect('./' + (bad ? '?missed=' + bad : '?shared=' + n) + '#add', 303);
 }
 
 self.addEventListener('fetch', e => {
@@ -29,16 +41,15 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return;
   if (e.request.method === 'POST' && url.pathname.endsWith('/share')) return e.respondWith(takeShared(e.request));
   if (e.request.method !== 'GET') return;
-  // Newest version first; the saved copy only when offline.
+  // Newest version first. The saved copy is used offline, or when the internet is too slow.
   e.respondWith((async () => {
-    try {
-      const r = await fetch(e.request);
-      if (r.ok) { const c = await caches.open(CACHE); c.put(e.request, r.clone()); }
+    const saved = () => caches.match(e.request, { ignoreSearch: true });
+    const net = fetch(e.request.mode === 'navigate' ? e.request.url : e.request, { cache: 'no-cache' }).then(async r => {
+      if (r.ok) { const copy = r.clone(); const c = await caches.open(CACHE); await c.put(url.origin + url.pathname, copy); }
       return r;
-    } catch (err) {
-      const hit = await caches.match(e.request, { ignoreSearch: true });
-      if (hit) return hit;
-      throw err;
-    }
+    });
+    const slow = new Promise(ok => setTimeout(ok, 3000)).then(saved);
+    try { return await Promise.race([net, slow.then(r => r || net)]); }
+    catch (err) { const hit = await saved(); if (hit) return hit; throw err; }
   })());
 });

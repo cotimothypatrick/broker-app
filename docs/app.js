@@ -1,189 +1,483 @@
-const $ = id => document.getElementById(id);
-const MAX = 30 * 1024 * 1024;
-let link = null;      // { url, key }
-let photos = [];
-let busy = false;
-let batch = null;    // { id, title, folder } of a group that is not finished yet
-const state = {};     // photo id -> status text
-const thumbs = {};    // photo id -> object URL
+const TYPES = ['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'];
+const ROLES = ['Buyer', 'Owner', 'Cobroker', 'Past client', 'Other'];
+// Every detail a listing can have: its name, whether it is a number, and how it reads in a short message.
+const FIELDS = {
+  lot: ['Lot area', 1, v => v + ' sqm lot', ' sqm'], floor: ['Floor area', 1, v => v + ' sqm floor', ' sqm'], beds: ['Bedrooms', 1, v => v + 'BR'], baths: ['Toilet & bath', 1, v => v + 'T&B'], powder: ['Powder room', 1, v => v + ' powder'], maid: ['Maid’s room', 1, v => v + ' maid’s'], cars: ['Parking / garage', 1, v => v + '-car garage', ' cars'],
+  floors: ['Number of floors', 1, v => v + (v === 1 ? ' storey' : ' storeys')], condition: ['Age or condition', 0], furnish: ['Furnishing', 0], building: ['Building', 0], level: ['Floor level', 0], dues: ['Monthly dues', 1, v => 'dues ' + full(v)],
+  front: ['Frontage', 1, v => v + ' m frontage', ' m'], shape: ['Shape', 0], facing: ['Facing', 0, v => 'facing ' + v.toLowerCase()], zoning: ['Zoning', 0], tenants: ['Tenants or income', 0],
+};
+const HOUSE = ['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'condition', 'furnish'];
+const BY_TYPE = { '': ['lot', 'floor', 'beds', 'baths', 'cars'], Lot: ['lot', 'front', 'shape', 'facing'], 'House and lot': HOUSE, Townhouse: HOUSE, Condo: ['building', 'level', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'furnish', 'dues'], Commercial: ['lot', 'floor', 'front', 'cars', 'zoning', 'tenants'] };
+// The usual fields for the type, then anything else that was filled in, so no detail is ever hidden.
+const fieldsOf = l => { const base = BY_TYPE[l.type || ''] || BY_TYPE['']; return [...base, ...Object.keys(FIELDS).filter(k => !base.includes(k) && l[k])]; };
+const nameOf = (k, l) => l.type === 'Condo' ? { floor: 'Unit area', cars: 'Parking slots' }[k] || FIELDS[k][0] : FIELDS[k][0];
+const valueOf = (k, l) => !l[k] ? '' : k === 'dues' ? full(l[k]) : k === 'cars' ? plural(l[k], l.type === 'Condo' ? 'slot' : 'car') : FIELDS[k][1] ? Number(l[k]).toLocaleString('en-US') + (FIELDS[k][3] || '') : l[k];
+const each = l => l.type === 'Lot' && l.lot && l.price ? full(Math.round(l.price / l.lot)) : '';
+const DAY = 864e5, MAX = 30 * 1024 * 1024;
+const $ = id => document.getElementById(id), main = $('main');
+let link = null, aiKey = '', live = null;
 
-const say = (el, text, bad) => { el.textContent = text; el.classList.toggle('bad', !!bad); };
-const count = n => n === 1 ? '1 photo' : n + ' photos';
+// ---- small helpers ----
+// Text always goes in as text, never as HTML.
+function h(tag, o = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(o || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) el[k] = v; else if (k === 'class') el.className = v;
+    else if (['value', 'checked', 'disabled', 'htmlFor', 'multiple'].includes(k)) el[k] = v; else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(9).filter(k => k !== undefined && k !== null && k !== false && k !== ''));
+  return el;
+}
+const ICON = {
+  today: 'M4 6h16M4 12h16M4 18h10', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
+  plus: 'M12 5v14M5 12h14', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
+  send: 'M12 15V4M7.500 8L12 3.500 16.500 8M5 13v7h14v-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', note: 'M5 20l1-4L17 5l3 3L9 19z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
+};
+function ic(name) {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ic'); p.setAttribute('d', ICON[name]); s.append(p);
+  return s;
+}
+const go = to => { location.hash = to; };
+const back = () => history.length > 1 ? history.back() : go('today');
+const btn = (text, onclick, cls = 'main', icon) => h('button', { type: 'button', class: cls, onclick }, icon && ic(icon), h('span', {}, text));
+const iconBtn = (icon, label, onclick) => h('button', { type: 'button', class: 'icon', 'aria-label': label, onclick }, ic(icon));
+let toastTimer;
+function toast(text) { $('toast').textContent = text; $('toast').className = 'on'; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').className = ''; }, 4500); }
+const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+const short = p => !p ? 'No price yet' : p >= 1e6 ? '₱' + (p / 1e6).toFixed(p % 1e6 ? 2 : 0).replace(/(\.\d)0$/, '$1') + 'M' : '₱' + p.toLocaleString('en-US');
+const full = p => '₱' + Number(p).toLocaleString('en-US');
+const midnight = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const dateOf = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const inDays = n => AI.day(new Date(midnight().getTime() + n * DAY + 12 * 36e5));
+const dayText = s => { const n = Math.round((dateOf(s) - midnight()) / DAY); return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : dateOf(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(n > -8 && n < 8 ? { weekday: 'short' } : {}), ...(Math.abs(n) > 300 ? { year: 'numeric' } : {}) }); };
+const when = t => dayText(AI.day(new Date(t)));
+const low = s => s.replace(/^(Today|Tomorrow|Yesterday)$/, x => x.toLowerCase());
+const clock = t => { if (!t) return ''; const [a, b] = t.split(':').map(Number); return (a % 12 || 12) + ':' + String(b).padStart(2, '0') + (a < 12 ? ' AM' : ' PM'); };
+const person = name => { const f = Parse.flat(name); return f && Data.list('person').find(p => Parse.flat(p.name) === f); };
+async function personFor(name, role = 'Other') { name = (name || '').trim(); if (!name) return null; return person(name) || Data.make('person', { name, role, last: Date.now() }); }
+const listings = () => Data.list('listing').sort((a, b) => b.created - a.created);
+const active = l => (l.status || 'active') === 'active';
+const sizes = l => [l.lot && l.lot + ' sqm lot', l.floor && l.floor + ' sqm floor', l.beds && plural(l.beds, 'bedroom')].filter(Boolean).slice(0, 2).join(', ');
 
-// Takes a code copied from another device, or the web app address right after setup on this one.
+// ---- pictures ----
+function picture(l, cls = '') {
+  const p = l.photos?.[0];
+  if (p) return photo(p, Data.title(l), cls);
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), g = document.createElementNS(NS, 'polygon'), t = document.createElementNS(NS, 'text');
+  s.setAttribute('viewBox', '0 0 300 300'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'No photos yet'); s.setAttribute('class', 'pic lot ' + cls); s.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+  g.setAttribute('points', '70,70 226,54 244,214 92,240'); t.setAttribute('x', 158); t.setAttribute('y', 156); t.setAttribute('text-anchor', 'middle');
+  t.textContent = l.lot ? l.lot + ' sqm' : l.floor ? l.floor + ' sqm' : ''; s.append(g, t);
+  return s;
+}
+function photo(p, alt, cls = '') {
+  const img = h('img', { class: 'pic ' + cls, alt });
+  Data.picture(p).then(u => { img.src = u; }, () => { img.classList.add('missing'); });
+  return img;
+}
+
+// ---- frame ----
+const TABS = [['today', 'Today', 'today'], ['listings', 'Listings', 'home'], ['add', 'Add', 'plus'], ['buyers', 'People', 'buyer'], ['note', 'Note', 'note']];
+function frame(route) {
+  const on = { l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers' }[route] || route;
+  $('tabs').hidden = !link;
+  $('tabs').replaceChildren(...TABS.map(([r, n, i]) => h('a', { href: '#' + r, class: r === 'add' ? 'plus' : '', 'aria-current': r === on ? 'page' : null }, h('i', {}, ic(i)), n)));
+}
+function badge() {
+  const s = Data.status, b = $('sync');
+  const text = !link ? '' : s.old ? 'One Google update needed' : s.sync === 'error' ? 'Not in Drive yet. Tap to try again' : s.left ? `Saving ${plural(s.left, 'photo')}…` : '';
+  b.hidden = !text; b.textContent = text; b.className = s.old || s.sync === 'error' ? 'warn' : '';
+  b.onclick = () => s.old ? go('update') : Data.sync();
+}
+const head = (title, ...right) => h('header', {}, h('h1', {}, title), h('div', { class: 'right' }, right));
+const bar = (title, right) => h('header', { class: 'top' }, iconBtn('back', 'Back', back), h('b', {}, title), right || h('span', { class: 'gap' }));
+const field = (label, input, note) => h('label', { class: 'field' }, h('span', {}, label), input, note && h('small', {}, note));
+const choose = (options, value, empty) => h('select', {}, empty && h('option', { value: '' }, empty), options.map(o => { const [v, n] = Array.isArray(o) ? o : [o, o]; const e = h('option', { value: v }, n); e.selected = v === value; return e; }));
+const people = () => h('datalist', { id: 'people' }, Data.list('person').map(p => h('option', { value: p.name })));
+const facts = rows => h('dl', {}, rows.filter(r => r && r[1]).map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b))));
+
+function sheet(...kids) { const s = $('sheet'); s.replaceChildren(...kids); if (!s.open) s.showModal(); }
+const closeSheet = () => $('sheet').close();
+$('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
+
+// ---- Today ----
+function tasks() { return Data.list('task').filter(t => !t.done).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))); }
+function taskRow(t) {
+  const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0);
+  const title = t.type === 'viewing' ? (l ? Data.title(l) : t.what || 'Viewing') : p ? p.name : t.what;
+  const sub = t.type === 'viewing' ? [p && 'With ' + p.name, l && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what].filter(Boolean).join(' ');
+  return h('li', {}, h('button', { type: 'button', class: 'tick', 'aria-label': 'Done: ' + title, onclick: () => finish(t) }, h('i')),
+    h('button', { type: 'button', class: 'body', onclick: () => editTask(t) }, h('b', {}, title), h('small', {}, sub)),
+    h('span', { class: late ? 'late' : 'day' }, t.type === 'viewing' && t.date === inDays(0) ? clock(t.time) || 'Today' : late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date)));
+}
+async function finish(t) {
+  await Data.save({ id: t.id, done: Date.now() });
+  const p = t.person && Data.get(t.person);
+  if (p) await Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: (t.type === 'viewing' ? 'Viewing: ' : 'Followed up: ') + (t.what || 'done') }] }));
+  const next = n => async () => { closeSheet(); await Data.make('task', { type: 'followup', person: t.person, listing: t.listing, what: t.type === 'viewing' ? 'Ask how the viewing went.' : t.what, date: inDays(n) }); toast('I will remind you ' + (n > 1 ? 'on ' : '') + low(dayText(inDays(n))) + '.'); };
+  sheet(h('h2', {}, 'Done. When is the next follow-up?'), p && h('p', { class: 'mut' }, p.name),
+    h('div', { class: 'choices' }, [['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7], ['Next month', 30]].map(([n, d]) => btn(n, next(d), 'soft'))),
+    btn('No more needed', closeSheet, 'plain'),
+    btn('Undo', async () => { closeSheet(); await Data.save({ id: t.id, done: 0 }); }, 'plain'));
+}
+function editTask(t = {}) {
+  const viewing = t.type === 'viewing';
+  const what = h('input', { type: 'text', value: t.what || '', placeholder: viewing ? 'Caretaker confirmed' : 'Ask if they are still looking' });
+  const who = h('input', { type: 'text', value: t.person ? Data.get(t.person)?.name || '' : '', list: 'people', autocomplete: 'off' });
+  const date = h('input', { type: 'date', value: t.date || inDays(viewing ? 0 : 1) }), time = h('input', { type: 'time', value: t.time || '' });
+  const l = choose(listings().filter(x => active(x) || x.id === t.listing).map(x => [x.id, Data.title(x) + ', ' + short(x.price)]), t.listing, 'None');
+  sheet(h('h2', {}, viewing ? 'Viewing' : 'Follow up'), people(), field('Who', who), field(viewing ? 'Note' : 'What to do', what), field('Date', date), viewing && field('Time', time), field('Listing', l),
+    btn('Save', async () => {
+      if (!date.value || !(who.value.trim() || what.value.trim() || l.value)) return toast('Add a name or a short note first.');
+      const p = await personFor(who.value, 'Buyer');
+      const o = { type: t.type || 'followup', person: p?.id || '', what: what.value.trim(), date: date.value, time: viewing ? time.value : '', listing: l.value };
+      closeSheet(); if (t.id) await Data.save({ id: t.id, ...o }); else await Data.make('task', o); toast('Saved.');
+    }),
+    t.id && btn('Delete', async () => { closeSheet(); await Data.remove(t.id); }, 'plain'), btn('Cancel', closeSheet, 'plain'));
+}
+function quiet() {
+  const busy = new Set(tasks().map(t => t.person));
+  return Data.list('person').filter(p => !busy.has(p.id) && ['Buyer', 'Past client', 'Owner'].includes(p.role) && Date.now() - (p.last || p.created) > (p.role === 'Past client' ? 90 : 21) * DAY).sort((a, b) => (a.last || a.created) - (b.last || b.created)).slice(0, 3);
+}
+function viewToday() {
+  const all = tasks(), now = inDays(0), f = all.filter(t => t.type !== 'viewing'), due = f.filter(t => t.date <= now), soon = f.filter(t => t.date > now).slice(0, 5), v = all.filter(t => t.type === 'viewing').slice(0, 8), q = quiet();
+  const sec = (title, note, rows) => rows.length ? [h('h2', {}, title, h('small', {}, note)), h('ul', { class: 'rows' }, rows)] : [];
+  return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head('Today', iconBtn('gear', 'Settings', () => go('settings'))),
+    sec('Follow up', due.length ? due.length + ' left' : '', due.map(taskRow)),
+    !due.length && h('p', { class: 'mut' }, f.length ? 'No follow-ups left for today.' : 'No follow-ups yet. Add one below, or type a messy note.'),
+    sec('Viewings', '', v.map(taskRow)), sec('Coming up', '', soon.map(taskRow)),
+    sec('Going quiet', '', q.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => editTask({ type: 'followup', person: p.id, date: now }) }, h('b', {}, p.name), h('small', {}, `${p.role}. Last contact ${low(when(p.last || p.created))}.`)), h('span', { class: 'day' }, 'Remind me')))),
+    h('div', { class: 'two' }, btn('Follow-up', () => editTask({ type: 'followup' }), 'soft', 'plus'), btn('Viewing', () => editTask({ type: 'viewing' }), 'soft', 'plus'))];
+}
+
+// ---- Listings ----
+let filter = 'All', query = '', picked = null;
+function viewListings() {
+  const box = h('div', { class: 'grid cards' }), chipBar = h("div", { class: "chips" });
+  const search = h('input', { type: 'search', value: query, placeholder: 'Search area, price or source', 'aria-label': 'Search listings', oninput: e => { query = e.target.value; draw(); } });
+  const draw = () => {
+    const all = listings(), areas = Object.entries(all.filter(active).reduce((o, l) => { if (l.area) o[l.area] = (o[l.area] || 0) + 1; return o; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]);
+    const chips = ['All', 'Lots', 'Houses', ...areas, ...(all.some(l => !active(l)) ? ['Sold or off'] : [])];
+    if (!chips.includes(filter)) filter = 'All';
+    chipBar.replaceChildren(...chips.map(c => h('button', { type: 'button', 'aria-pressed': String(c === filter), onclick: () => { filter = c; draw(); } }, c)));
+    const words = Parse.flat(query).split(' ').filter(Boolean);
+    const show = all.filter(l => (filter === 'Sold or off' ? !active(l) : active(l)) && (['All', 'Sold or off'].includes(filter) || (filter === 'Lots' ? l.type === 'Lot' : filter === 'Houses' ? ['House and lot', 'Townhouse'].includes(l.type) : l.area === filter)) && words.every(w => Parse.flat([Data.title(l), l.type, l.area, l.city, l.address, l.source, short(l.price), l.lot, l.remarks].join(' ')).includes(w)));
+    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, short(l.price)), h('span', {}, Data.title(l)), h('small', {}, active(l) ? sizes(l) || 'Details needed' : l.status === 'sold' ? 'Sold' : 'Off the market'))));
+    if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap Add and paste one the way you received it.'));
+    foot.replaceChildren(...(picked ? [btn(picked.size ? `Send ${plural(picked.size, 'listing')}` : 'Pick the listings to send', () => { if (picked.size) { const ids = [...picked]; picked = null; go('send-' + ids.join(',')); } }), btn('Cancel', () => { picked = null; draw(); }, 'plain')] : []));
+    foot.hidden = !picked;
+  };
+  const foot = h('div', { class: 'foot' });
+  draw();
+  return [head('Listings', listings().length > 1 && btn('Pick several', () => { picked = new Set(); draw(); }, 'small')), listings().length > 5 && search, chipBar, box, foot];
+}
+function viewListing(id) {
+  const l = Data.get(id);
+  if (!l) return [bar('Listing'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
+  const n = l.photos?.length || 0;
+  const strip = n ? h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => photo(p, `Photo ${i + 1} of ${n}`))) : picture(l, 'hero');
+  const fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l));
+  return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 1 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Swipe to see them.'),
+    h('h1', { class: 'price' }, l.price ? full(l.price) : 'No price yet'), h('p', { class: 'lead' }, Data.title(l), !active(l) && (l.status === 'sold' ? ' (sold)' : ' (off the market)')),
+    facts([...fieldsOf(l).map(k => [nameOf(k, l), valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Last price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Address', l.address], ['Title', l.titleNote], ['From', l.source], ['Notes', l.remarks],
+      ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
+    fit.length > 0 && [h('h2', {}, 'Buyers this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
+    l.sent?.length > 0 && [h('h2', {}, 'Sent to'), facts([...l.sent].reverse().slice(0, 12).map(s => [s.to || 'No name', when(s.at)]))],
+    l.raw && h('details', {}, h('summary', {}, 'The message you pasted'), h('p', { class: 'raw' }, l.raw)),
+    btn('Set a viewing', () => editTask({ type: 'viewing', listing: id }), 'plain'),
+    active(l) ? h('div', { class: 'two' }, btn('Mark sold', () => Data.save({ id, status: 'sold' }), 'soft'), btn('Off the market', () => Data.save({ id, status: 'off' }), 'soft')) : btn('Put back on the market', () => Data.save({ id, status: 'active' }), 'soft'),
+    h('div', { class: 'foot two' }, btn('Follow-up', () => editTask({ type: 'followup', listing: id }), 'soft', 'plus'), btn('Send', () => go('send-' + id), 'main', 'send'))];
+}
+
+// ---- Add and edit ----
+let draft = null;
+async function viewAdd() {
+  const waiting = (await Store.photos()).filter(p => !p.listing);
+  return form(null, draft ||= {}, waiting);
+}
+function form(id, d, waiting) {
+  const F = {}, inp = (k, o = {}) => F[k] = h('input', { type: 'text', autocomplete: 'off', value: d[k] ?? '', ...o, oninput: () => { d[k] = F[k].value; look(); } });
+  const numb = k => inp(k, { inputmode: 'decimal' });
+  const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
+  const read = () => {
+    const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined;
+    return { type: F.type.value || undefined, title: s('title'), area: s('area'), city: s('city'), address: s('address'), ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, titleNote: s('titleNote'), pin: s('pin'), source: s('source'), remarks: s('remarks'), raw: F.raw ? s('raw') : d.raw };
+  };
+  const look = () => {
+    const v = read(), hit = listings().filter(l => l.id !== id).map(l => [l, Parse.same(v, l)]).find(x => x[1]);
+    warn.replaceChildren(...(hit ? [h('div', { class: 'warnbox' }, h('div', {}, h('b', {}, 'You may already have this one'), h('span', {}, `${hit[1]} as ${Data.title(hit[0])}, ${short(hit[0].price)}, saved ${low(when(hit[0].created))}.`)), h('a', { href: '#l-' + hit[0].id }, 'Look'))] : []));
+  };
+  const drawThumbs = () => {
+    urls.splice(0).forEach(u => URL.revokeObjectURL(u));
+    thumbs.replaceChildren(...waiting.map(p => { const u = URL.createObjectURL(new Blob([p.data], { type: p.type })); urls.push(u); return h('div', { class: 'thumb' }, h('img', { src: u, alt: p.name }), h('button', { type: 'button', 'aria-label': 'Remove ' + p.name, onclick: async () => { await Store.removePhoto(p.id); waiting = waiting.filter(x => x !== p); drawThumbs(); } }, h('i', {}, '×'))); }),
+      h('label', { class: 'thumb add', 'aria-label': 'Add photos' }, ic('plus'), h('input', { id: 'files', type: 'file', accept: 'image/*', multiple: true, onchange: async e => { const f = [...e.target.files]; e.target.value = ''; await addFiles(f); } })));
+    old.hidden = !waiting.length || !listings().length;
+  };
+  async function addFiles(files) {
+    const good = files.filter(f => f.type.startsWith('image/') && f.size && f.size <= MAX); let n = 0;
+    for (const f of good) { try { waiting.push(await Store.addPhoto(f, n++)); } catch {} }
+    if (n < files.length) toast(plural(files.length - n, 'file') + ' could not be added. Only pictures under 30 MB work.');
+    drawThumbs();
+  }
+  dropFiles = addFiles;
+  const old = h('div', { hidden: true }, id ? '' : btn('Add these photos to a listing I already have', () => {
+    const finish = l => async () => { closeSheet(); await Data.attach(l, waiting); draft = null; toast('Photos added. They are saving in the background.'); go('l-' + l.id); };
+    sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, Data.title(l)), h('small', {}, [short(l.price), sizes(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
+  }, 'plain'));
+  F.type = choose(TYPES, d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
+  for (const [k, f] of Object.entries(FIELDS)) f[1] ? numb(k) : inp(k);
+  const details = h('div', { class: 'pair' });
+  let laid = '';
+  const layout = () => { const ks = fieldsOf(d), key = d.type + ks; if (key === laid) return; laid = key; details.replaceChildren(...ks.map(k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
+  F.nego = h('input', { type: 'checkbox', checked: !!d.nego, onchange: () => { d.nego = F.nego.checked; } });
+  const money = k => { const i = inp(k, { inputmode: 'text', placeholder: '85M' }); if (typeof d[k] === 'number') i.value = d[k].toLocaleString('en-US'); return i; };
+  const fill = () => {
+    const got = Parse.listing(F.raw.value);
+    for (const k of Object.keys(auto)) if (!(k in got) && d[k] === auto[k]) { delete d[k]; }
+    for (const [k, v] of Object.entries(got)) if (d[k] === undefined || d[k] === '' || d[k] === auto[k]) { d[k] = v; }
+    auto = got;
+    for (const k of Object.keys(F)) { if (k === 'raw') continue; if (k === 'nego') F.nego.checked = !!d.nego; else F[k].value = typeof d[k] === 'number' && /rice/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
+    look(); layout();
+  };
+  let auto = d.auto || {};
+  if (!id) F.raw = h('textarea', { rows: 4, value: d.raw || '', placeholder: 'Paste the message the way you received it', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; } });
+  const out = [bar(id ? 'Edit listing' : 'New listing'), F.raw && field('Message', F.raw), warn,
+    h('h2', {}, id ? 'Photos to add' : 'Photos, if you have them'), thumbs, old,
+    h('h2', {}, id ? 'Details' : 'Filled in for you'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('div', { class: 'pair' }, field('Area', inp('area', { placeholder: 'Addition Hills' })), field('City', inp('city'))),
+    details,
+    h('details', { open: !!id }, h('summary', {}, 'More details'), field('Name for this listing', inp('title', { placeholder: 'Corner lot, Addition Hills' }), 'Buyers can see this, so leave the exact address out.'), h('label', { class: 'check' }, F.nego, 'Price is negotiable'),
+      h('p', { class: 'mut' }, 'Hidden unless you choose to send them:'), field('Exact address', inp('address')), field('Google Maps link', inp('pin', { inputmode: 'url' })), field('Title details', inp('titleNote')), h('p', { class: 'mut' }, 'Never sent:'), field('Last price', money('lastPrice')), field('Who it came from', inp('source', { list: 'people' })), field('Private notes', inp('remarks'))), people(),
+    h('div', { class: 'foot' }, btn(id ? 'Save changes' : 'Save listing', async e => {
+      const b = e.currentTarget, v = read();
+      if (F.price.value.trim() && !v.price) return toast('Check the price. Try 85M or 85,000,000.');
+      if (F.lastPrice.value.trim() && !v.lastPrice) return toast('Check the last price. Try 82M or 82,000,000.');
+      if (!id && !v.type && !v.area && !v.city && !v.lot && !v.price && !v.title && !v.address && !waiting.length && !v.raw) return toast('Paste a message or fill in something first.');
+      b.disabled = true;
+      const l = id ? await Data.save({ id, ...v }) : await Data.make('listing', { status: 'active', photos: [], ...v });
+      const n = waiting.length; if (n) await Data.attach(l, waiting);
+      draft = null; toast(n ? `Saved. ${plural(n, 'photo')} going to Drive. You can use your phone.` : 'Saved.');
+      history.replaceState(null, '', '#l-' + l.id); render();
+    }))];
+  if (id && F.type) for (const k of ['price', 'lastPrice']) if (d[k]) F[k].value = Number(d[k]).toLocaleString('en-US');
+  drawThumbs(); look(); layout();
+  return out;
+}
+
+// ---- Send ----
+let sendTo = '';
+// Details that can go out. The ones marked 0 start hidden every single time.
+const PARTS = [['price', 'Price', 1, l => l.price], ['area', 'Area', 1, l => l.area || l.city], ...Object.entries(FIELDS).map(([k, f]) => [k, f[0], 1, l => l[k]]), ['each', 'Price per sqm', 1, each], ['photos', 'Photos', 1, l => l.photos?.length], ['address', 'Exact address', 0, l => l.address], ['pin', 'Map pin', 0, l => l.pin], ['titleNote', 'Title details', 0, l => l.titleNote]];
+const STYLES = [['labels', 'Labels'], ['short', 'Short'], ['line', 'One line each']];
+const CLOSING = 'Message me for details or a viewing.';
+function message(ls, on, style, closing) {
+  const has = (k, l) => on[k] && PARTS.find(p => p[0] === k)[3](l), brief = (k, l) => k === 'floor' && l.type === 'Condo' ? l.floor + ' sqm' : k === 'cars' && l.type === 'Condo' ? plural(l.cars, 'parking slot') : FIELDS[k][2] ? FIELDS[k][2](FIELDS[k][1] ? l[k] : String(l[k])) : l[k];
+  const kind = l => ({ 'House and lot': 'House and Lot' })[l.type] || l.type || 'Property', place = l => on.area ? [l.area, l.city].filter(Boolean).join(', ') : '';
+  const cost = l => has('price', l) ? full(l.price) + (l.nego ? ' negotiable' : '') : '';
+  const one = (l, i) => {
+    const no = i === undefined ? '' : i + 1 + '. ', ks = fieldsOf(l).filter(k => has(k, l)), extra = [has('address', l) && 'Address: ' + l.address, has('titleNote', l) && 'Title: ' + l.titleNote, has('pin', l) && 'Map: ' + l.pin];
+    if (style === 'line') return no + [kind(l), on.area && (l.area || l.city)].filter(Boolean).join(', ') + ': ' + [...ks.filter(k => ['lot', 'floor', 'beds'].includes(k)).map(k => brief(k, l)), has('price', l) && short(l.price)].filter(Boolean).join(', ') + extra.filter(Boolean).map(x => '\n' + x).join('');
+    if (style === 'short') { const size = ks.filter(k => ['lot', 'floor'].includes(k)), rest = ks.filter(k => !size.includes(k)); return [no + (on.area && l.title || [kind(l), place(l)].filter(Boolean).join(', ')), size.map(k => brief(k, l)).join(' | '), rest.map(k => brief(k, l)).join(' | '), has('price', l) && short(l.price) + (l.nego ? ' negotiable' : '') + (has('each', l) ? ` (${each(l)} per sqm)` : ''), ...extra].filter(Boolean).join('\n'); }
+    const block = [[no + (ls.length > 1 ? '' : 'FOR SALE: ') + (on.area && l.title || kind(l)), place(l)], ks.map(k => nameOf(k, l).replace(/(^|[ /])([a-z])/g, (m, a, b) => a + b.toUpperCase()) + ': ' + valueOf(k, l)), [cost(l) && 'Price: ' + cost(l), has('each', l) && 'Price per sqm: ' + each(l)], extra];
+    return block.map(b => b.filter(Boolean).join('\n')).filter(Boolean).join('\n\n');
+  };
+  const body = ls.length > 1 ? 'FOR SALE\n\n' + ls.map(one).join(style === 'line' ? '\n' : '\n\n') : one(ls[0]);
+  return body + (closing ? '\n\n' + closing : '');
+}
+async function viewSend(ids) {
+  const ls = ids.split(',').map(Data.get).filter(Boolean);
+  if (!ls.length) return [bar('Send'), h('p', { class: 'mut' }, 'Nothing to send.')];
+  const kept = await Store.get('parts') || {}, on = {}, has = PARTS.filter(p => ls.some(l => p[3](l)));
+  // Private details always start hidden, even if they were sent last time.
+  for (const [k, , d] of has) on[k] = d ? kept[k] !== false : false;
+  const many = ls.length > 1 ? 'styleMany' : 'styleOne', closing = await Store.get('closing') ?? CLOSING;
+  let style = await Store.get(many) || (ls.length > 1 ? 'short' : 'labels');
+  const styles = h('div', { class: 'chips' }), pickStyle = () => styles.replaceChildren(...STYLES.map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(v === style), onclick: () => { style = v; Store.set(many, v); edited = false; pickStyle(); draw(); } }, n)));
+  let edited = false, files = null, wanted = 0;
+  const text = h('textarea', { rows: 13, class: 'msg', 'aria-label': 'Message', oninput: () => { edited = true; } });
+  const hidden = h('p', { class: 'mut' }), who = h('input', { type: 'text', value: sendTo, list: 'people', autocomplete: 'off', placeholder: 'Name or group' }), remind = h('input', { type: 'checkbox', checked: true }); sendTo = '';
+  const count = ls.reduce((n, l) => n + (l.photos?.length || 0), 0);
+  const draw = () => { if (!edited) text.value = message(ls, on, style, closing); const off = has.filter(p => !on[p[0]] && !p[2]).map(p => p[1].toLowerCase()); hidden.textContent = off.length ? 'Hidden: ' + off.join(', ') + '.' : ''; };
+  const load = () => {
+    if (!on.photos || !count) { files = []; share.disabled = false; return; }
+    const my = ++wanted; files = null; share.disabled = true; share.lastChild.textContent = 'Getting photos…';
+    Promise.allSettled(ls.flatMap(l => l.photos || []).slice(0, 20).map(Data.original)).then(r => { if (my !== wanted) return; files = r.filter(x => x.status === 'fulfilled').map(x => x.value); share.disabled = false; share.lastChild.textContent = files.length ? `Share with ${plural(files.length, 'photo')}` : 'Share'; if (files.length < Math.min(count, 20)) toast('Some photos could not be loaded.'); });
+  };
+  const log = async () => {
+    const name = who.value.trim(), p = name && await personFor(name);
+    for (const l of ls) await Data.save({ id: l.id }, o => ({ sent: [...(o.sent || []), { to: name, at: Date.now(), parts: has.filter(x => on[x[0]]).map(x => x[0]) }] }));
+    if (!p) return;
+    await Data.save({ id: p.id, last: Date.now() });
+    if (remind.checked && !tasks().some(t => t.person === p.id && t.type !== 'viewing')) { await Data.make('task', { type: 'followup', person: p.id, listing: ls[0].id, what: `Ask about ${ls.length > 1 ? plural(ls.length, 'listing') : Data.title(ls[0])}.`, date: inDays(2) }); return ' I will remind you in 2 days.'; }
+  };
+  let logged = false;
+  const done = async msg => { const more = logged ? '' : await log() || ''; logged = true; toast(msg + more); };
+  const share = btn('Share', async () => {
+    const o = { text: text.value }; if (files?.length && navigator.canShare?.({ files })) o.files = files;
+    try { navigator.clipboard.writeText(text.value).catch(() => {}); } catch {}
+    try { await navigator.share(o); await done(o.files ? 'If the words are missing in the chat, just paste. They are copied.' : 'Shared.'); }
+    catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy text.'); }
+  }, 'main', 'send');
+  const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(text.value); await done('Copied. Paste it in any chat.'); } catch { text.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
+  if (navigator.share) load();
+  draw(); pickStyle();
+  return [bar(ls.length > 1 ? `Send ${ls.length} listings` : 'Send listing'), h('h2', { class: 'big' }, 'What should they see?'),
+    h('div', { class: 'ticks' }, has.map(([k, n, d]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on[k], onchange: async e => { on[k] = e.target.checked; edited = false; draw(); if (k === 'photos' && navigator.share) load(); if (d) { kept[k] = on[k]; await Store.set('parts', kept); } } }), (FIELDS[k] && ls.length === 1 ? nameOf(k, ls[0]) : n) + (k === 'photos' ? ` (${count})` : '')))),
+    h('h2', {}, 'Message'), styles, text, hidden, people(), field('Sending to (optional)', who), h('label', { class: 'check' }, remind, 'Remind me to follow up in 2 days'), h('div', { class: 'foot two' }, copy, navigator.share && share)];
+}
+
+// ---- People ----
+const wantText = (w = {}) => [w.types?.join(' or '), w.areas && 'in ' + w.areas, w.minLot && `${w.minLot} sqm and up`, w.max && 'up to ' + short(w.max), w.text].filter(Boolean).join(', ');
+let role = 'Buyer';
+function viewPeople() {
+  const all = Data.list('person').sort((a, b) => a.name.localeCompare(b.name)), show = all.filter(p => role === 'All' || p.role === role);
+  return [head('People', iconBtn('plus', 'Add a person', () => go('pe-new'))), h('div', { class: 'chips' }, ['Buyer', 'Owner', 'Cobroker', 'Past client', 'All'].map(r => h('button', { type: 'button', 'aria-pressed': String(r === role), onclick: () => { role = r; render(); } }, r === 'All' ? r : r + 's'))),
+    !show.length && h('p', { class: 'mut' }, role === 'Buyer' ? 'No buyers yet. Tap + and write what they want. Listings that fit will show here.' : 'Nobody here yet.'),
+    h('div', {}, show.map(p => {
+      const fit = p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [];
+      return h('section', { class: 'person' }, h('button', { type: 'button', class: 'body', onclick: () => go('p-' + p.id) }, h('b', {}, p.name), h('small', {}, wantText(p.wants) || (role === 'All' ? p.role : p.phone || 'Last contact ' + when(p.last || p.created)))),
+        fit.length > 0 && h('div', { class: 'fit' }, fit.slice(0, 3).map(l => h('button', { type: 'button', 'aria-label': Data.title(l), onclick: () => go('l-' + l.id) }, picture(l))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'link')));
+    }))];
+}
+function viewPerson(id) {
+  const p = Data.get(id);
+  if (!p) return [bar('Person'), h('p', { class: 'mut' }, 'This person is not here any more.')];
+  const mine = tasks().filter(t => t.person === id), sent = listings().flatMap(l => (l.sent || []).filter(s => Parse.flat(s.to) === Parse.flat(p.name)).map(s => [Data.title(l), when(s.at), s.at])).sort((a, b) => b[2] - a[2]);
+  const fit = p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [], tel = (p.phone || '').replace(/[^\d+]/g, '');
+  return [bar('', btn('Edit', () => go('pe-' + id), 'small')), h('h1', {}, p.name), h('p', { class: 'lead' }, p.role), facts([['Wants', wantText(p.wants)], ['Phone', tel && h('a', { href: 'tel:' + tel }, p.phone)], ['Last contact', when(p.last || p.created)]]),
+    fit.length > 0 && [h('h2', {}, 'Listings that fit'), h('div', { class: 'grid cards' }, fit.map(l => h('button', { type: 'button', class: 'card', onclick: () => go('l-' + l.id) }, picture(l), h('b', {}, short(l.price)), h('span', {}, Data.title(l))))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'soft', 'send')],
+    mine.length > 0 && [h('h2', {}, 'Next'), h('ul', { class: 'rows' }, mine.map(taskRow))], sent.length > 0 && [h('h2', {}, 'You sent'), facts(sent.slice(0, 10))],
+    p.log?.length > 0 && [h('h2', {}, 'Notes'), h('ul', { class: 'log' }, [...p.log].reverse().slice(0, 30).map(x => h('li', {}, h('small', {}, when(x.at)), x.text)))],
+    h('div', { class: 'foot two' }, btn('Viewing', () => editTask({ type: 'viewing', person: id }), 'soft', 'plus'), btn('Follow-up', () => editTask({ type: 'followup', person: id }), 'main', 'plus'))];
+}
+function viewEditPerson(id) {
+  const p = id === 'new' ? { role: role === 'All' ? 'Buyer' : role } : Data.get(id); if (!p) return viewPerson(id);
+  const w = p.wants || {}, t = (v, o = {}) => h('input', { type: 'text', autocomplete: 'off', value: v ?? '', ...o });
+  const name = t(p.name), r = choose(ROLES, p.role), phone = t(p.phone, { inputmode: 'tel' }), areas = t(w.areas, { placeholder: 'San Juan, Addition Hills' }), max = t(w.max?.toLocaleString('en-US'), { placeholder: '90M' }), min = t(w.minLot, { inputmode: 'decimal' }), other = t(w.text, { placeholder: 'Bigger garden' }), types = TYPES.map(x => [x, h('input', { type: 'checkbox', checked: w.types?.includes(x) })]);
+  const wants = h('div', {}, h('h2', {}, 'What they want'), h('div', { class: 'ticks' }, types.map(([x, i]) => h('label', { class: 'check' }, i, x))), field('Areas', areas, 'Use commas for more than one.'), h('div', { class: 'pair' }, field('Highest price', max), field('Smallest lot, sqm', min)), field('Other wishes', other));
+  const show = () => { wants.hidden = r.value !== 'Buyer'; }; r.onchange = show; show();
+  return [bar(id === 'new' ? 'New person' : 'Edit person'), field('Name', name), h('div', { class: 'pair' }, field('They are a', r), field('Phone (optional)', phone)), wants,
+    id !== 'new' && btn('Delete this person', () => sheet(h('h2', {}, `Delete ${p.name}?`), btn('Delete', async () => { closeSheet(); await Data.remove(id); history.replaceState(null, '', '#buyers'); render(); }), btn('Cancel', closeSheet, 'plain')), 'plain'),
+    h('div', { class: 'foot' }, btn('Save', async () => {
+      const n = name.value.trim(), m = Parse.amount(max.value); if (!n) return toast('Add a name first.'); if (max.value.trim() && !m) return toast('Check the price. Try 90M.');
+      const twin = person(n); if (twin && twin.id !== id) return toast('You already have someone with that name. Add a last initial.');
+      const o = { name: n, role: r.value, phone: phone.value.trim(), wants: r.value === 'Buyer' ? { types: types.filter(x => x[1].checked).map(x => x[0]), areas: areas.value.trim(), max: m, minLot: Number(min.value) || undefined, text: other.value.trim() } : p.wants };
+      const s = id === 'new' ? await Data.make('person', { ...o, last: Date.now() }) : await Data.save({ id, ...o });
+      history.replaceState(null, '', '#p-' + s.id); render();
+    }))];
+}
+
+// ---- Note ----
+let noteText = '';
+function describe(u) {
+  const l = u.listing && Data.get(u.listing);
+  if (u.do === 'followup') return [u.who ? 'Follow up: ' + u.who : 'Follow up', [u.what, dayText(u.date)].filter(Boolean).join(' ')];
+  if (u.do === 'viewing') return ['Viewing' + (u.who ? ' with ' + u.who : ''), [l && Data.title(l), u.what, dayText(u.date) + ' ' + clock(u.time)].filter(Boolean).join('. ')];
+  if (u.do === 'wants') return ['Update what ' + u.who + ' wants', wantText(u)];
+  if (u.do === 'log') return ['Add to ' + u.who + '’s notes', u.text];
+  return [{ price: 'Change the price', lastPrice: 'Save the last price', status: 'Change the status', remarks: 'Add a private note' }[u.field], `${Data.title(l)}: ${/rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.value}`];
+}
+async function apply(u) {
+  if (u.do === 'listing') return Data.save({ id: u.listing }, o => ({ [u.field]: u.field === 'remarks' && o.remarks ? o.remarks + '. ' + u.value : u.value }));
+  const p = await personFor(u.who, 'Buyer');
+  if (u.do === 'log') return Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: u.text }] }));
+  if (u.do === 'wants') return Data.save({ id: p.id }, o => ({ wants: { ...o.wants, ...Object.fromEntries(Object.entries({ types: u.types.length ? u.types : undefined, areas: u.areas, max: u.max, minLot: u.minLot, text: u.text }).filter(x => x[1])) } }));
+  return Data.make('task', { type: u.do, person: p?.id || '', listing: u.listing || '', what: u.what, date: u.date, time: u.time || '' });
+}
+function viewNote() {
+  const box = h('textarea', { rows: 6, value: noteText, placeholder: 'marco liked the san juan house, wife wants bigger garden. max 90M. call him fri', 'aria-label': 'Note', oninput: () => { noteText = box.value; } }), out = h('div', { role: 'status' });
+  const suggest = ups => {
+    if (!ups.length) return out.replaceChildren(h('p', { class: 'mut' }, 'Nothing to update was found. Try adding a name or a date.'));
+    const rows = ups.map(u => [u, h('input', { type: 'checkbox', checked: true })]);
+    out.replaceChildren(h('h2', {}, 'Suggested updates'), h('ul', { class: 'rows' }, rows.map(([u, c]) => { const [a, b] = describe(u); return h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, a), h('small', {}, b)))); })),
+      btn('Save the ticked ones', async e => { e.currentTarget.disabled = true; let n = 0; for (const [u, c] of rows) if (c.checked) { await apply(u); n++; } noteText = ''; toast(`${plural(n, 'update')} saved.`); go('today'); }));
+  };
+  const run = btn('Turn into updates', async () => {
+    if (!noteText.trim()) return toast('Type a note first.');
+    if (!aiKey) return go('ai');
+    run.disabled = true; out.replaceChildren(h('p', { class: 'mut' }, 'Reading your note…'));
+    try { suggest(await AI.ask(noteText, aiKey)); } catch (e) { out.replaceChildren(h('p', { class: 'bad' }, e.message + '. Your note is still here. You can use Claude below instead.')); }
+    run.disabled = false;
+  });
+  const answer = h('textarea', { rows: 3, 'aria-label': 'Claude’s answer', placeholder: 'Paste Claude’s answer here' });
+  return [head('Note'), box, run, btn('Save as a follow-up for tomorrow', async () => { if (!noteText.trim()) return toast('Type a note first.'); await Data.make('task', { type: 'followup', person: '', what: noteText.trim(), date: inDays(1) }); noteText = ''; toast('Saved for tomorrow.'); go('today'); }, 'plain'), out,
+    h('details', {}, h('summary', {}, 'Use Claude instead'), h('p', { class: 'mut' }, 'Copy, paste into Claude, then paste its answer back here. The copy includes the names of your people and listings.'),
+      btn('Copy for Claude', async () => { if (!noteText.trim()) return toast('Type a note first.'); try { await navigator.clipboard.writeText(AI.prompt(noteText)); toast('Copied. Paste it into Claude.'); } catch { toast('Copying was blocked here.'); } }, 'soft', 'copy'), answer, btn('Read the answer', () => { try { suggest(AI.read(answer.value)); } catch (e) { toast(e.message + '.'); } }, 'soft'))];
+}
+
+// ---- Settings and connection ----
 function readCode(text, newKey) {
   text = text.replace(/\s+/g, '');
   try {
-    const o = text.startsWith('https:') ? { url: text, key: newKey } : JSON.parse(atob(text));
-    const u = new URL(o.url);
-    if (u.protocol === 'https:' && u.hostname === 'script.google.com' && u.pathname.endsWith('/exec') && o.key) return { url: u.href, key: o.key };
+    const o = text.startsWith('https:') ? { url: text, key: newKey } : JSON.parse(atob(text)), u = new URL(o.url);
+    if (u.protocol === 'https:' && u.hostname === 'script.google.com' && u.pathname.endsWith('/exec') && o.key) return { url: u.href, key: o.key, ai: typeof o.ai === 'string' ? o.ai : '' };
   } catch {}
   return null;
 }
-
-// Plain text keeps this a "simple" request, which Google scripts can answer.
-async function call(body, to = link) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 120000);
-  try {
-    const r = await fetch(to.url, { method: 'POST', body: JSON.stringify({ key: to.key, ...body }), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal });
-    const o = await r.json();
-    if (!o.ok) throw new Error(o.error || 'Google refused');
-    return o;
-  } finally { clearTimeout(timer); }
+function viewConnect() {
+  const code = h('textarea', { id: 'code', rows: 4, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }), msg = h('p', { id: 'connect-msg', class: 'bad', role: 'status' });
+  const b = h('button', { class: 'main', id: 'connect-btn' }, 'Connect');
+  return [h('h1', {}, 'Connect to your Drive'), h('p', { class: 'mut' }, 'You do this once on each device.'), h('p', {}, h('a', { class: 'button', href: 'setup.html' }, 'First time? Start the Google setup')),
+    h('form', { onsubmit: async e => {
+      e.preventDefault(); const got = readCode(code.value, await Store.get('newKey'));
+      if (!got) { msg.textContent = code.value.includes('script.google.com') ? 'Use the address that ends with /exec, on the same device you did the setup on.' : 'That is not complete. Copy all of it and paste again.'; return; }
+      b.disabled = true; msg.textContent = 'Checking…';
+      try { await Data.script({ action: 'hello' }, got); if (got.ai) { aiKey = got.ai; await Store.set('ai', aiKey); } link = { url: got.url, key: got.key }; await Store.set('link', link); Data.connect(link); go('today'); render(); }
+      catch (err) { msg.textContent = err.message === 'Wrong connection code' ? 'Your Google script answered, but its code was not copied for this app. Tap “Start the Google setup” above, tap Copy the code, and paste it over everything in Code.gs. Save. Then choose Deploy, Manage deployments, the pencil, New version, Deploy. Come back and tap Connect again with the same address.' : `Google did not answer correctly. Check that the web app is set to run as you, with access for Anyone. (${err.message})`; }
+      b.disabled = false;
+    } }, field('Web app address, or the code from another device', code), msg, b)];
+}
+async function viewSettings() {
+  const s = Data.status, closingBox = h('textarea', { rows: 2, 'aria-label': 'Last line of your messages', value: await Store.get('closing') ?? CLOSING });
+  return [bar('Settings'), h('h2', {}, 'Google Drive'), h('p', {}, s.old ? 'Photos are saving to Drive. Your listings, people and notes are only on this device until you do one short update.' : s.sync === 'error' ? 'Not up to date. ' + s.error + '.' : s.sync === 'done' ? 'Everything is saved in Drive.' : 'Checking…'),
+    s.old ? btn('Do the update', () => go('update')) : btn('Sync now', () => Data.sync(), 'soft'), h('h2', {}, 'Messy notes'), h('p', {}, aiKey ? 'Google’s free AI is connected.' : 'Connect Google’s free AI to turn notes into updates.'), btn(aiKey ? 'Change the key' : 'Connect it', () => go('ai'), 'soft'),
+    h('h2', {}, 'Last line of your messages'), closingBox, btn('Save this line', async () => { await Store.set('closing', closingBox.value.trim()); closingBox.blur(); toast('Saved.'); }, 'soft'),
+    h('h2', {}, 'This device'), btn('Copy code for another device', async () => { try { await navigator.clipboard.writeText(btoa(JSON.stringify({ ...link, ai: aiKey }))); toast('Copied. Keep this code private. It works like a password.'); } catch { toast('Copying was blocked on this device.'); } }, 'soft'),
+    btn('Disconnect this device', () => sheet(h('h2', {}, 'Disconnect this device?'), h('p', { class: 'mut' }, s.old || s.sync === 'error' || s.left ? 'Some things are not in Drive yet. They stay on this device, and go to Drive when you connect again.' : 'Everything stays in Drive.'), btn('Disconnect', async () => { closeSheet(); await Store.set('newKey', link.key); await Store.set('link', undefined); link = null; Data.connect(null); render(); }), btn('Cancel', closeSheet, 'plain')), 'plain')];
+}
+function viewUpdate() {
+  let code = ''; const copy = btn('Copy the new code', async () => { try { await navigator.clipboard.writeText(code); toast('Copied. Now paste it over the old code.'); } catch { toast('Copying was blocked here.'); } }); copy.disabled = true;
+  fetch('script/Code.gs', { cache: 'no-cache' }).then(r => r.ok ? r.text() : Promise.reject()).then(t => { code = t.replace('PASTE-KEY', link.key); copy.disabled = false; }).catch(() => toast('The code did not load. Check your internet.'));
+  const step = (t, ...k) => h('li', {}, h('b', {}, t), ...k);
+  return [bar('Google update'), h('p', { class: 'mut' }, 'This saves your listings and people in Drive too, and makes photos faster. Your connection stays the same.'), h('ol', { class: 'steps' },
+    step('Copy the new code', copy), step('Open your script', h('p', {}, 'Open the project you made for this app, then open Code.gs.'), h('a', { class: 'button', href: 'https://script.google.com/home', target: '_blank', rel: 'noopener' }, 'Open Google Apps Script')),
+    step('Replace the code', h('p', {}, 'Select everything in Code.gs, delete it, and paste. If it will not save, delete the one extra } at the very end. Then save.')), step('Turn it on', h('p', {}, 'Choose Deploy, then Manage deployments. Tap the pencil, and under Version pick New version. Then tap Deploy. Do not make a new deployment.')),
+    step('Check it', btn('Check now', async e => { const b = e.currentTarget; b.disabled = true; await Data.sync(); b.disabled = false; toast(Data.status.old ? 'Still the old version. Check step 4: New version.' : Data.status.sync === 'error' ? Data.status.error + '.' : 'Done. Everything is saved in Drive.'); if (!Data.status.old && Data.status.sync !== 'error') go('today'); })))];
+}
+function viewAI() {
+  const key = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: '' });
+  return [bar('Messy notes'), h('p', {}, 'Google’s free AI reads your note and suggests updates. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listing titles, sizes and prices. It does not send phone numbers, addresses or photos.'),
+    h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'Get a key'), h('p', {}, 'Choose Create API key, then copy it.'), h('a', { class: 'button', href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Open Google AI Studio')), h('li', {}, h('b', {}, 'Paste it here'), key,
+      btn('Save the key', async () => { const k = key.value.trim(); if (!/^[\w.-]{20,200}$/.test(k)) return toast('That does not look like a full key.'); aiKey = k; await Store.set('ai', k); toast('Saved.'); go('note'); }))), aiKey && btn('Remove the key', async () => { aiKey = ''; await Store.set('ai', undefined); toast('Removed.'); render(); }, 'plain')];
 }
 
-const base64 = buf => new Promise((ok, no) => {
-  const r = new FileReader();
-  r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1));
-  r.onerror = () => no(r.error);
-  r.readAsDataURL(new Blob([buf]));
-});
-
-function draw() {
-  $('connect').hidden = !!link;
-  $('home').hidden = !link;
-  $('grid').replaceChildren(...photos.map(p => {
-    const d = document.createElement('div'); d.className = 'ph';
-    const img = document.createElement('img');
-    img.alt = p.name;
-    img.src = thumbs[p.id] ??= URL.createObjectURL(new Blob([p.data], { type: p.type }));
-    d.append(img);
-    if (state[p.id]) { const s = document.createElement('div'); s.className = 'st'; s.textContent = state[p.id]; d.append(s); }
-    if (!busy) {
-      const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Remove ' + p.name);
-      const i = document.createElement('i'); i.textContent = '×'; b.append(i);
-      b.onclick = () => drop([p.id]);
-      d.append(b);
-    }
-    return d;
-  }));
-  $('pick').classList.toggle('small', photos.length > 0);
-  $('pick').hidden = busy;
-  $('save-box').hidden = !photos.length;
-  $('save').disabled = $('clear').disabled = busy;
-  $('name').disabled = busy || !!batch?.folder;
-  $('save').textContent = busy ? 'Saving…' : 'Save ' + count(photos.length);
+// ---- routing ----
+let dropFiles = null, turn = 0, shown = '';
+const VIEWS = { today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewNote], settings: [viewSettings, 1], update: [viewUpdate], ai: [viewAI] };
+async function render() {
+  const my = ++turn, hash = location.hash.slice(1) || 'today', i = hash.indexOf('-'), name = i < 0 ? hash : hash.slice(0, i), route = VIEWS[name] ? name : 'today';
+  dropFiles = null; live = link && VIEWS[route][1] ? route : null;
+  if (route !== 'listings') picked = null;
+  const kids = link ? await VIEWS[route][0](i < 0 ? '' : hash.slice(i + 1)) : viewConnect();
+  if (my !== turn) return;
+  const y = scrollY, same = shown === hash; shown = hash;
+  main.replaceChildren(...kids.flat(9).filter(Boolean)); main.className = link ? route : 'connect'; frame(route); badge(); scrollTo(0, same ? y : 0);
 }
-
-async function drop(ids) {
-  for (const id of ids) {
-    await Store.removePhoto(id);
-    if (thumbs[id]) URL.revokeObjectURL(thumbs[id]);
-    delete thumbs[id]; delete state[id];
-  }
-  photos = photos.filter(p => !ids.includes(p.id));
-  if (!photos.length) { batch = null; await Store.set('batch', undefined); }
-  draw();
-}
-
-async function add(files) {
-  if (busy) return;
-  const all = [...files], good = all.filter(f => f.type.startsWith('image/') && f.size && f.size <= MAX);
-  say($('msg'), '');
-  let failed = 0, n = 0;
-  for (const f of good) { try { photos.push(await Store.addPhoto(f, n++)); } catch { failed++; } }
-  const skipped = all.length - good.length + failed;
-  if (skipped) say($('msg'), count(skipped) + ' could not be added. Only pictures under 30 MB work.', true);
-  draw();
-}
-
-async function save() {
-  if (busy || !photos.length) return;
-  busy = true; say($('msg'), ''); draw();
-  const started = performance.now(), todo = [...photos], done = [];
-  let lastError = '';
-  // One batch id per group, kept until it is finished, so a retry lands in the same folder.
-  batch ??= { id: crypto.randomUUID() };
-  if (!batch.folder) batch.title = $('name').value.trim();
-  await Store.set('batch', batch);
-  const one = async p => {
-    state[p.id] = 'Saving'; draw();
-    for (let tries = 0; tries < 3; tries++) {
-      try {
-        const r = await call({ action: 'photo', id: p.id, batch: batch.id, title: batch.title, folder: batch.folder, name: p.name, type: p.type, data: await base64(p.data) });
-        if (Number(r.size) !== p.data.byteLength) throw new Error('Drive got an incomplete photo');
-        if (!batch.folder) { batch.folder = r.folder; await Store.set('batch', batch); }
-        done.push(p.id); state[p.id] = 'Saved'; draw();
-        return true;
-      } catch (e) {
-        lastError = e.name === 'AbortError' ? 'Google took too long' : e instanceof TypeError ? 'No connection to Google' : e.message;
-        if (/code/.test(lastError)) break;
-        await new Promise(r => setTimeout(r, 1000 * (tries + 1)));
-      }
-    }
-    state[p.id] = 'Not saved'; draw();
-    return false;
-  };
-  // The first photo makes the folder. The rest go three at a time.
-  if (await one(todo.shift())) {
-    await Promise.all([0, 1, 2].map(async () => { while (todo.length) await one(todo.shift()); }));
-  }
-  busy = false;
-  const secs = Math.max(1, Math.round((performance.now() - started) / 1000));
-  await drop(done);
-  if (photos.length) say($('msg'), `${count(done.length)} saved, ${photos.length} not saved. ${lastError}. They are still here, so tap Save to try again.`, true);
-  else { $('name').value = ''; say($('msg'), `${count(done.length)} saved in ${secs} second${secs === 1 ? "" : "s"}.`); }
-  recent();
-}
-
-async function recent() {
-  let list;
-  try { list = (await call({ action: 'recent' })).folders; } catch { return; }
-  $('recent-h').hidden = !list.length;
-  $('recent').replaceChildren(...list.map(f => {
-    const a = document.createElement('a');
-    a.href = 'https://drive.google.com/drive/folders/' + encodeURIComponent(f.id); a.target = '_blank'; a.rel = 'noopener';
-    const b = document.createElement('b'), s = document.createElement('span');
-    b.textContent = f.name; s.textContent = count(f.count);
-    a.append(b, s);
-    return a;
-  }));
-}
-
-$('connect-form').onsubmit = async e => {
-  e.preventDefault();
-  const got = readCode($('code').value, await Store.get('newKey')), msg = $('connect-msg');
-  if (!got) return say(msg, $('code').value.includes('script.google.com') ? 'Use the address that ends with /exec, on the same device you did the setup on.' : 'That is not complete. Copy all of it and paste again.', true);
-  $('connect-btn').disabled = true; say(msg, 'Checking…');
-  try {
-    await call({ action: 'hello' }, got);
-    await Store.set('link', got);
-    link = got; $('code').value = ''; say(msg, ''); draw(); recent();
-  } catch (err) {
-    say(msg, err.message === 'Wrong connection code'
-      ? 'Your Google script answered, but its code was not copied for this app. Tap “Start the Google setup” above, tap Copy the code, and paste it over everything in Code.gs. Save. Then choose Deploy, Manage deployments, the pencil, New version, Deploy. Come back and tap Connect again with the same address.'
-      : 'Google did not answer correctly. Check that the web app is set to run as you, with access for Anyone. (' + err.message + ')', true);
-  }
-  $('connect-btn').disabled = false;
-};
-$('files').onchange = async e => { await add(e.target.files); e.target.value = ''; };
-$('save').onclick = save;
-$('clear').onclick = () => drop(photos.map(p => p.id));
-$('copy-code').onclick = async () => {
-  try { await navigator.clipboard.writeText(btoa(JSON.stringify(link))); say($('dev-msg'), 'Copied. Keep this code private. It lets a device add photos to your Drive.'); }
-  catch { say($('dev-msg'), 'Copying was blocked on this device.', true); }
-};
-$('disconnect').onclick = async () => { if (busy) return; await Store.set('newKey', link.key); await Store.set('link', undefined); link = null; draw(); };
-
-for (const t of ['dragover', 'drop', 'dragleave']) addEventListener(t, e => {
-  e.preventDefault();
-  $('pick').classList.toggle('over', t === 'dragover');
-  if (t === 'drop' && link && e.dataTransfer.files.length) add(e.dataTransfer.files);
-});
-addEventListener('beforeunload', e => { if (busy) e.preventDefault(); });
+let soon = 0;
+Data.onChange(() => { badge(); if (!live || document.activeElement?.matches('input,textarea') || picked) return; clearTimeout(soon); soon = setTimeout(() => { if (live && !picked) render(); }, 60); });
+addEventListener('hashchange', () => { if ($('sheet').open) closeSheet(); render(); });
+for (const t of ['dragover', 'drop']) addEventListener(t, e => { e.preventDefault(); if (t === 'drop' && link && e.dataTransfer.files.length) { const f = [...e.dataTransfer.files]; if (dropFiles) dropFiles(f); else { go('add'); setTimeout(() => dropFiles?.(f), 300); } } });
+let day = inDays(0);
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (day !== inDays(0)) { day = inDays(0); render(); } if (link) Data.sync(); });
+addEventListener('online', () => link && Data.sync());
 
 (async () => {
-  $('pick-hint').textContent = matchMedia('(hover: hover) and (pointer: fine)').matches ? 'or drag them here' : 'or share them from your Gallery';
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  link = await Store.get('link') || null;
-  photos = await Store.photos();
-  batch = await Store.get('batch') || null;
-  if (batch) $('name').value = batch.title || '';
-  const missed = new URLSearchParams(location.search).get('missed');
-  history.replaceState(null, '', './');
-  draw();
-  if (missed) say($('msg'), 'Some shared photos did not arrive. Please share them again, or use Choose photos.', true);
-  if (link) recent();
+  link = await Store.get('link') || null; aiKey = await Store.get('ai') || '';
+  await Data.start(link);
+  const q = new URLSearchParams(location.search), missed = q.get('missed');
+  if (q.has('shared') || missed) history.replaceState(null, '', './#add'); else if (!location.hash) history.replaceState(null, '', './#today');
+  await render();
+  if (missed) toast('Some shared photos did not arrive. Please share them again.');
   navigator.storage?.persist?.();
 })();

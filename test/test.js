@@ -1,73 +1,60 @@
-// Runs the real app in a browser against the real Code.gs with a pretend Drive.
-const { chromium } = require(process.env.PW || 'playwright');
-const http = require('http'), fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert'), crypto = require('crypto');
-const files = []; let n = 0;
-const match = (q, f) => {
-  for (const m of q.matchAll(/appProperties has \{ key='(\w+)' and value='([^']+)' \}/g)) if ((f.appProperties || {})[m[1]] !== m[2]) return false;
-  const p = q.match(/'([^']+)' in parents/); return !p || (f.parents || []).includes(p[1]);
-};
-const g = vm.createContext({ console,
-  Drive: { Files: { list: o => ({ files: files.filter(f => match(o.q, f)).reverse().slice(0, o.pageSize) }),
-    create: (m, blob) => { const f = { ...m, id: 'f' + ++n, bytes: blob && blob.bytes, size: blob ? String(blob.bytes.length) : undefined }; files.push(f); return f; } } },
-  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-  Utilities: { getUuid: () => crypto.randomUUID(), base64Decode: s => Buffer.from(s, 'base64'), newBlob: b => ({ bytes: b }), formatDate: () => '2027-01-12 3.00 PM' },
-  ContentService: { MimeType: { JSON: 1 }, createTextOutput: t => ({ t, setMimeType() { return this; } }) } });
-const source = fs.readFileSync(__dirname + '/../docs/script/Code.gs', 'utf8');
-const load = src => vm.runInContext('{' + src.replace(/^const /gm, 'var ').replace(/^function (\w+)/gm, 'globalThis.$1 = function $1') + '}', g);
-load(source);
-assert.match(g.doPost({ postData: { contents: JSON.stringify({ key: 'PASTE-KEY', action: 'hello' }) } }).t, /Wrong/);
-const URL_ = 'https://script.google.com/macros/s/TEST/exec';
-const root = __dirname + '/../docs', types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json', gs: 'text/plain', json: 'application/json' };
-const srv = http.createServer((q, r) => { let p = q.url.split('?')[0].replace('/broker/', '') || 'index.html'; const f = path.join(root, p);
-  if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': types[f.split('.').pop()] }); r.end(fs.readFileSync(f)); });
-const pic = i => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([fs.readFileSync(root + '/icon-192.png'), Buffer.from('x'.repeat(i))]) });
-const shots = process.env.SHOTS;
+// Runs the real app in a browser against a pretend Google.
+const { chromium } = require(process.env.PW || 'playwright'), fs = require('fs'), assert = require('assert'), google = require('./fake.js');
+const PORT = 8123, HOME = `http://localhost:${PORT}/broker/`, EXEC = 'https://script.google.com/macros/s/TEST/exec', shots = process.env.SHOTS;
+const pic = i => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([fs.readFileSync(__dirname + '/../docs/icon-192.png'), Buffer.from('x'.repeat(i))]) });
+const step = s => console.log('ok  ' + s);
+async function until(f, what) { for (let i = 0; i < 80; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 100)); } throw new Error('Never happened: ' + what); }
 (async () => {
-  await new Promise(r => srv.listen(8123, r));
-  const b = await chromium.launch(), c = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 } }), p = await c.newPage(); c.setDefaultTimeout(8000);
-  const errs = []; p.on('pageerror', e => errs.push(e.message));
-  let mode = 'ok', drop = 0;
-  const answer = async rt => {
-    if (mode === 'down') return rt.abort();
-    const out = g.doPost({ postData: { contents: rt.request().postData() } }).t;
-    if (drop && JSON.parse(rt.request().postData()).action === 'photo') { drop--; return rt.abort(); } // saved, but the answer is lost
-    rt.fulfill({ body: out, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' } });
-  };
-  await c.route('https://script.google.com/**', answer);
-  const pics = () => files.filter(f => f.bytes), step = s => console.log('ok  ' + s), msg = re => p.locator('#msg', { hasText: re }).waitFor({ timeout: 30000 });
-  await p.goto('http://localhost:8123/broker/'); await p.locator('#code').waitFor();
-  await p.fill('#code', 'nonsense'); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: /not complete/ }).waitFor({ timeout: 5000 }); step('bad code refused');
-  await p.fill('#code', Buffer.from(JSON.stringify({ url: URL_, key: 'wrong' })).toString('base64')); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: 'not copied for this app' }).waitFor(); step('wrong key refused');
-  await p.fill('#code', URL_); await p.click('#connect-btn'); await p.locator('#connect-msg', { hasText: /same device/ }).waitFor({ timeout: 5000 }); step('address without setup is explained');
-  await p.click('a.button'); await p.waitForFunction(() => !document.getElementById('copy-code').disabled);
-  if (shots) await p.screenshot({ path: shots + '/0.png', fullPage: true });
-  const clip = () => p.evaluate(() => navigator.clipboard.readText());
-  await p.click('#copy-manifest'); await p.locator('#msg-manifest', { hasText: 'Copied' }).waitFor(); assert.deepEqual(JSON.parse(await clip()).oauthScopes, ['https://www.googleapis.com/auth/drive.file']);
-  await p.click('#copy-code'); await p.locator('#msg-code', { hasText: 'Copied' }).waitFor(); const src = await clip(); assert(!src.includes('PASTE-KEY')); load(src);
-  await p.reload(); await p.waitForFunction(() => !document.getElementById('copy-code').disabled); await p.click('#copy-code'); await p.locator('#msg-code', { hasText: 'Copied' }).waitFor(); assert.equal(await clip(), src); step('setup page copies the script, with one lasting private key');
-  const inc = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'] }); await inc.route('https://script.google.com/**', answer); const ip = await inc.newPage();
-  await ip.goto('http://localhost:8123/broker/setup.html'); await ip.waitForFunction(() => !document.getElementById('copy-code').disabled);
-  await ip.fill('#address', URL_); await ip.click('#connect'); await ip.locator('#msg-connect', { hasText: 'different code' }).waitFor(); step('setup page explains a key mismatch');
-  await ip.click('#copy-code'); await ip.locator('#msg-code', { hasText: 'Copied' }).waitFor(); load(await ip.evaluate(() => navigator.clipboard.readText()));
-  await ip.click('#connect'); await ip.locator('#msg-connect', { hasText: 'Connected' }).waitFor(); const carried = await ip.evaluate(() => navigator.clipboard.readText());
-  await p.click('#open-app'); await p.locator('#code').waitFor(); await p.fill('#code', carried); await p.click('#connect-btn'); await p.locator('#pick').waitFor(); step('setup done in Incognito still connects the app');
-  await p.click('summary'); await p.click('#disconnect'); await p.locator('#code').waitFor(); await p.goto('http://localhost:8123/broker/setup.html'); await p.waitForFunction(() => !document.getElementById('copy-code').disabled); await p.click('#copy-code'); await p.locator('#msg-code', { hasText: 'Copied' }).waitFor(); load(await clip());
-  await inc.close(); await p.click('#open-app'); await p.locator('#code').waitFor(); await p.fill('#code', URL_); await p.click('#connect-btn'); await p.locator('#pick').waitFor(); step('connects');
-  if (shots) await p.screenshot({ path: shots + '/1.png' });
-  await p.setInputFiles('#files', [1, 2, 3, 4, 5].map(pic)); await p.locator('.ph').nth(4).waitFor(); await p.fill('#name', 'Corner lot'); 
-  if (shots) await p.screenshot({ path: shots + '/2.png' });
-  await p.click('#save'); await msg(/5 photos saved/);
-  assert.equal(pics().length, 5); assert.equal(new Set(pics().map(f => f.parents[0])).size, 1); assert(pics().every(f => [1, 2, 3, 4, 5].some(i => pic(i).buffer.equals(f.bytes)))); step('5 photos, one folder, bytes identical');
-  await p.locator('#recent a').first().waitFor(); assert.match(await p.textContent('#recent'), /Corner lot5 photos/); step('shows what is in Drive');
-  if (shots) await p.screenshot({ path: shots + '/3.png' });
-  drop = 2; await p.setInputFiles('#files', [6, 7].map(pic)); await p.locator('.ph').nth(1).waitFor(); await p.click('#save'); await msg(/2 photos saved/); assert.equal(pics().length, 7); step('lost answers do not make doubles');
-  mode = 'down'; await p.setInputFiles('#files', [8, 9].map(pic)); await p.locator('.ph').nth(1).waitFor(); await p.click('#save'); await msg(/not saved/); await p.reload(); await p.locator('.ph').nth(1).waitFor(); step('offline photos survive a reload');
-  mode = 'ok'; await p.click('#save'); await msg(/2 photos saved/); assert.equal(pics().length, 9); step('retry works');
+  const srv = await google.serve(PORT), b = await chromium.launch(), errs = [];
+  const open = async (G, o = {}) => { const c = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 390, height: 844 }, ...o }); c.setDefaultTimeout(8000); await c.route(/script\.google\.com|googleapis\.com/, G.route); const p = await c.newPage(); p.on('pageerror', e => errs.push(e.message)); return [c, p]; };
+  const G = google({ version: 1 }); let [c, p] = await open(G);
+  const tap = (t, o = {}) => p.getByRole('button', { name: t, exact: true, ...o }).first().click(), clip = () => p.evaluate(() => navigator.clipboard.readText()), shot = async n => shots && p.screenshot({ path: `${shots}/${n}.png` }), see = t => p.getByText(t).first().waitFor();
+  const pics = page => page.locator('#files');
+
+  // Setup and connection
+  G.load(G.source); await p.goto(HOME); await p.fill('#code', 'nonsense'); await tap('Connect'); await see('That is not complete');
+  await p.click('a.button'); await p.waitForFunction(() => !document.getElementById('copy-code').disabled); await p.click('#copy-manifest'); await see('Copied'); assert.deepEqual(JSON.parse(await clip()).oauthScopes, ['https://www.googleapis.com/auth/drive.file']);
+  await p.fill('#address', EXEC); await p.click('#connect'); await see('different code from this page'); await p.click('#copy-code'); await p.locator('#msg-code', { hasText: 'Copied' }).waitFor(); const src = await clip(); assert(!src.includes('PASTE-KEY')); G.load(src);
+  await p.click('#connect'); await see('Connected. Open the app'); await p.click('#open-app'); await p.locator('h1', { hasText: 'Today' }).waitFor(); step('setup and connection');
+
+  // The old Google script still works until T updates it
+  await p.locator('#sync', { hasText: 'One Google update needed' }).waitFor(); await p.click('#tabs .plus');
+  await p.getByLabel('Message').fill('FS H&L san juan lot 350 fl 420 4br 5tb 3car gar 85M nego direct to owner'); assert.equal(await p.getByLabel('Price', { exact: true }).inputValue(), '85,000,000'); assert.equal(await p.getByLabel('Lot area, sqm').inputValue(), '350');
+  await pics(p).setInputFiles([1, 2, 3].map(pic)); await p.locator('.thumb img').nth(2).waitFor(); await shot('add'); await tap('Save listing'); await p.locator('h1.price', { hasText: '₱85,000,000' }).waitFor();
+  await until(() => G.photos().length === 3, 'old way photos'); assert.equal(new Set(G.photos().map(f => f.parents[0])).size, 1); assert(!G.records()); step('listing from a messy message, photos saved with the old script');
+  await p.click('#sync'); await tap('Copy the new code'); await until(async () => (await clip()).includes('getOAuthToken'), 'new code copied'); G.version = 2; G.load(await clip()); await tap('Check now'); await see('Everything is saved in Drive'); await until(() => G.records()?.length === 1, 'records in Drive'); assert.equal(G.records()[0].price, 85e6); step('update keeps the key, and records reach Drive');
+
+  // Direct photos: faster, exact, no doubles
+  await p.goto(HOME + '#add'); G.lose = 2; G.calls.length = 0; await p.getByLabel('Message').fill('Corner lot Addition Hills, San Juan\nLot area 412 sqm\n₱98,000,000\n231 Sample St.'); await pics(p).setInputFiles([4, 5, 6, 7, 8].map(pic)); await p.locator('.thumb img').nth(4).waitFor(); await tap('Save listing'); await p.locator('h1.price').waitFor(); await shot('listing');
+  await p.waitForTimeout(500); await until(async () => { if (G.photos().length < 8) { await p.locator('#sync').click({ timeout: 300 }).catch(() => {}); return false; } return true; }, 'direct photos'); 
+  await until(async () => { await p.evaluate(() => Data.sync()); return (await p.evaluate(() => Store.photos())).length === 0; }, 'queue empty'); assert.equal(G.photos().length, 8); for (let i = 1; i <= 8; i++) assert(G.photos().some(f => pic(i).buffer.equals(f.bytes)), 'photo ' + i); assert(!G.calls.includes('script:photo')); step('direct photos are exact, with no doubles after lost answers');
+
+  // Duplicate warning
+  await p.goto(HOME + '#add'); await p.getByLabel('Message').fill('lot addition hills san juan 412sqm 97M'); await see('You may already have this one'); await shot('dup'); await p.getByLabel('Message').fill('lot addition hills san juan 300sqm 70M'); await until(async () => !(await p.locator('.warnbox').count()), 'warning gone'); await tap('Save listing'); await see('₱70,000,000'); step('warns about a listing already saved');
+
+  // People, matching, sending
+  await p.goto(HOME + '#pe-new'); await p.getByLabel('Name', { exact: true }).fill('Marco L.'); await p.getByLabel('Areas').fill('Addition Hills'); await p.getByLabel('Highest price').fill('100M'); await p.getByLabel('Smallest lot, sqm').fill('400'); await p.getByLabel('Lot', { exact: true }).check(); await tap('Save'); await see('Listings that fit'); await p.goto(HOME + '#buyers'); await see('Send 1 listing'); await shot('people');
+  await tap('Send 1 listing'); const msg = p.getByLabel('Message', { exact: true }); let text = await msg.inputValue(); assert(text.includes('₱98,000,000') && text.includes('Lot Area: 412 sqm')); assert(!/Sample St|owner/i.test(text), text); await shot('send');
+  await p.getByLabel('Price', { exact: true }).uncheck(); assert(!(await msg.inputValue()).includes('98,000')); await p.getByLabel('Exact address').check(); assert((await msg.inputValue()).includes('231 Sample St')); await tap('Short'); assert((await msg.inputValue()).includes('412 sqm lot')); await tap('Copy text'); await see('I will remind you in 2 days'); assert.equal(await clip(), await msg.inputValue());
+  await p.goto(HOME + '#listings'); await tap('Pick several'); for (const i of [0, 1]) await p.locator('.card').nth(i).click(); await tap('Send 2 listings'); text = await msg.inputValue(); assert(/1\. /.test(text) && /2\. /.test(text) && !/Sample St/.test(text), text); step('sends only the chosen details, and hidden ones start hidden every time');
+  await p.goto(HOME + '#listings'); await p.locator('.card img[src]').first().waitFor(); await shot('listings');
+
+  // Notes
+  await p.goto(HOME + '#ai'); await p.locator('main input').fill('AIzaTEST-key-1234567890'); await tap('Save the key'); await p.locator('h1', { hasText: 'Note' }).waitFor(); const lid = G.records().find(r => r.lot === 412).id;
+  G.answer = () => [{ do: 'followup', who: 'Marco L.', what: 'Call him.', date: '2020-01-01' }, { do: 'wants', who: 'Marco L.', text: 'Bigger garden', max: 9e7 }, { do: 'listing', listing: lid, field: 'lastPrice', value: '92M' }, { do: 'listing', listing: 'made-up', field: 'price', value: 1 }, { do: 'viewing', who: 'Anna <b>V</b>', listing: lid, date: '2099-01-01', time: '15:00' }];
+  await p.getByLabel('Note', { exact: true }).fill('marco wants bigger garden max 90'); await tap('Turn into updates'); await see('Suggested updates'); assert.equal(await p.locator('.rows li').count(), 4); assert(!/231 Sample|owner/i.test(G.prompt)); await shot('note'); await tap('Save the ticked ones'); await p.locator('h1', { hasText: 'Today' }).waitFor(); await see('Late'); await see('With Anna <b>V</b>'); await shot('today');
+  await until(() => G.records().find(r => r.id === lid).lastPrice === 92e6, 'note reached Drive'); assert.equal(G.records().find(r => r.name === 'Marco L.').wants.areas, 'Addition Hills'); await p.goto(HOME + '#send-' + lid); assert(!/92/.test(await msg.inputValue())); step('messy note becomes approved updates, and the last price stays private');
+  await p.goto(HOME + '#today'); await p.locator('.tick').first().click(); await tap('In 3 days'); await see('I will remind you'); step('finishing a follow-up asks for the next one');
+
+  // A second device sees everything, and both keep each other's changes
+  await p.goto(HOME + '#settings'); await tap('Copy code for another device'); const code = await clip(), [c2, p2] = await open(G, { colorScheme: 'dark', viewport: { width: 1280, height: 800 } }); await p2.goto(HOME); await p2.fill('#code', code); await p2.click('#connect-btn'); await p2.locator('h1', { hasText: 'Today' }).waitFor(); await p2.goto(HOME + '#listings'); await p2.locator('.card').nth(2).waitFor(); await p2.locator('.card img[src]').nth(1).waitFor(); if (shots) await p2.screenshot({ path: shots + '/pc.png' });
+  await p2.evaluate(id => Data.save({ id, remarks: 'from pc' }), lid); await p.evaluate(() => Data.make('person', { name: 'Phone Person', role: 'Owner' })); await until(async () => { await p.evaluate(() => Data.sync()); await p2.evaluate(() => Data.sync()); return (await p.evaluate(id => Data.get(id).remarks, lid)) === 'from pc' && await p2.evaluate(() => Data.list('person').some(x => x.name === 'Phone Person')); }, 'both devices agree'); await c2.close(); step('two devices share records and photos');
+
+  // Offline, reload, Share menu
+  G.mode = 'down'; await p.goto(HOME + '#add'); await p.getByLabel('Message').fill('townhouse mandaluyong 3br 32M'); await pics(p).setInputFiles([pic(20)]); await p.locator('.thumb img').waitFor(); await tap('Save listing'); await see('₱32,000,000'); await p.locator('#sync', { hasText: 'Not in Drive yet' }).waitFor(); await p.reload(); await see('₱32,000,000'); G.mode = 'ok'; await until(async () => { await p.evaluate(() => Data.sync()); return G.photos().length === 9 && G.records().some(r => r.price === 32e6); }, 'catches up'); step('works offline and catches up later');
   await p.waitForFunction(() => navigator.serviceWorker.controller);
-  await p.evaluate(async () => { const dt = new DataTransfer(), bytes = await (await fetch('icon-192.png')).arrayBuffer(); for (const x of 'abc') dt.items.add(new File([bytes], x + '.png', { type: 'image/png' }));
-    const f = document.createElement('form'); f.method = 'post'; f.enctype = 'multipart/form-data'; f.action = './share'; const i = document.createElement('input'); i.type = 'file'; i.name = 'photos'; i.multiple = true; i.files = dt.files; f.append(i); document.body.append(f); f.submit(); });
-  await p.locator('.ph').nth(2).waitFor(); assert(!p.url().includes('share')); await p.click('#save'); await msg(/3 photos saved/); assert.equal(pics().length, 12); step('photos arriving through Share are saved');
-  await p.setInputFiles('#files', [{ name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') }]); await msg(/could not be added/); step('non-pictures refused');
-  await c.setOffline(true); await p.reload(); await p.locator('#pick').waitFor(); step('opens with no internet');
-  assert.deepEqual(errs, []); await b.close(); srv.close(); console.log('all passed');
-})().catch(e => { console.error('FAILED', e); process.exit(1); });
+  await p.evaluate(async () => { const dt = new DataTransfer(), x = await (await fetch('icon-192.png')).arrayBuffer(); for (const n of 'abc') dt.items.add(new File([x], n + '.png', { type: 'image/png' })); const f = document.createElement('form'); f.method = 'post'; f.enctype = 'multipart/form-data'; f.action = './share'; const i = document.createElement('input'); i.type = 'file'; i.name = 'photos'; i.multiple = true; i.files = dt.files; f.append(i); document.body.append(f); f.submit(); });
+  await p.locator('.thumb img').nth(2).waitFor(); await tap('Add these photos to a listing I already have'); await p.locator('#sheet .body').first().click(); await p.locator('h1.price').waitFor(); await until(async () => { await p.evaluate(() => Data.sync()); return G.photos().length === 12; }, 'shared photos saved'); step('photos from the Share menu can join a listing');
+  await c.setOffline(true); await p.reload(); await p.locator('h1').first().waitFor(); step('opens with no internet');
+  assert.deepEqual(errs, []); await b.close(); srv.close(); console.log('all passed'); process.exit(0);
+})().catch(e => { console.error('FAILED', e.message.slice(0, 900), e.stack.split('\n').filter(l => l.includes('test.js')).join('\n')); process.exit(1); });

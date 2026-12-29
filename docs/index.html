@@ -11,44 +11,20 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
-<main>
-  <section id="connect" hidden>
-    <h1>Connect to your Drive</h1>
-    <p class="mut">You do this once on each device.</p>
-    <p><a class="button" href="setup.html">First time? Start the Google setup</a></p>
-    <form id="connect-form">
-      <label for="code">Web app address, or the code from another device</label>
-      <textarea id="code" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
-      <p id="connect-msg" role="status"></p>
-      <button class="main" id="connect-btn">Connect</button>
-    </form>
-  </section>
-
-  <section id="home" hidden>
-    <h1>Add photos</h1>
-    <div id="grid" class="grid"></div>
-    <label id="pick" class="pick" for="files"><span aria-hidden="true">+</span><b>Choose photos</b><small id="pick-hint"></small></label>
-    <input id="files" type="file" accept="image/*" multiple>
-    <div id="save-box" hidden>
-      <label for="name">Which listing? You can leave this blank.</label>
-      <input id="name" type="text" autocomplete="off" placeholder="Corner lot, Addition Hills">
-      <button class="main" id="save" type="button">Save</button>
-      <button class="plain" id="clear" type="button">Remove all</button>
-    </div>
-    <p id="msg" role="status"></p>
-    <h2 id="recent-h" hidden>Saved in Drive</h2>
-    <div id="recent"></div>
-    <details><summary>This device</summary>
-      <button class="plain" id="copy-code" type="button">Copy code for another device</button>
-      <button class="plain" id="disconnect" type="button">Disconnect this device</button>
-      <p id="dev-msg" role="status"></p>
-    </details>
-  </section>
-</main>
-<script src="store.js"></script>
-<script src="app.js"></script>
+<nav id="tabs" aria-label="Main" hidden></nav>
+<div id="page">
+  <button id="sync" type="button" hidden></button>
+  <main id="main"></main>
+</div>
+<div id="toast" role="status"></div>
+<dialog id="sheet"></dialog>
+<script src="store.js?v=10"></script>
+<script src="parse.js?v=10"></script>
+<script src="data.js?v=10"></script>
+<script src="ai.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

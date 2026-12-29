@@ -1,0 +1,236 @@
+// Records live on the device first, so saving is instant. They are then copied to Drive in the background.
+const DB = (() => {
+  const open = () => new Promise((ok, no) => {
+    const r = indexedDB.open('broker-data', 1);
+    r.onupgradeneeded = () => { for (const s of ['records', 'pics']) r.result.createObjectStore(s, s === 'records' ? { keyPath: 'id' } : undefined); };
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+  let db;
+  const run = async (s, mode, fn) => {
+    db ??= await open();
+    return new Promise((ok, no) => { const tx = db.transaction(s, mode), q = fn(tx.objectStore(s)); tx.oncomplete = () => ok(q && q.result); tx.onerror = tx.onabort = () => no(tx.error); });
+  };
+  return {
+    all: () => run('records', 'readonly', s => s.getAll()),
+    // Reads and writes in one step, so the app and its background helper cannot undo each other.
+    async update(id, fn) {
+      db ??= await open();
+      return new Promise((ok, no) => {
+        const tx = db.transaction('records', 'readwrite'), s = tx.objectStore('records'); let out;
+        s.get(id).onsuccess = e => { out = fn(e.target.result); if (out) s.put(out); };
+        tx.oncomplete = () => ok(out); tx.onerror = tx.onabort = () => no(tx.error);
+      });
+    },
+    put: list => run('records', 'readwrite', s => { for (const r of list) s.put(r); }),
+    pic: id => run('pics', 'readonly', s => s.get(id)),
+    putPic: (id, blob) => run('pics', 'readwrite', s => s.put(blob, id)),
+  };
+})();
+
+const Data = (() => {
+  let recs = new Map(), listeners = [], link = null;
+  const changed = () => listeners.forEach(f => f());
+  const list = kind => [...recs.values()].filter(r => r.kind === kind && !r.deleted);
+  const status = { sync: 'idle', old: false, error: '', left: 0 };
+
+  async function save(rec, fn) {
+    const id = rec.id || crypto.randomUUID();
+    const r = await DB.update(id, old => ({ created: Date.now(), ...old, ...rec, ...(fn && fn(old || {})), id, updated: Math.max(Date.now(), (old?.updated || 0) + 1) }));
+    recs.set(id, r); changed(); later();
+    return r;
+  }
+  const make = (kind, o) => save({ id: crypto.randomUUID(), kind, ...o });
+  const remove = id => save({ id, deleted: true });
+
+  // ---- Google ----
+  async function script(body, to = link) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 120000);
+    try {
+      const r = await fetch(to.url, { method: 'POST', body: JSON.stringify({ key: to.key, ...body }), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal });
+      const o = await r.json();
+      if (!o.ok) throw new Error(o.error || 'Google refused');
+      return o;
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('Google took too long');
+      if (e instanceof TypeError || e instanceof SyntaxError) throw new Error('No connection to Google');
+      throw e;
+    } finally { clearTimeout(t); }
+  }
+  let pass = null, asking = null;
+  function token(fresh) {
+    if (fresh) pass = null;
+    if (pass && pass.until > Date.now()) return pass.token;
+    return asking ??= script({ action: 'token' }).then(o => {
+      status.old = false; pass = { token: o.token, until: Date.now() + 25 * 60000 }; return o.token;
+    }, e => { if (e.message === 'Unknown request') status.old = true; throw e; }).finally(() => { asking = null; });
+  }
+  async function drive(path, o = {}, retry = true) {
+    const t = await token();
+    let r;
+    try { r = await fetch('https://www.googleapis.com/' + path, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + t } }); }
+    catch { throw new Error('No connection to Google'); }
+    if (r.status === 401 && retry) { await token(true); return drive(path, o, false); }
+    if ((r.status === 429 || r.status >= 500) && retry) { await new Promise(f => setTimeout(f, 1500)); return drive(path, o, false); }
+    if (!r.ok) { const e = new Error('Drive said no (' + r.status + ')'); e.status = r.status; throw e; }
+    return r;
+  }
+  const json = (path, o) => drive(path, o).then(r => r.json());
+  const send = (path, method, body) => json(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const FOLDER = 'application/vnd.google-apps.folder';
+  const find = async (k, v, fields = 'id') => (await json('drive/v3/files?' + new URLSearchParams({ q: `trashed = false and appProperties has { key='${k}' and value='${v}' }`, orderBy: 'createdTime', pageSize: 1, fields: `files(${fields})` }))).files[0];
+  function upload(meta, blob, method = 'POST', id = '') {
+    const b = 'broker' + crypto.randomUUID();
+    const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${blob.type || 'application/octet-stream'}\r\n\r\n`, blob, `\r\n--${b}--`]);
+    return json(`upload/drive/v3/files${id ? '/' + id : ''}?uploadType=multipart&fields=id,size,headRevisionId`, { method, headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+  }
+  // Ids made in advance mean a retry can never create a second copy.
+  let ids = [], getting = null;
+  async function newId() {
+    while (!ids.length) await (getting ??= json('drive/v3/files/generateIds?count=50').then(o => { ids.push(...o.ids); }).finally(() => { getting = null; }));
+    return ids.pop();
+  }
+  let rootAsk = null;
+  const root = () => rootAsk ??= (async () => (await find('folder', 'root')) || send('drive/v3/files?fields=id', 'POST', { name: 'Broker app photos', mimeType: FOLDER, appProperties: { folder: 'root', kind: 'root' } }))().then(f => f.id).catch(e => { rootAsk = null; throw e; });
+
+  const folders = {};
+  function folderFor(l) {
+    if (l.folder) return l.folder;
+    return folders[l.id] ??= (async () => {
+      const f = (await find('folder', l.id)) || await send('drive/v3/files?fields=id', 'POST', { name: title(l), mimeType: FOLDER, parents: [await root()], appProperties: { folder: l.id, kind: 'batch' } });
+      await save({ id: l.id, folder: f.id });
+      return f.id;
+    })().finally(() => { delete folders[l.id]; });
+  }
+
+  // ---- photos ----
+  async function small(blob) {
+    const bmp = await createImageBitmap(blob), k = Math.min(1, 720 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+    return new Promise(ok => c.toBlob(ok, 'image/jpeg', .82));
+  }
+  async function attach(listing, waiting) {
+    for (const p of waiting) { try { await DB.putPic(p.id, await small(new Blob([p.data], { type: p.type }))); } catch {} await Store.setListing(p.id, listing.id); }
+    await save({ id: listing.id }, l => { const have = new Set((l.photos || []).map(p => p.id)); return { photos: [...(l.photos || []), ...waiting.filter(p => !have.has(p.id)).map(p => ({ id: p.id, name: p.name }))] }; });
+    wake();
+  }
+  async function original(photo) {
+    const w = await Store.photo(photo.id);
+    if (w) return new File([w.data], w.name, { type: w.type });
+    if (!photo.file) throw new Error('This photo is still on your other device');
+    const b = await (await drive('drive/v3/files/' + photo.file + '?alt=media')).blob();
+    return new File([b], photo.name || 'photo.jpg', { type: b.type || 'image/jpeg' });
+  }
+  const urls = {}, fetching = {};
+  function picture(photo) {
+    if (urls[photo.id]) return Promise.resolve(urls[photo.id]);
+    return fetching[photo.id] ??= (async () => {
+      let b = await DB.pic(photo.id);
+      if (!b) { b = await small(await original(photo)); await DB.putPic(photo.id, b); }
+      return urls[photo.id] = URL.createObjectURL(b);
+    })().finally(() => { delete fetching[photo.id]; });
+  }
+  const b64 = buf => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(new Blob([buf])); });
+
+  async function sendPhoto(w) {
+    const l = recs.get(w.listing);
+    if (!l || l.deleted || !(l.photos || []).some(p => p.id === w.id)) return Store.removePhoto(w.id);
+    let id, size;
+    let direct = true;
+    try { await token(); } catch (e) { if (!status.old) throw e; direct = false; }
+    if (direct) {
+      const folder = await folderFor(l);
+      if (!w.file) { w.file = await newId(); await Store.putPhoto(w); }
+      id = w.file;
+      try { size = (await upload({ id, name: w.name, parents: [folder], appProperties: { photo: w.id } }, new Blob([w.data], { type: w.type }))).size; }
+      catch (e) { if (e.status !== 409) throw e; size = (await json('drive/v3/files/' + id + '?fields=size')).size; }
+    } else {
+      const r = await script({ action: 'photo', id: w.id, batch: l.id, title: title(l), folder: l.folder, name: w.name, type: w.type, data: await b64(w.data) });
+      id = r.id; size = r.size;
+      if (!recs.get(l.id).folder) await save({ id: l.id, folder: r.folder });
+    }
+    if (Number(size) !== w.data.byteLength) throw new Error('Drive got an incomplete photo');
+    await save({ id: l.id }, now => ({ photos: (now.photos || []).map(p => p.id === w.id ? { ...p, file: id } : p) }));
+    await Store.removePhoto(w.id);
+  }
+  async function sendPhotos() {
+    const todo = (await Store.photos()).filter(p => p.listing);
+    status.left = todo.length; if (!todo.length) return;
+    changed();
+    const go = async w => { await sendPhoto(w); status.left--; changed(); };
+    // One photo per listing goes first because it makes the folder. The rest go together.
+    const first = todo.filter((w, i) => !recs.get(w.listing)?.folder && todo.findIndex(x => x.listing === w.listing) === i);
+    let quick = true; try { await token(); } catch (e) { if (!status.old) throw e; quick = false; }
+    if (!quick) for (const w of first) await go(w);
+    const rest = quick ? todo : todo.filter(w => !first.includes(w));
+    const errs = [];
+    await Promise.all(Array.from({ length: quick ? 5 : 3 }, async () => { while (rest.length) { const w = rest.shift(); try { await go(w); } catch (e) { errs.push(e); } } }));
+    if (errs.length) throw errs[0];
+  }
+
+  // ---- records ----
+  let fileId = null, seen = null;
+  async function sendRecords() {
+    fileId ??= (await find('kind', 'records'))?.id || null;
+    let remote = [], fresh = true;
+    if (fileId) {
+      const version = (await json('drive/v3/files/' + fileId + '?fields=headRevisionId')).headRevisionId;
+      if (version && version === seen) fresh = false;
+      else {
+        const o = await (await drive('drive/v3/files/' + fileId + '?alt=media')).json();
+        if (!Array.isArray(o.records)) throw new Error('The records file in Drive could not be read');
+        remote = o.records; seen = version;
+      }
+    }
+    if (fresh) {
+      const news = remote.filter(r => r.id && r.updated > (recs.get(r.id)?.updated || 0));
+      if (news.length) { news.forEach(r => recs.set(r.id, r)); await DB.put(news); changed(); }
+      const theirs = new Map(remote.map(r => [r.id, r.updated]));
+      dirty = behind = [...recs.values()].some(r => r.updated > (theirs.get(r.id) || 0));
+    }
+    if (!behind && !dirty) return;
+    dirty = false; behind = false;
+    const blob = new Blob([JSON.stringify({ app: 'broker', saved: new Date().toISOString(), records: [...recs.values()] })], { type: 'application/json' });
+    try {
+      let f;
+      if (fileId) f = await upload({}, blob, 'PATCH', fileId);
+      else fileId = (f = await upload({ name: 'Broker records.json', parents: [await root()], appProperties: { kind: 'records' } }, blob)).id;
+      seen = f.headRevisionId;
+    } catch (e) { dirty = true; if (e.status === 404) { fileId = null; seen = null; } throw e; }
+  }
+  let dirty = true, behind = false, running = null, again = false, timer = 0;
+  function later() { dirty = true; clearTimeout(timer); timer = setTimeout(sync, 1200); }
+  function sync() {
+    if (!link) return Promise.resolve();
+    if (running) { again = true; return running; }
+    clearTimeout(timer); status.sync = 'busy'; status.error = '';
+    const work = async () => {
+      try {
+        await reload();
+        await sendPhotos();
+        try { await token(); } catch (e) { if (!status.old) throw e; }
+        if (!status.old) await sendRecords();
+        status.sync = status.old ? 'old' : 'done'; status.left = (await Store.photos()).filter(p => p.listing).length;
+      } catch (e) { status.sync = 'error'; status.error = e.message; }
+      running = null; changed();
+      if (status.sync === 'error') wake();
+      if (again) { again = false; if (status.sync !== 'error') later(); }
+    };
+    // Only one of the app, another tab, or the background helper sends at a time.
+    return running = navigator.locks ? navigator.locks.request('broker-send', work) : work();
+  }
+  async function reload() {
+    for (const r of await DB.all()) if (r.updated > (recs.get(r.id)?.updated || 0)) recs.set(r.id, r);
+    changed();
+  }
+  // Asks Android to finish sending even if the app is put away.
+  function wake() { if (typeof document !== 'undefined') navigator.serviceWorker?.ready.then(r => r.sync?.register('send')).catch(() => {}); }
+
+  const title = l => l.title || [l.type || 'Property', l.area || l.city].filter(Boolean).join(', ');
+  return {
+    status, save, make, remove, list, sync, script, attach, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
+    onChange: f => listeners.push(f),
+    connect(l) { link = l; pass = null; fileId = null; seen = null; rootAsk = null; ids = []; return l ? sync() : null; },
+    async start(l) { link = l; recs = new Map((await DB.all()).map(r => [r.id, r])); if (l && typeof document !== 'undefined') sync(); }, reload,
+  };
+})();

@@ -1,0 +1,18 @@
+const P = require('../docs/parse.js'), assert = require('assert');
+const is = (s, want) => { const g = P.listing(s); for (const k in want) assert.deepEqual(g[k], want[k], `${k} in "${s.slice(0, 40)}": ${JSON.stringify(g)}`); return g; };
+is('FS H&L san juan lot 350 fl 420 4br 5tb 3car gar 85M nego direct to owner pls pm', { type: 'House and lot', city: 'San Juan', lot: 350, floor: 420, beds: 4, baths: 5, cars: 3, price: 85e6, nego: true });
+is('For Sale: Corner lot Addition Hills, San Juan City\nLot Area: 412 sqm\nPrice: ₱98,000,000 negotiable\nClean title, facing east, 18m frontage', { type: 'Lot', area: 'Addition Hills', city: 'San Juan', lot: 412, price: 98e6, front: 18, facing: 'East', titleNote: 'Clean title' });
+is('vacant lot little baguio 280sqm P220k/sqm', { area: 'Little Baguio', lot: 280, price: 61600000 });
+is('Townhouse in Mandaluyong\n3BR 3T&B 2 car garage\nLA 90 sqm / FA 240 sqm\nPhp 32.5M', { type: 'Townhouse', lot: 90, floor: 240, beds: 3, baths: 3, cars: 2, price: 32.5e6 });
+is('RUSH 231 Sample St., Brgy. Addition Hills, San Juan 500sqm 150M', { address: '231 Sample St.', lot: 500, price: 150e6 });
+is('Condo Greenhills 2BR 1 parking 98 sqm 18M', { type: 'Condo', floor: 98, lot: undefined, price: 18e6, cars: 1 });
+is('House & lot for sale\n600 sqm lot\n700 sqm floor area\nAsking 180 million', { lot: 600, floor: 700, price: 180e6 });
+is('Condo for sale, 12th floor, 98 sqm 2BR 2T&B with powder room and maids room, semi-furnished, assoc dues 9,500, P18M', { type: 'Condo', level: '12th floor', floor: 98, beds: 2, baths: 2, powder: 1, maid: 1, furnish: 'Semi-furnished', dues: 9500, price: 18e6 });
+is('Brand new 3-storey townhouse 4BR 4T&B 2 powder 30M', { floors: 3, condition: 'Brand new', powder: 2, beds: 4, price: 30e6 });
+is('Condo Greenhills, 12th floor 2BR 98 sqm 18M', { floor: 98, level: '12th floor', beds: 2 });
+is('good morning po, available pa ba?', { price: undefined, lot: undefined, type: undefined });
+const a = { area: 'Addition Hills', city: 'San Juan', lot: 412, price: 98e6 };
+assert(P.same(a, { ...a, price: 95e6 })); assert(!P.same(a, { ...a, lot: 300 })); assert(!P.same(a, { ...a, city: 'Mandaluyong' })); assert(P.same({ address: '1 Sample St.' }, { address: '1 sample street' }));
+assert(P.fits({ areas: 'San Juan, BGC', max: 100e6, minLot: 400 }, a)); assert(!P.fits({ max: 90e6 }, a)); assert(!P.fits({}, a)); assert(!P.fits({ max: 1e9 }, { ...a, status: 'sold' }));
+assert.equal(P.amount('85M'), 85e6); assert.equal(P.amount('₱85,000,000'), 85e6); assert.equal(P.amount('85'), 85e6); assert.equal(P.amount('abc'), undefined);
+console.log('parse ok');

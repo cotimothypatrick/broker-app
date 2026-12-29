@@ -1,5 +1,6 @@
 // Broker app: saves photos into your own Google Drive.
 // It can only see files and folders that it made itself.
+// Version 2
 
 const FOLDER = 'application/vnd.google-apps.folder';
 
@@ -14,6 +15,9 @@ function doPost(e) {
     const q = JSON.parse(e.postData.contents);
     if (KEY.length < 40 || q.key !== KEY) throw new Error('Wrong connection code');
     if (q.action === 'hello') out = {};
+    // A pass that lasts up to an hour, so the app can talk to Drive directly, which is much faster.
+    // It only reaches files this app made, the same as this script.
+    else if (q.action === 'token') out = { token: ScriptApp.getOAuthToken() };
     else if (q.action === 'photo') out = photo_(q);
     else if (q.action === 'recent') out = { folders: recent_() };
     else throw new Error('Unknown request');

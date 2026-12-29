@@ -1,0 +1,37 @@
+// A pretend Google: the real Code.gs, plus the parts of the Drive API the app uses.
+const fs = require('fs'), vm = require('vm'), http = require('http'), path = require('path'), crypto = require('crypto');
+module.exports = function google({ version = 2 } = {}) {
+  const files = []; let n = 0, rev = 0; const calls = [];
+  const match = (q, f) => { for (const m of q.matchAll(/appProperties has \{ key='(\w+)' and value='([^']+)' \}/g)) if ((f.appProperties || {})[m[1]] !== m[2]) return false; const p = q.match(/'([^']+)' in parents/); return !p || (f.parents || []).includes(p[1]); };
+  const g = vm.createContext({ console, ScriptApp: { getOAuthToken: () => 'TOKEN2' },
+    Drive: { Files: { list: o => ({ files: files.filter(f => match(o.q, f)).reverse().slice(0, o.pageSize) }), create: (m, b) => { const f = { ...m, id: 'f' + ++n, bytes: b && b.bytes, size: b ? String(b.bytes.length) : undefined }; files.push(f); return f; } } },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) }, Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: b => ({ bytes: b }), formatDate: () => 'x' },
+    ContentService: { MimeType: { JSON: 1 }, createTextOutput: t => ({ t, setMimeType() { return this; } }) } });
+  const load = src => vm.runInContext('{' + src.replace(/^const /gm, 'var ').replace(/^function (\w+)/gm, 'globalThis.$1 = function $1') + '}', g);
+  const source = fs.readFileSync(__dirname + '/../docs/script/Code.gs', 'utf8'), old = s => s.replace(/.*q\.action === 'token'.*\n/, '');
+  const G = { files, calls, mode: 'ok', lose: 0, version, load: s => load(G.version === 1 ? old(s) : s), source, photos: () => files.filter(f => f.appProperties?.photo), records: () => { const f = files.find(f => f.appProperties?.kind === 'records'); return f && JSON.parse(f.bytes).records; } };
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
+  G.route = async rt => {
+    const q = rt.request(), u = new URL(q.url()), m = q.method(); if (G.mode === 'down') return rt.abort();
+    const say = (o, status = 200) => rt.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: Buffer.isBuffer(o) ? o : JSON.stringify(o) });
+    if (m === 'OPTIONS') return rt.fulfill({ status: 204, headers: cors });
+    if (u.hostname === 'script.google.com') { const b = q.postData(); calls.push('script:' + JSON.parse(b).action); return rt.fulfill({ headers: cors, contentType: 'application/json', body: g.doPost({ postData: { contents: b } }).t }); }
+    if (u.hostname === 'generativelanguage.googleapis.com') { calls.push('ai'); G.prompt = q.postDataJSON().contents[0].parts[0].text; return say({ candidates: [{ content: { parts: [{ text: JSON.stringify({ updates: G.answer(G.prompt) }) }] } }] }); }
+    if (q.headers().authorization !== 'Bearer TOKEN2') return say({}, 401);
+    calls.push(m + ' ' + u.pathname);
+    if (u.pathname.endsWith('/generateIds')) return say({ ids: Array.from({ length: 50 }, () => 'g' + ++n) });
+    const up = u.pathname.startsWith('/upload/'), id = u.pathname.replace(/^(\/upload)?\/drive\/v3\/files\/?/, ''), f = files.find(x => x.id === id);
+    if (m === 'GET' && !id) return say({ files: files.filter(x => match(u.searchParams.get('q'), x)).slice(0, 1) });
+    if (m === 'GET') return !f ? say({}, 404) : u.searchParams.get('alt') === 'media' ? say(f.bytes) : say(f);
+    let meta, bytes;
+    if (up) { const buf = q.postDataBuffer(), b = q.headers()['content-type'].split('boundary=')[1], parts = []; let i = buf.indexOf('--' + b); while (true) { const j = buf.indexOf('--' + b, i + 5); if (j < 0) break; parts.push(buf.subarray(buf.indexOf('\r\n\r\n', i) + 4, j - 2)); i = j; } meta = JSON.parse(parts[0]); bytes = Buffer.from(parts[1]); } else meta = q.postDataJSON();
+    if (m === 'PATCH') { Object.assign(f, { bytes, size: String(bytes.length), headRevisionId: 'r' + ++rev }); return say(f); }
+    if (meta.id && files.some(x => x.id === meta.id)) return say({}, 409);
+    const made = { id: 'f' + ++n, ...meta, bytes, size: bytes && String(bytes.length), headRevisionId: 'r' + ++rev }; files.push(made);
+    if (G.lose && meta.appProperties?.photo) { G.lose--; return rt.abort(); }
+    say(made);
+  };
+  return G;
+};
+const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json', gs: 'text/plain', json: 'application/json' };
+module.exports.serve = port => new Promise(ok => { const s = http.createServer((q, r) => { const f = path.join(__dirname, '../docs', q.url.split('?')[0].replace('/broker/', '') || 'index.html'); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': types[f.split('.').pop()] }); r.end(fs.readFileSync(f)); }).listen(port, () => ok(s)); });

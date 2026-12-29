@@ -7,10 +7,10 @@
 <meta name="referrer" content="no-referrer">
 <title>Google setup</title>
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
-<main>
+<div id="page"><main>
 <h1>Google setup</h1>
 <p class="mut">You do this once. It lets the app save into your Google Drive. The app can only see files it made itself.</p>
 <ol>
@@ -37,8 +37,8 @@
     <button class="main" id="connect" type="button">Connect</button><p id="msg-connect" role="status"></p>
     <a class="button" id="open-app" href="./">Open the app</a></li>
 </ol>
-</main>
-<script src="store.js"></script>
+</main></div>
+<script src="store.js?v=10"></script>
 <script>
 (async () => {
   const $ = id => document.getElementById(id);
