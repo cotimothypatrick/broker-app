@@ -20,6 +20,11 @@ is('lot area 200 floor area 300 3BR landscaped, Dasmariñas Village Makati', { t
 is('vacant lot San Juan 200 sqm', { type: 'Lot', tenants: undefined });
 assert.deepEqual(P.split('929-D Sample St'), { unit: 'Unit D', address: '929 Sample St' }); assert.deepEqual(P.split('12-14 Sample St'), { address: '12-14 Sample St' });
 const u = { brgy: 'X', lot: 63, price: 28e6, address: '929 Sample St.' }; assert(!P.same({ ...u, unit: 'Unit C' }, { ...u, unit: 'Unit D' })); assert(P.same({ ...u, unit: 'Unit D' }, { address: '929-D Sample Street' }));
+const v = is("For Sale\nValle Verde 9\nHouse built in the 80's and renovated around 3 years ago\nLA 500 sqm\nfA 200-260 sqm\n4 bedrooms and 3 t&b all in the second floor. 2 car garage but can be transformed to 5 cars\nP100k /sqm\nBuyer also pays seller's tax", { village: 'Valle Verde 9', type: 'House and lot', condition: "Built in the 80's and renovated around 3 years ago", lot: 500, floor: 200, floorMax: 260, beds: 4, baths: 3, cars: 2, carsNote: 'Can be transformed to 5 cars', price: 50e6, taxes: "Buyer also pays seller's tax", floors: undefined });
+assert.deepEqual(P.skipped("Valle Verde 9\nP100k /sqm\nBuyer also pays seller's tax\nHouse, pet friendly\nHi Ana, I have a lot in Pasig. Pls let me know"), ['pet friendly']);
+is('Hi Ana, I have direct to seller Valle Verde 9 for sale. With house and occupant till Mid 2031. Pls let me know if you have a buyer? Only 100k psm', { village: 'Valle Verde 9', tenants: 'Occupant till Mid 2031', remarks: 'Direct to seller', source: undefined });
+is('Valle Verde\n3 bedrooms house 40M', { village: 'Valle Verde', beds: 3 }); is('Valle Verde 350 sqm lot', { village: 'Valle Verde' });
+is('Lot BGC 300-320 sqm lot area, CGT for buyer', { lot: 300, lotMax: 320, taxes: 'CGT for buyer' });
 const a = { brgy: 'Addition Hills', city: 'San Juan', lot: 412, price: 98e6 };
 assert(P.same(a, { ...a, price: 95e6 })); assert(!P.same(a, { ...a, lot: 300 })); assert(!P.same(a, { ...a, city: 'Mandaluyong' })); assert(P.same({ address: '1 Sample St.' }, { address: '1 sample street' }));
 assert(P.fits({ areas: 'San Juan, BGC', max: 100e6, minLot: 400 }, a)); assert(!P.fits({ max: 90e6 }, a)); assert(!P.fits({}, a)); assert(!P.fits({ max: 1e9 }, { ...a, status: 'sold' }));

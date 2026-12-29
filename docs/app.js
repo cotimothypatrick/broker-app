@@ -2,6 +2,10 @@ const TYPES = ['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'];
 const ROLES = ['Buyer', 'Owner', 'Cobroker', 'Past client', 'Other'];
 // Capital letters for names and labels: "newly renovated" becomes "Newly Renovated".
 const caps = t => typeof t !== 'string' ? t : t.replace(/(^|[ /-])([a-zñ])(?=([\w’'&]*))/g, (m, a, b, w) => a.trim() !== '-' && a && /^(?:sqm|per|or|and|the|of|to|in|meters)$/.test(b + w) ? m : a + b.toUpperCase());
+// Short values get capital letters. Longer ones read as a sentence.
+const nice = v => typeof v === 'string' && v.split(/\s+/).length > 3 ? v[0].toUpperCase() + v.slice(1) : caps(v);
+// A size can be a range, such as 250-300.
+const size = (k, l) => l[k] && Number(l[k]).toLocaleString('en-US') + (l[k + 'Max'] ? '-' + Number(l[k + 'Max']).toLocaleString('en-US') : '');
 const kind = l => l.type === 'House and lot' ? 'House and Lot' : l.type || 'Property';
 const VIAS = ['Viber', 'WhatsApp', 'Telegram', 'Messenger', 'Instagram', 'WeChat', 'Mobile', 'Email', 'In Person', 'Other'];
 const LAND_TITLES = ['Clean title', 'Mortgaged', 'Being transferred', 'Estate or inherited', 'Tax declaration only'];
@@ -10,14 +14,15 @@ const fullAddress = l => [l.unit, l.address].filter(Boolean).join(', '), where =
 const FIELDS = {
   lot: ['Lot Area', 1, v => v + ' sqm lot', ' sqm'], floor: ['Floor Area', 1, v => v + ' sqm floor', ' sqm'], beds: ['Bedrooms', 1, v => v + 'BR'], baths: ['Toilet & Bath', 1, v => v + 'T&B'], powder: ['Powder Room', 1, v => plural(v, 'Powder Room')], maid: ['Maid’s Room', 1, v => plural(v, 'Maid’s Room')], cars: ['Parking', 1, v => v + '-Car Parking', ' cars'],
   floors: ['Number of Floors', 1, v => plural(v, 'Storey')], condition: ['Condition', 0], furnish: ['Furnishing', 0], building: ['Building', 0], level: ['Floor Level', 0], dues: ['Monthly Dues', 1, v => 'Dues ' + full(v)],
-  front: ['Frontage', 1, v => v + ' m Frontage', ' m'], shape: ['Shape', 0], facing: ['Facing', 0, v => 'Facing ' + v], zoning: ['Zoning', 0], tenants: ['Occupancy', 0],
+  front: ['Frontage', 1, v => v + ' m Frontage', ' m'], shape: ['Shape', 0], facing: ['Facing', 0, v => 'Facing ' + v], zoning: ['Zoning', 0], tenants: ['Occupancy', 0], carsNote: ['Parking Note', 0], taxes: ['Taxes', 0],
 };
-const HOUSE = ['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'condition', 'furnish', 'tenants'];
-const BY_TYPE = { '': ['lot', 'floor', 'beds', 'baths', 'cars'], Lot: ['lot', 'front', 'shape', 'facing'], 'House and lot': HOUSE, Townhouse: HOUSE, Condo: ['building', 'level', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'furnish', 'dues', 'tenants'], Commercial: ['lot', 'floor', 'front', 'cars', 'zoning', 'tenants'] };
+const HOUSE = ['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'condition', 'furnish', 'tenants', 'taxes'];
+const BY_TYPE = { '': ['lot', 'floor', 'beds', 'baths', 'cars'], Lot: ['lot', 'front', 'shape', 'facing', 'taxes'], 'House and lot': HOUSE, Townhouse: HOUSE, Condo: ['building', 'level', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'furnish', 'dues', 'tenants', 'taxes'], Commercial: ['lot', 'floor', 'front', 'cars', 'zoning', 'tenants', 'taxes'] };
 // The usual fields for the type, then anything else that was filled in, so no detail is ever hidden.
 const fieldsOf = l => { const base = BY_TYPE[l.type || ''] || BY_TYPE['']; return [...base, ...Object.keys(FIELDS).filter(k => !base.includes(k) && l[k])]; };
+const WIDE = ['condition', 'tenants', 'carsNote', 'taxes'];
 const nameOf = (k, l) => ({ Condo: { floor: 'Unit Area', cars: 'Parking Slots' }, Commercial: { cars: 'Parking' } })[l.type]?.[k] || FIELDS[k][0];
-const valueOf = (k, l) => !l[k] ? '' : k === 'dues' ? full(l[k]) : k === 'cars' ? plural(l[k], l.type === 'Condo' ? 'Slot' : 'Car') : FIELDS[k][1] ? Number(l[k]).toLocaleString('en-US') + (FIELDS[k][3] || '') : k === 'tenants' ? l[k] : caps(l[k]);
+const valueOf = (k, l) => !l[k] ? '' : k === 'dues' ? full(l[k]) : k === 'cars' ? plural(l[k], l.type === 'Condo' ? 'Slot' : 'Car') : FIELDS[k][1] ? size(k, l) + (FIELDS[k][3] || '') : nice(l[k]);
 const each = l => l.type === 'Lot' && l.lot && l.price ? full(Math.round(l.price / l.lot)) : '';
 const DAY = 864e5, MAX = 30 * 1024 * 1024;
 const $ = id => document.getElementById(id), main = $('main');
@@ -38,7 +43,7 @@ function h(tag, o = {}, ...kids) {
 const ICON = {
   today: 'M4 6h16M4 12h16M4 18h10', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
   plus: 'M12 5v14M5 12h14', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
-  send: 'M12 15V4M7.500 8L12 3.500 16.500 8M5 13v7h14v-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', note: 'M5 20l1-4L17 5l3 3L9 19z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
+  send: 'M12 15V4M7.500 8L12 3.500 16.500 8M5 13v7h14v-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', camera: 'M4 8h4l1.500-2.500h5L16 8h4v11H4zM12 16.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', note: 'M5 20l1-4L17 5l3 3L9 19z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
 };
 function ic(name) {
   const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
@@ -65,7 +70,7 @@ const person = name => { const f = Parse.flat(name); return f && Data.list('pers
 async function personFor(name, role = 'Other') { name = (name || '').trim(); if (!name) return null; return person(name) || Data.make('person', { name, role, last: Date.now() }); }
 const listings = () => Data.list('listing').sort((a, b) => b.created - a.created);
 const active = l => (l.status || 'active') === 'active';
-const sizes = l => [l.lot && l.lot + ' sqm lot', l.floor && l.floor + ' sqm floor', l.beds && plural(l.beds, 'bedroom')].filter(Boolean).slice(0, 2).join(', ');
+const sizes = l => [l.lot && size('lot', l) + ' sqm lot', l.floor && size('floor', l) + ' sqm floor', l.beds && plural(l.beds, 'bedroom')].filter(Boolean).slice(0, 2).join(', ');
 
 // ---- pictures ----
 function picture(l, cls = '') {
@@ -74,7 +79,7 @@ function picture(l, cls = '') {
   const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), g = document.createElementNS(NS, 'polygon'), t = document.createElementNS(NS, 'text');
   s.setAttribute('viewBox', '0 0 300 300'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'No photos yet'); s.setAttribute('class', 'pic lot ' + cls); s.setAttribute('preserveAspectRatio', 'xMidYMid slice');
   g.setAttribute('points', '70,70 226,54 244,214 92,240'); t.setAttribute('x', 158); t.setAttribute('y', 156); t.setAttribute('text-anchor', 'middle');
-  t.textContent = l.lot ? l.lot + ' sqm' : l.floor ? l.floor + ' sqm' : ''; s.append(g, t);
+  t.textContent = l.lot ? size('lot', l) + ' sqm' : l.floor ? size('floor', l) + ' sqm' : ''; s.append(g, t);
   return s;
 }
 function photo(p, alt, cls = '') {
@@ -208,8 +213,8 @@ function form(id, d, waiting) {
   const numb = k => inp(k, { inputmode: 'decimal' });
   const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
   const read = () => {
-    const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, at = F.unit.value.trim() ? { address: F.address.value.trim() } : Parse.split(F.address.value), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
-    return { type: F.type.value || undefined, v: 2, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, titleNote: F.titleNote.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), raw: F.raw ? s('raw') : d.raw };
+    const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, span = k => { const m = F[k].value.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/); return m && +m[2] > +m[1] ? { [k]: +m[1], [k + 'Max']: +m[2] } : { [k + 'Max']: undefined }; }, at = F.unit.value.trim() ? { address: F.address.value.trim() } : Parse.split(F.address.value), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
+    return { type: F.type.value || undefined, v: 2, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, titleNote: F.titleNote.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), raw: F.raw ? s('raw') : d.raw };
   };
   const look = () => {
     const v = read(), hit = listings().filter(l => l.id !== id).map(l => [l, Parse.same(v, l)]).find(x => x[1]);
@@ -219,10 +224,35 @@ function form(id, d, waiting) {
     ask.hidden = !!v.type || !(id || F.raw?.value.trim());
   };
   const unread = h('p', { class: 'mut', hidden: true }), ask = h('div', { hidden: true }, h('h2', {}, 'What type is it? The message doesn’t say.'), h('div', { class: 'chips wrap' }, TYPES.map(t => h('button', { type: 'button', onclick: () => { F.type.value = t; F.type.onchange(); } }, kind({ type: t })))));
+  // Reads a screenshot on the device, then fills in the form as if the words were pasted.
+  const source = h('div', {}), readIcon = 'Read a screenshot or photo';
+  async function readPictures(blobs, done) {
+    if (!blobs.length || reading.disabled) return;
+    reading.disabled = true; reading.lastChild.textContent = 'Reading…'; if (!await Store.get('reader')) toast('Getting the text reader ready. Only the first time takes longer.');
+    try {
+      const r = await Reader.read(blobs); await Store.set('reader', true);
+      if (!r.listings.length) return toast('I could not find listing details in that picture. Try a clearer or closer one.');
+      const use = text => {
+        const pics = blobs.map(b => { const img = h('img', { src: URL.createObjectURL(b), alt: 'The picture that was read' }); return img; });
+        source.replaceChildren(h('details', { open: true }, h('summary', {}, 'Check the numbers against the picture'), h('div', { class: 'seen', tabindex: 0 }, pics)));
+        F.raw.value = d.raw = [F.raw.value.trim(), text].filter(Boolean).join('\n\n'); fill(); d.auto = auto; if (r.name && !F.source.value) F.source.value = d.source = r.name; F.raw.style.height = Math.min(320, F.raw.scrollHeight) + 'px';
+        done?.(); toast('Read. Please check the details before saving.');
+      };
+      if (r.listings.length === 1) use(r.listings[0]);
+      else sheet(h('h2', {}, 'I see more than one listing. Which one?'), h('ul', { class: 'rows' }, r.listings.map(t => { const p = Parse.listing(t); return h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { closeSheet(); use(t); } }, h('b', {}, [p.type && kind(p), where(p)].filter(Boolean).join(', ') || t.slice(0, 40)), h('small', {}, [p.price && short(p.price), sizes(p)].filter(Boolean).join(', ')))); })), btn('Cancel', closeSheet, 'plain'));
+    } catch (e) { toast(e.message || 'That picture could not be read.'); }
+    finally { reading.disabled = false; reading.lastChild.textContent = readIcon; }
+  }
+  const pickShot = h('input', { id: 'shots', type: 'file', accept: 'image/*', multiple: true, onchange: e => { const f = [...e.target.files].filter(x => x.type.startsWith('image/')); e.target.value = ''; readPictures(f); } });
+  const reading = btn(readIcon, () => pickShot.click(), 'soft', 'camera');
+  const fromThumbs = btn('Take the details from these pictures', async () => {
+    const used = [...waiting]; await readPictures(used.map(p => new Blob([p.data], { type: p.type })), async () => { for (const p of used) await Store.removePhoto(p.id); waiting = waiting.filter(p => !used.includes(p)); drawThumbs(); toast('Read, and kept out of the photos so buyers never see the chat. Please check the details.'); });
+  }, 'plain');
   const drawThumbs = () => {
     urls.splice(0).forEach(u => URL.revokeObjectURL(u));
     thumbs.replaceChildren(...waiting.map(p => { const u = URL.createObjectURL(new Blob([p.data], { type: p.type })); urls.push(u); return h('div', { class: 'thumb' }, h('img', { src: u, alt: p.name }), h('button', { type: 'button', 'aria-label': 'Remove ' + p.name, onclick: async () => { await Store.removePhoto(p.id); waiting = waiting.filter(x => x !== p); drawThumbs(); } }, h('i', {}, '×'))); }),
       h('label', { class: 'thumb add', 'aria-label': 'Add photos' }, ic('plus'), h('input', { id: 'files', type: 'file', accept: 'image/*', multiple: true, onchange: async e => { const f = [...e.target.files]; e.target.value = ''; await addFiles(f); } })));
+    fromThumbs.hidden = !!id || !waiting.length || waiting.length > 5;
     old.hidden = !waiting.length || !listings().length;
   };
   async function addFiles(files) {
@@ -237,7 +267,8 @@ function form(id, d, waiting) {
     sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, Data.title(l)), h('small', {}, [short(l.price), sizes(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
   }, 'plain'));
   F.type = choose(TYPES.map(t => [t, kind({ type: t })]), d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
-  for (const [k, f] of Object.entries(FIELDS)) f[1] ? numb(k) : inp(k);
+  for (const [k, f] of Object.entries(FIELDS)) f[1] && !['lot', 'floor'].includes(k) ? numb(k) : WIDE.includes(k) ? (F[k] = h('textarea', { rows: 1, class: 'line', value: d[k] ?? '', oninput: () => { d[k] = F[k].value; look(); } })) : inp(k);
+  const range = k => { F[k].value = d[k + 'Max'] && typeof d[k] === 'number' ? d[k] + '-' + d[k + 'Max'] : d[k] ?? ''; }; for (const k of ['lot', 'floor']) range(k);
   const details = h('div', { class: 'pair' });
   let laid = '';
   const layout = () => { const ks = fieldsOf(d), key = d.type + ks; if (key === laid) return; laid = key; details.replaceChildren(...ks.map(k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
@@ -251,12 +282,13 @@ function form(id, d, waiting) {
     for (const [k, v] of Object.entries(got)) if (d[k] === undefined || d[k] === '' || d[k] === auto[k]) { d[k] = v; }
     auto = got;
     for (const k of Object.keys(F)) { if (k === 'raw') continue; if (k === 'nego') F.nego.checked = !!d.nego; else F[k].value = typeof d[k] === 'number' && /rice/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
-    look(); layout();
+    range('lot'); range('floor'); look(); layout();
   };
   let auto = d.auto || {}, typeAsked = false;
   if (!id) F.raw = h('textarea', { rows: 4, value: d.raw || '', placeholder: 'Paste the message the way you received it', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; } });
-  const out = [bar(id ? 'Edit listing' : 'New listing'), F.raw && field('Message', F.raw), ask, unread, warn,
-    h('h2', {}, id ? 'Photos to add' : 'Photos, if you have them'), thumbs, old,
+  if (F.raw) F.raw.onpaste = e => { const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); readPictures(f); } };
+  const out = [bar(id ? 'Edit listing' : 'New listing'), F.raw && field('Message', F.raw), !id && [reading, h('div', { hidden: true }, pickShot), source], ask, unread, warn,
+    h('h2', {}, id ? 'Photos to add' : 'Photos, if you have them'), thumbs, fromThumbs, old,
     h('h2', {}, id ? 'Details' : 'Filled in for you'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('label', { class: 'check' }, F.nego, 'Price is negotiable'),
     h('div', { class: 'pair unit' }, field('Unit', inp('unit', { placeholder: 'D' })), field('Street address', inp('address', { placeholder: '123 Sample St.' }))), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Google Maps link', inp('pin', { inputmode: 'url' }))),
     details,
@@ -307,14 +339,14 @@ function placeOf(l, level) {
   return parts;
 }
 function message(ls, on, style, closing, level = 'village') {
-  const has = (k, l) => on[k] && (k !== 'each' || on.price) && PARTS.find(p => p[0] === k)[3](l), value = (k, l) => FIELDS[k][2] ? FIELDS[k][2](caps(l[k])) : k === 'tenants' ? l[k] : caps(l[k]);
+  const has = (k, l) => on[k] && (k !== 'each' || on.price) && PARTS.find(p => p[0] === k)[3](l), value = (k, l) => FIELDS[k][2] ? FIELDS[k][2](['lot', 'floor'].includes(k) ? size(k, l) : caps(l[k])) : nice(l[k]);
   const place = l => placeOf(l, level);
   const nego = l => l.nego ? ' negotiable' : '', join = (a, by) => a.filter(Boolean).join(by);
   const one = (l, i) => {
     const no = i === undefined ? '' : i + 1 + '. ', ks = fieldsOf(l).filter(k => has(k, l)), extra = [has('titleNote', l) && 'Title: ' + caps(l.titleNote), has('pin', l) && 'Map: ' + l.pin];
-    const slots = k => k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l), size = ks.filter(k => ['lot', 'floor'].includes(k));
-    if (style === 'line') { const at = place(l); return join([no + join([kind(l), ...(at.length > 1 ? at.slice(0, -1) : at)], ', ') + ': ' + join([...size.map(k => l.type === 'Condo' ? l[k] + ' sqm' : value(k, l)), has('beds', l) && value('beds', l), has('price', l) && short(l.price)], ', '), ...extra], '\n'); }
-    if (style === 'short') return join([no + join([kind(l), ...place(l)], ', '), size.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !size.includes(k)).map(slots).join(' | '), has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), ...extra], '\n');
+    const slots = k => k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l), sizing = ks.filter(k => ['lot', 'floor'].includes(k));
+    if (style === 'line') { const at = place(l); return join([no + join([kind(l), ...(at.length > 1 ? at.slice(0, -1) : at)], ', ') + ': ' + join([...sizing.map(k => l.type === 'Condo' ? size(k, l) + ' sqm' : value(k, l)), has('beds', l) && value('beds', l), has('price', l) && short(l.price)], ', '), ...extra], '\n'); }
+    if (style === 'short') return join([no + join([kind(l), ...place(l)], ', '), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k)).map(slots).join(' | '), has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), ...extra], '\n');
     return join([join([no + (ls.length > 1 ? '' : 'FOR SALE: ') + kind(l), place(l).join(', ')], '\n'), ks.map(k => nameOf(k, l) + ': ' + (k === 'cars' && l.type === 'Condo' ? l.cars : valueOf(k, l))).join('\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l)], '\n'), join(extra, '\n')], '\n\n');
   };
   return join([ls.length > 1 ? 'FOR SALE\n\n' + ls.map(one).join(style === 'line' ? '\n' : '\n\n') : one(ls[0]), closing], '\n\n');

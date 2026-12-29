@@ -9,7 +9,7 @@ const Parse = (() => {
   const N = '(\\d[\\d,]*(?:\\.\\d+)?)', SQM = '(?:\\s*(?:sq\\.?\\s*m(?:trs?|eters?)?\\b\\.?|sqms?\\b|m2\\b|m²|square meters?))';
 
   function money(t) {
-    const each = t.match(new RegExp(`(?:₱|php|p)?\\s*${N}\\s*(k|thousand)?\\s*(?:/|per)\\s*(?:sq\\.?\\s*m|sqm|m2)`, 'i'));
+    const each = t.match(new RegExp(`(?:₱|php|p)?\\s*${N}\\s*(k|thousand)?\\s*(?:(?:/|per)\\s*(?:sq\\.?\\s*m|sqm|m2)|psm\\b)`, 'i'));
     const rest = each ? t.replace(each[0], ' ') : t;
     const U = '\\s*(m|mm|mil|million|millions)?\\b(?!²|2)';
     const tries = [
@@ -36,6 +36,11 @@ const Parse = (() => {
     const t = raw.replace(/\u00a0/g, ' ').replace(/[*_~]/g, ''), o = {};
     o.lot = pick(t, [new RegExp(`(?:\\blot[ \\t]*(?:area|size)?|\\bla\\b|land[ \\t]*area)[ \\t]*[:=\\-–]?[ \\t]*(?:is )?${N}(?!\\s*(?:m|mil|million|k)\\b)`, 'i'), new RegExp(`${N}${SQM}[ \\t]*(?:lot|land)`, 'i')]);
     o.floor = pick(t, [new RegExp(`(?:(?<!(?:st|nd|rd|th)[ \\t]*)floor[ \\t]*(?:area|size)?|\\bf\\.?[al]\\b\\.?|\\bgfa\\b)[ \\t]*[:=\\-–]?[ \\t]*${N}`, 'i'), new RegExp(`${N}${SQM}[ \\t]*(?:floor|fa\\b)`, 'i')]);
+    // "250-300 sqm" is kept as a range.
+    for (const [k, w] of [['lot', '\\blot[ \\t]*(?:area|size)?|\\bla\\b|land[ \\t]*area'], ['floor', 'floor[ \\t]*(?:area|size)?|\\bf\\.?[al]\\b\\.?|\\bgfa\\b']]) {
+      const m = t.match(new RegExp(`(?:${w})[^\\d\\n]{0,12}${N}\\s*(?:-|–|to)\\s*${N}${SQM}`, 'i')) || t.match(new RegExp(`${N}\\s*(?:-|–|to)\\s*${N}${SQM}[ \\t]*(?:${w})`, 'i'));
+      if (m && num(m[2]) > num(m[1])) { o[k] = num(m[1]); o[k + 'Max'] = num(m[2]); }
+    }
     o.beds = pick(t, [/(\d+)\s*(?:\+\s*1\s*)?(?:br\b|bed)/i, /(?:br|bedrooms?)\s*[:=\-–]\s*(\d+)/i]);
     o.baths = pick(t, [/(\d+(?:\.5)?)\s*(?:tb\b|t\s*&\s*b|t\/b|bath|cr\b|toilet)/i, /(?:t\s*&\s*b|t\/b|toilets?(?:\s*(?:&|and)\s*bath)?|bath(?:room)?s?)\s*[:=\-–]\s*(\d+(?:\.5)?)/i]);
     o.cars = pick(t, [/(\d+)\s*[- ]?(?:cars?\b|parking|carport|garage|slots?)/i, /(?:parking|garage|carport|car\s*garage)\s*[:=\-–]?\s*(\d+)/i]);
@@ -52,7 +57,9 @@ const Parse = (() => {
     const f = ' ' + flat(here.replace(new RegExp("[A-ZÑ][\\w.'’ñ-]*(?:[ \\t]+[A-ZÑ][\\w.'’ñ-]*){0,3}[ \\t]+" + STREET, 'g'), ' | ').replace(new RegExp("\\b(\\w+)[ \\t]+" + STREET, 'gi'), ' ')) + ' ';
     const known = list => list.find(a => f.includes(' ' + flat(a) + ' '));
     const bm = here.match(/\b(?:brgy|barangay|bgy)\b\.?[ \t]*([A-ZÑ][\w.ñ'’-]*(?:[ \t]+[A-ZÑ][\w.ñ'’-]*){0,3})/i), vm = here.match(/((?:[A-ZÑ][\wñ'’-]*[ \t]+){1,3}(?:Village|Subdivision|Subd))\b/);
-    o.village = known(VILLAGES) || (vm && vm[1].trim()) || undefined;
+    // "Valle Verde 1" and "Valle Verde 5" are different villages.
+    const numbered = v => { const m = v && here.match(new RegExp(v.replace(/ /g, '\\s+') + '[ \\t]+(?:(?:phase|ph\\.?)[ \\t]*)?(\\d{1,2}|[IVX]{1,4})\\b(?![ \\t]*(?:sq|br|bed|car|m\\b|storey|t&b|%|[-.,/]?\\d))', 'i')); return m ? v + ' ' + m[1].toUpperCase() : v; };
+    o.village = numbered(known(VILLAGES)) || numbered(vm && vm[1].trim()) || undefined;
     o.brgy = known(BRGYS.filter(b => !o.village || !flat(o.village).includes(flat(b)))) || (bm && !CITIES.some(([, re]) => re.test(bm[1])) ? bm[1].trim() : undefined);
     o.city = (CITIES.find(([, re]) => re.test(here)) || [])[0];
     if (!o.lot) { const m = t.match(new RegExp(N + SQM, 'i')); if (m && !(o.floor && num(m[1]) === o.floor)) { if (o.type === 'Condo') o.floor ??= num(m[1]); else o.lot = num(m[1]); } }
@@ -62,7 +69,7 @@ const Parse = (() => {
     const ad = t.match(new RegExp("(?:\\bunit[ \\t]*#?[ \\t]*[\\w-]+[ \\t]*,?[ \\t]+)?#?\\b\\d{1,5}(?:[ \\t]*-[ \\t]*[a-z]\\b|[a-z]\\b)?[ \\t]+(?!sq|m\\b|br|car|bed|floor|lot)(?:[a-zñ0-9][\\w.'’ñ-]*[ \\t]+){1,4}?" + STREET, 'i'));
     if (ad) Object.assign(o, split(ad[0]));
     if (!o.unit) { const u = t.match(/\b[Uu](?:nit|NIT)[ \t]*#?[ \t]*(\d+[A-Z]?|[A-Z]-?\d*)\b(?![ \t]*(?:sq|br|bed))/); if (u) o.unit = 'Unit ' + u[1]; }
-    const te = t.match(/\b(?:tenanted|(?:with|has)[ \t]+(?:an?[ \t]+)?(?:existing[ \t]+)?tenants?|leased|rented|occupied|vacant(?![ \t]*(?:lot|land))|unoccupied)\b[^\n;*•|]*/i);
+    const te = t.match(/\b(?:tenanted|(?:with|has)[ \t]+(?:an?[ \t]+)?(?:existing[ \t]+)?tenants?|leased|rented|occupied|occupants?|vacant(?![ \t]*(?:lot|land))|unoccupied)\b(?:(?!\.\s+[A-Z])[^\n;*•|])*/i);
     if (te && !/\b(?:not|non|un)[- ]*$/i.test(t.slice(0, te.index))) o.tenants = te[0].trim().replace(/[.,\s]+$/, '').slice(0, 90).replace(/^./, c => c.toUpperCase());
     if (/\bcorner\b/i.test(t)) o.shape = 'Corner';
     const count = re => { const m = t.match(re); return m ? Number(m[1]) || 1 : undefined; };
@@ -70,8 +77,8 @@ const Parse = (() => {
     o.maid = count(/(?:(\d+)\s*)?(?:maid|helper)/i);
     const st = t.match(/\b(\d|two|three|four)[- ]*(?:storey|story|stories|storeys)\b/i);
     if (st) o.floors = Number(st[1]) || { two: 2, three: 3, four: 4 }[st[1].toLowerCase()];
-    const fu = t.match(/\b(?:(fully|semi|un)[- ]*furnished|bare\b)/i);
-    if (fu) o.furnish = { fully: 'Fully furnished', semi: 'Semi-furnished', un: 'Unfurnished' }[(fu[1] || '').toLowerCase()] || 'Bare';
+    const fu = t.match(/\b(?:(fully|semi|un)[- ]*furnished|bare\b|(furnished))/i);
+    if (fu) o.furnish = { fully: 'Fully furnished', semi: 'Semi-furnished', un: 'Unfurnished' }[(fu[1] || '').toLowerCase()] || (fu[2] ? 'Furnished' : 'Bare');
     const co = t.match(/\b(?:brand[- ]*new|(?:newly|fully)[- ]*renovated|pre[- ]?owned|\d+[- ]*(?:years?|yrs?)[- ]*old)\b/i);
     if (co) o.condition = co[0].toLowerCase().replace(/^./, c => c.toUpperCase());
     const lv = t.match(/\b(\d{1,2})(?:st|nd|rd|th)\s*(?:floor|flr)\b/i);
@@ -81,7 +88,15 @@ const Parse = (() => {
     if (/clean\s*title/i.test(t)) o.titleNote = 'Clean title';
     const pin = t.match(/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\S+/i);
     if (pin) o.pin = pin[0];
-    if (/direct\s*(?:to\s*)?(?:the\s*)?owner/i.test(t)) o.source = 'Direct to owner';
+    const di = t.match(/direct\s*(?:to\s*)?(?:the\s*)?(owner|seller)/i);
+    if (di) o.remarks = 'Direct to ' + di[1].toLowerCase();
+    const first = x => x.trim().replace(/[.,\s]+$/, '').slice(0, 120).replace(/^./, c => c.toUpperCase());
+    const built = t.match(/\b(?:(?:built|constructed)(?:[ \t]+(?:in|on|around|about|circa|last|since))?|(?:re)?(?:novated|modeled)[ \t]+(?:in|on|around|about|last|since|just))[ \t]+(?:the[ \t]+)?[^\n.;•*|]*/i);
+    if (built && /\d|year|last|recent/i.test(built[0])) o.condition = first(built[0].split(/\s+(?:LA|FA|lot|floor)\b/)[0]);
+    const pk = t.match(/\b(?:can|could|may)[ \t]+(?:still[ \t]+)?(?:be[ \t]+)?(?:transformed|converted|expanded|extended|made|increased|fit|accommodate)\b[^\n.;•*|]*?\d+[ \t-]*(?:cars?|slots?)\b/i);
+    if (pk) o.carsNote = first(pk[0]);
+    const tx = t.match(/\b(?:buyer|seller|owner|vendor|vendee|net|exclusive|inclusive|all|plus)\b[^\n.;•*|]*\b(?:tax(?:es)?|cgt|dst|transfer fees?)\b(?![ \t]*dec)[^\n.;•*|]*/i) || t.match(/\b(?:cgt|dst|capital gains|transfer tax)\b[^\n.;•*|]*/i);
+    if (tx) o.taxes = first(tx[0]);
     for (const k in o) if (o[k] === undefined) delete o[k];
     return o;
   }
@@ -112,7 +127,10 @@ const Parse = (() => {
   }
   const amount = s => { s = String(s || '').trim(); if (!s) return; const m = s.replace(/[₱,\s]|php/gi, '').match(/^(\d+(?:\.\d+)?)(k|m|mil|million)?$/i); if (!m) return; let v = Number(m[1]); if (m[2]) v *= /k/i.test(m[2]) ? 1e3 : 1e6; else if (v < 1000) v *= 1e6; return Math.round(v); };
   // Lines the app could not use, so nothing in a message is dropped without a word.
-  const skipped = raw => raw.split('\n').map(x => x.replace(/^[\s*•\-–]+/, '').trim()).filter(x => /[a-z]{3}/i.test(x) && !/^(?:for sale|fs|rush|details?)\W*$/i.test(x) && !Object.keys(listing(x)).length);
-  return { split, isVillage, skipped, listing, same, fits, amount, flat };
+  const perSqm = t => !!money(t).each;
+  const CHATTER = /^\W*(?:hi|hello|hey|good (?:morning|afternoon|evening|day)|merry|happy|blessed|thanks?|thank you|noted|(?:pls|please)\b|let me know|for sale|fs|rush|details?|dm|pm|message me|available)\b/i;
+  const skipped = raw => raw.split('\n').flatMap(line => { const parts = line.split(/(?<=\D)\.\s+|[;,•*]\s*|\s+but\s+/), hello = /^\W*(?:hi|hello|hey|good )/i.test(line); return parts.filter((x, i) => !(hello && i === 1 && x.trim().split(/\s+/).length === 1)); })
+    .map(x => x.replace(/^[\s*•\-–]+/, '').replace(/[\s.]+$/, '')).filter(x => /[a-z]{3}/i.test(x) && !CHATTER.test(x) && !perSqm(x) && !Object.keys(listing(x)).length);
+  return { split, isVillage, skipped, perSqm, listing, same, fits, amount, flat };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;

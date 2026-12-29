@@ -1,0 +1,1 @@
+Text reader, from tesseract.js 7.0.0, tesseract.js-core 6.1.2 and @tesseract.js-data/eng 1.0.0 (4.0.0_best_int). Apache-2.0 and MIT licenses. It runs on the device, so pictures are never uploaded to be read.

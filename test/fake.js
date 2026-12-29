@@ -33,5 +33,5 @@ module.exports = function google({ version = 2 } = {}) {
   };
   return G;
 };
-const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json', gs: 'text/plain', json: 'application/json' };
+const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json', gz: 'application/gzip', gs: 'text/plain', json: 'application/json' };
 module.exports.serve = port => new Promise(ok => { const s = http.createServer((q, r) => { const f = path.join(__dirname, '../docs', q.url.split('?')[0].replace('/broker/', '') || 'index.html'); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': types[f.split('.').pop()] }); r.end(fs.readFileSync(f)); }).listen(port, () => ok(s)); });

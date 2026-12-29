@@ -1,13 +1,15 @@
-importScripts('store.js?v=12', 'parse.js?v=12', 'data.js?v=12');
-const CACHE = 'broker-12';
-const SHELL = ['./', 'setup.html', 'style.css', 'store.js', 'parse.js', 'data.js', 'ai.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
+importScripts('store.js?v=13', 'parse.js?v=13', 'data.js?v=13');
+const CACHE = 'broker-13';
+// The text reader is big and never changes, so it is kept after the first use.
+const OCR = 'broker-ocr-1';
+const SHELL = ['./', 'setup.html', 'style.css', 'store.js', 'parse.js', 'read.js', 'data.js', 'ai.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('broker-') && k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (k.startsWith('broker-') && k !== CACHE && k !== OCR) await caches.delete(k);
     await self.clients.claim();
   })());
 });
@@ -41,6 +43,10 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return;
   if (e.request.method === 'POST' && url.pathname.endsWith('/share')) return e.respondWith(takeShared(e.request));
   if (e.request.method !== 'GET') return;
+  if (url.pathname.includes('/ocr/')) return e.respondWith((async () => {
+    const c = await caches.open(OCR), hit = await c.match(url.pathname); if (hit) return hit;
+    const r = await fetch(e.request); if (r.ok) await c.put(url.pathname, r.clone()); return r;
+  })());
   // Newest version first. The saved copy is used offline, or when the internet is too slow.
   e.respondWith((async () => {
     const saved = () => caches.match(e.request, { ignoreSearch: true });
