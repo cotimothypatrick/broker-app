@@ -73,6 +73,7 @@ const Parse = (() => {
     if (ad) Object.assign(o, split(ad[0]));
     // "123 Hoover, Addition Hills" is an address even without the word street.
     else if (o.brgy === 'Addition Hills') { const m = here.match(/(?:^|[\s,])(#?\d{1,5}(?:[ \t]*-[ \t]*[a-z]\b)?[ \t]+[A-Za-z][A-Za-z. ]*?)(?=[,\n]|[ \t]+(?:brgy|barangay|addition)\b|$)/i); if (m && place.streets(m[1]).length) Object.assign(o, split(m[1])); }
+    if (o.address && o.brgy === 'Addition Hills') o.address = place.street(o.address);
     if (!o.unit) { const u = t.match(/\b[Uu](?:nit|NIT)[ \t]*#?[ \t]*(\d+[A-Z]?|[A-Z]-?\d*)\b(?![ \t]*(?:sq|br|bed))/); if (u) o.unit = 'Unit ' + u[1]; }
     const te = t.match(/\b(?:tenanted|(?:with|has)[ \t]+(?:an?[ \t]+)?(?:existing[ \t]+)?tenants?|leased|rented|occupied|occupants?|vacant(?![ \t]*(?:lot|land))|unoccupied)\b(?:(?!\.\s+[A-Z])[^\n;*•|])*/i);
     if (te && !/\b(?:not|non|un)[- ]*$/i.test(t.slice(0, te.index))) o.tenants = te[0].trim().replace(/[.,\s]+$/, '').slice(0, 90).replace(/^./, c => c.toUpperCase());
@@ -111,7 +112,7 @@ const Parse = (() => {
   const near = (a, b, k) => a && b && Math.abs(a - b) <= Math.max(a, b) * k;
   // Says why it may be the same property, or returns nothing.
   function same(a, b) {
-    const A = split(a.address), B = split(b.address), ua = flat(a.unit || A.unit), ub = flat(b.unit || B.unit), street = x => flat((x.address || '').split(',')[0]).replace(/\bstreet\b/, 'st');
+    const A = split(a.address), B = split(b.address), ah = place.isAH(a.brgy) || place.isAH(b.brgy), ua = flat(a.unit || A.unit), ub = flat(b.unit || B.unit), street = x => flat((ah ? place.street(x.address) : x.address || '').split(',')[0]).replace(/\bstreet\b/, 'st');
     if (ua && ub && ua !== ub) return;
     if (street(A) && street(A) === street(B)) return 'Same address';
     const at = x => [x.village, x.brgy, x.area].filter(Boolean).map(v => flat(place.canon(v.replace(/ \(.*\)$/, '')))), pa = at(a), pb = at(b);

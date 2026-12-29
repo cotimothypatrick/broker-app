@@ -366,6 +366,7 @@ function form(id, d, waiting) {
   // Typing "Dasma" or "GH West" is enough. The barangay and city follow, unless they are filled in already.
   const settle = () => {
     const v = F.village.value.trim(), k = v && Places.find(v, true); if (k) F.village.value = d.village = k.village;
+    if (Places.isAH(F.brgy.value) && F.address.value.trim()) F.address.value = d.address = Places.street(F.address.value);
     for (const [n, x] of Object.entries(Places.complete({ village: d.village, brgy: F.brgy.value.trim(), city: F.city.value.trim(), address: F.address.value }))) F[n].value = d[n] = x;
     look();
   };

@@ -62,6 +62,9 @@ const Places = (() => {
     for (const [side, names] of Object.entries(SIDES)) for (const m of f.matchAll(new RegExp(`(?<![a-z0-9])((?:\\d{1,5}[a-z]?(?: [a-z](?= ))?|corner|cor|along) )?(${names})( ${END})?(?![a-z0-9])`, 'g'))) if (m[1] || m[3] || PLAIN.test(m[2])) out.push({ side, name: m[2] });
     return out;
   }
+  // The full name of a street that people shorten, for Addition Hills only.
+  const FULL = [['P. Guevarra', '(?:p(?:edro)?\\.? *)?guevarr?a'], ['Lloyd George', '(?:l(?:loyd)?\\.? *)?george'], ['P. Zamora', '(?:p\\.? *)?zamora'], ['P. Burgos', '(?:p\\.? *)?burgos'], ['P. Gomez', '(?:p\\.? *)?gomez'], ['Oscar Arellano', '(?:o(?:scar)?\\.? *)?arellano'], ['A. Mabini', '(?:a\\.? *)?mabini']].map(([n, re]) => [n, new RegExp(`(^|[\\s,])${re}(?![\\wñ])`, 'i')]);
+  const street = (address = '') => { for (const [n, re] of FULL) if (re.test(address)) return address.replace(re, (m, a) => a + n); return address; };
   // The city a street in Addition Hills is in, or "both" if it runs through the two of them.
   function side(text) {
     const s = new Set(streets(text).map(x => x.side)), sure = [...s].filter(x => x !== 'both');
@@ -87,7 +90,7 @@ const Places = (() => {
   // Something about the place that only you can settle, or nothing.
   function doubt({ village, brgy, city, address }) {
     if (isAH(brgy)) {
-      const s = side(address), name = s && streets(address)[0].name.replace(/(^| )[a-z]/g, c => c.toUpperCase()), cities = ['San Juan', 'Mandaluyong'];
+      const s = side(address), hit = s && streets(address).find(x => x.side === s).name, name = hit && (street(hit) !== hit ? street(hit) : hit.replace(/(^| )[a-z]/g, c => c.toUpperCase()).replace(/^([A-Z]) /, '$1. ')), cities = ['San Juan', 'Mandaluyong'];
       if (!city) return { text: s === 'both' ? `${name} runs through both cities. Which side is this one?` : 'Addition Hills is in two cities. Which one is this?', cities };
       if (cities.includes(s) && cities.includes(city) && s !== city) return { text: `${name} is on the ${s} side of Addition Hills, but this says ${city}. Which is right?`, cities };
       return;
@@ -96,6 +99,6 @@ const Places = (() => {
     if (k?.city && city && k.city !== city && Object.keys(MORE).concat(Object.keys(ONE)).includes(city)) return { text: `${k.village} is usually in ${k.city}, but this says ${city}. Which is right?`, cities: [k.city, city] };
   }
   const canon = x => { const k = find(x, true); return k ? k.village : /^gh$/.test(flat(x)) ? 'Greenhills' : x; };
-  return { flat, find, smaller, complete, doubt, side, streets, canon, END };
+  return { flat, find, smaller, complete, doubt, side, streets, street, isAH, canon, END };
 })();
 if (typeof module !== 'undefined') module.exports = Places;

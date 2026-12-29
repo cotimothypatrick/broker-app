@@ -45,4 +45,8 @@ assert.deepEqual([L.canon('Dasma'), L.canon('valle 2'), L.canon('North GH'), L.c
 const w = P.read("Valle 9 house\n4 bedrooms and 3 t&b all in the second floor. 2 car garage but can be transformed to 5 cars\nPet friendly\nWith deep well\n5% commission sharing\nAna 0917 000 0000");
 assert.deepEqual([w.other, w.remarks], ['Can be transformed to 5 cars. 4 bedrooms and 3 t&b all in the second floor. Pet friendly. With deep well', '5% commission sharing. Ana 0917 000 0000']);
 assert(P.fits({ areas: 'Dasma, North GH' }, { village: 'North Greenhills' })); assert(P.same({ village: 'West Greenhills (ICA Side)', lot: 600 }, { village: 'Greenhills West', lot: 600 }));
+for (const [s, want] of [['12 Guevarra St.', '12 P. Guevarra St.'], ['12 P. Guevarra St.', '12 P. Guevarra St.'], ['12 L. George St.', '12 Lloyd George St.'], ['12 Zamora', '12 P. Zamora'], ['12 Burgos St', '12 P. Burgos St'], ['12 Gomez St.', '12 P. Gomez St.'], ['12 Gomezville St.', '12 Gomezville St.'], ['12 O. Arellano St.', '12 Oscar Arellano St.'], ['12 Mabini St.', '12 A. Mabini St.']]) assert.equal(P.listing(s + ', Addition Hills').address, want, s);
+assert.equal(P.listing('12 Mabini St., Kapitolyo').address, '12 Mabini St.'); assert.match(L.doubt({ brgy: 'Addition Hills', address: '12 Mabini St.' }).text, /^A\. Mabini runs/);
+assert(P.same({ brgy: 'Addition Hills', address: '12 L. George St.' }, { brgy: 'Addition Hills', address: '12 Lloyd George Street' }));
+for (const s of ['12 L. George St.', '12 O. Arellano', '12 P Zamora St']) assert.equal(P.listing(s + ', Addition Hills').city, 'San Juan', s);
 console.log('parse ok');
