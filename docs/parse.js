@@ -9,7 +9,7 @@ const Parse = (() => {
 
   function money(t) {
     const each = t.match(new RegExp(`(?:₱|php|p)?\\s*${N}\\s*(k|thousand)?\\s*(?:(?:/|per)\\s*(?:sq\\.?\\s*m|sqm|m2)|psm\\b)`, 'i'));
-    const rest = each ? t.replace(each[0], ' ') : t;
+    const per = each ? { each: num(each[1]) * (each[2] ? 1000 : 1) } : {}, rest = each ? t.replace(each[0], ' ') : t;
     const U = '\\s*(m|mm|mil|million|millions)?\\b(?!²|2)';
     const tries = [
       new RegExp(`(?:₱|php\\.?|\\bp)[ \\t]*${N}${U}`, 'i'),
@@ -17,8 +17,8 @@ const Parse = (() => {
       /\b(\d{1,3}(?:,\d{3}){2,})\b/,
       new RegExp(`${N}\\s*(m|mm|mil|million|millions)\\b(?!²|2)(?!\\s*(?:wide|front|x\\b|by\\b|deep))`, 'i'),
     ];
-    for (const re of tries) { const m = rest.match(re); if (m) { let v = num(m[1]); if (m[2] || v < 1000) v *= 1e6; if (v >= 1e5) return { price: Math.round(v) }; } }
-    return each ? { each: num(each[1]) * (each[2] ? 1000 : 1) } : {};
+    for (const re of tries) { const m = rest.match(re); if (m) { let v = num(m[1]); if (m[2] || v < 1000) v *= 1e6; if (v >= 1e5) return { price: Math.round(v), ...per }; } }
+    return per;
   }
   function pick(t, list) { for (const re of list) { const m = t.match(re); if (m) { const v = num(m[1]); if (v > 0) return v; } } }
 
@@ -178,6 +178,50 @@ const Parse = (() => {
     return o;
   }
   const noBlock = s => (s || '').replace(BLOCK, ' ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+/g, ' ');
-  return { split, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat };
+  // Numbers that do not add up. Most mistakes in reading a message show up here.
+  function doubts(v, raw = '') {
+    const out = [], n = x => Math.round(x).toLocaleString('en-US'), said = money(raw.replace(/https?:\/+\S+/gi, ' ')).each, size = v.type === 'Condo' ? v.floor || v.lot : v.lot || v.floor;
+    if (said && v.price && size) {
+      const near = x => x && [x, v.lotMax && x === v.lot ? v.lotMax : 0, v.floorMax && x === v.floor ? v.floorMax : 0].some(y => y && Math.abs(v.price / y / said - 1) < .03);
+      if (!near(v.lot) && !near(v.floor)) { out.push(`₱${n(v.price)} for ${n(size)} sqm is ₱${n(v.price / size)} per sqm, but the message says ₱${n(said)}. Check the area and the price.`); return out; }
+    }
+    if (v.lot && v.lot < 25 && v.type !== 'Condo') out.push(`A lot of ${v.lot} sqm is very small.`);
+    else if (v.lot && v.price && v.type !== 'Condo' && v.price / v.lot > 2e6) out.push(`That is ₱${n(v.price / v.lot)} per sqm of lot, which is very high.`);
+    if (v.lot && v.price && v.price / v.lot < 3000) out.push(`That is only ₱${n(v.price / v.lot)} per sqm of lot.`);
+    if (v.floor && v.floor < 12) out.push(`A floor area of ${v.floor} sqm is very small.`);
+    if (v.beds > 20 || v.baths > 25) out.push('That is a lot of rooms.');
+    return out;
+  }
+
+  // Puts what Google AI understood together with what the rules found. A number or name that is not in the message is not used.
+  const TEXTS = ['condition', 'building', 'level', 'shape', 'zoning', 'tenants', 'taxes', 'unit', 'address', 'village', 'brgy', 'city', 'titleNote'], NUMS = ['lot', 'lotMax', 'floor', 'floorMax', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'dues', 'front'];
+  function merge(raw, ai) {
+    const o = read(raw), text = ' ' + flat(raw.replace(/https?:\/+\S+/gi, ' ')) + ' ', has = new Set(), words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, a: 1, with: 1 };
+    for (const m of raw.replace(/https?:\/+\S+/gi, ' ').matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k|m|mil|million|thousand)?/gi)) { const v = num(m[1]); has.add(v); if (m[2]) has.add(Math.round(v * (/^(?:k|t)/i.test(m[2]) ? 1e3 : 1e6))); }
+    for (const w in words) if (text.includes(' ' + w + ' ')) has.add(words[w]);
+    const real = (v, share = .6) => { if (typeof v !== 'string' || !v.trim() || v.length > 1500) return false; const w = flat(v).split(' '); return w.filter(x => text.includes(x)).length >= w.length * share; };
+    const clean = v => v.trim().replace(/[.,\s]+$/, '').replace(/^./, c => c.toUpperCase());
+    for (const k of NUMS) { const v = Number(ai[k]); if (v > 0 && has.has(v)) { o[k] = v; if (['lot', 'floor'].includes(k) && !(Number(ai[k + 'Max']) > v)) delete o[k + 'Max']; } }
+    const each = money(raw).each, price = Number(ai.price); if (price > 0 && (has.has(price) || (each && o.lot && Math.abs(price / o.lot / each - 1) < .01))) o.price = Math.round(price);
+    if (typeof ai.block === 'string') { const b = blockOf(ai.block); if (b && b.match(/\d+/g).every(x => has.has(Number(x)))) o.block = b; }
+    if (['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'].includes(ai.type)) o.type = ai.type;
+    if (['Fully furnished', 'Semi-furnished', 'Unfurnished', 'Furnished', 'Bare'].includes(ai.furnish) && /furnish|bare/i.test(raw)) o.furnish = ai.furnish;
+    if (/^(?:(?:north|south)(?:east|west)?|east|west)$/i.test(ai.facing || '') && /facing|north|south|east|west|orient/i.test(raw)) o.facing = clean(ai.facing.toLowerCase());
+    if (['Individual/s', 'Corporation'].includes(ai.titleHolder) && /title|tct|cct|corp|individual|owner/i.test(raw)) o.titleHolder = ai.titleHolder;
+    // Places the app already knows keep its own spelling.
+    for (const k of TEXTS) if (!(['village', 'brgy', 'city', 'titleNote'].includes(k) && o[k]) && real(ai[k], .99)) o[k] = clean(ai[k]);
+    const v = o.village && place.find(o.village, true); if (v) o.village = v.village;
+    if (o.address) o.address = noBlock(o.address); if (!o.address) delete o.address; else if (place.isAH(o.brgy)) o.address = place.street(o.address);
+    Object.assign(o, place.complete(o, raw));
+    for (const k of ['nego', 'gross']) if (ai[k] === true || ai[k] === false) { if (ai[k] && (k === 'nego' ? /nego/i : /gross/i).test(raw)) o[k] = true; else delete o[k]; }
+    // Leftovers: Google's split between details and private notes, but private words never move to Other Details.
+    if (typeof ai.other === 'string' && typeof ai.private === 'string') {
+      const cut = s => s.split(/(?<=\D)\.\s+|\n+/).map(x => x.trim()).filter(x => x && real(x)), keep = cut(ai.other).filter(x => !PRIVATE.test(x)), hide = [...cut(ai.private), ...cut(ai.other).filter(x => PRIVATE.test(x)), ...(o.remarks ? cut(o.remarks) : [])];
+      const line = a => [...new Map(a.map(x => [flat(x), clean(x)])).values()].join('. ');
+      if (keep.length) o.other = line(keep); else delete o.other; if (hide.length) o.remarks = line(hide); else delete o.remarks;
+    }
+    return o;
+  }
+  return { split, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;
