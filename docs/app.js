@@ -225,14 +225,16 @@ function viewListings() {
   draw();
   return [head('Listings', listings().length > 1 && btn('Pick several', () => { picked = new Set(); draw(); }, 'small')), listings().length > 5 && search, chipBar, box, foot];
 }
+// Private photos stay in the listing and are never picked for sending. You can still tap one to add it for one send.
+const isPrivate = p => p.look === 'private';
 const setPhoto = (id, photoId, o) => Data.save({ id }, now => ({ photos: (now.photos || []).map(x => x.id === photoId ? { ...x, ...o } : x) }));
 function viewListing(id) {
   const l = Data.get(id);
   if (!l) return [bar('Listing'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
   const n = l.photos?.length || 0;
-  const strip = n ? h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => h('div', { class: 'shot' }, h('button', { type: 'button', class: 'star', 'aria-label': `Star photo ${i + 1}`, 'aria-pressed': String(!!p.star), onclick: () => setPhoto(id, p.id, { star: p.star ? undefined : true }) }, p.star ? '★' : '☆'), h('button', { type: 'button', class: 'view', 'aria-label': `Photo ${i + 1} of ${n}, more choices`, onclick: () => sheet(h('h2', {}, `Photo ${i + 1} of ${n}`), i > 0 && btn('Use as the first photo', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: [...now.photos.filter(x => x.id === p.id), ...now.photos.filter(x => x.id !== p.id)] })); }, 'soft'), btn('This is a document. Keep it private', async () => { closeSheet(); try { await Data.move(id, p.id, 'docs'); toast('Moved to Documents.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'), btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: now.photos.filter(x => x.id !== p.id) })); toast('Removed from the listing.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, photo(p, `Photo ${i + 1} of ${n}`))))) : picture(l, 'hero');
+  const strip = n ? h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => h('div', { class: 'shot' }, h('button', { type: 'button', class: 'star', 'aria-label': `Star photo ${i + 1}`, 'aria-pressed': String(!!p.star), onclick: () => setPhoto(id, p.id, { star: p.star ? undefined : true, look: undefined }) }, p.star ? '★' : '☆'), h('button', { type: 'button', class: 'hush', 'aria-label': `Keep photo ${i + 1} private`, 'aria-pressed': String(isPrivate(p)), onclick: () => setPhoto(id, p.id, { look: isPrivate(p) ? undefined : 'private', star: undefined }) }, isPrivate(p) ? '✓ Private' : 'Private'), h('button', { type: 'button', class: 'view', 'aria-label': `Photo ${i + 1} of ${n}, more choices`, onclick: () => sheet(h('h2', {}, `Photo ${i + 1} of ${n}`), i > 0 && btn('Use as the first photo', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: [...now.photos.filter(x => x.id === p.id), ...now.photos.filter(x => x.id !== p.id)] })); }, 'soft'), btn('This is a document. Keep it private', async () => { closeSheet(); try { await Data.move(id, p.id, 'docs'); toast('Moved to Documents.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'), btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: now.photos.filter(x => x.id !== p.id) })); toast('Removed from the listing.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, photo(p, `Photo ${i + 1} of ${n}`))))) : picture(l, 'hero');
   const fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l));
-  return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 1 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Star the ones to send first.'),
+  return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 0 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Star the ones to send first. Mark a facade or gate Private.'),
     h('h1', { class: 'price' }, l.price ? full(l.price) : 'No price yet'), h('p', { class: 'lead' }, [tag(l), where(l)].filter(Boolean).join(', '), !active(l) && (l.status === 'sold' ? ' (sold)' : ' (off the market)')),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
     facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [briefOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : k === 'cars' && l.type !== 'Commercial' ? l.cars && String(l.cars) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', BASIS[l.basis]], ['Who pays', whoText(l)], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
@@ -600,15 +602,15 @@ async function viewSend(ids) {
   // Chrome allows at most 10 files and 50 MB in one share, documents included. You pick which photos go, starting from your last choice, or the first ones of each listing.
   const MOST = 10, ready = new Map(), shots = ls.flatMap(l => l.photos || []), chosen = new Set(), papersOn = () => more ? [] : papers.map(p => p[0]).filter(d => on['doc-' + d.id]);
   // Starred photos come first, then your last choice, or the first ones of each listing.
-  { const lists = ls.map(l => { const mine = l.photos || [], last = l.chosen?.length ? mine.filter(p => p.star || l.chosen.includes(p.id)) : []; return [...(last.length ? last : mine)].sort((a, b) => !!b.star - !!a.star); });
+  { const lists = ls.map(l => { const mine = (l.photos || []).filter(p => !isPrivate(p)), last = l.chosen?.length ? mine.filter(p => p.star || l.chosen.includes(p.id)) : []; return [...(last.length ? last : mine)].sort((a, b) => !!b.star - !!a.star); });
     for (let i = 0; chosen.size < MOST && lists.some(x => i < x.length); i++) for (const x of lists) if (x[i] && chosen.size < MOST) chosen.add(x[i].id); }
   // After the first share, the photos left over can go out as a second one, without the words or documents.
   let more = false, rest = [];
   const picks = h('div', { class: 'picks' }), pickNote = h('div'), pickBox = h('div', {}, h('h2', {}, 'Photos to Send', h('small', {})), pickNote, picks);
   const fitLimit = () => { let cut = 0; for (const p of [...shots].reverse().sort((a, b) => !!a.star - !!b.star)) if (chosen.size && chosen.size + papersOn().length > MOST && chosen.delete(p.id)) cut++; if (cut && on.photos) toast(`${MOST} files at most, so ${plural(cut, 'photo')} ${cut > 1 ? 'were' : 'was'} left out. Tap to change which.`); };
   const drawPicks = () => {
-    const room = MOST - papersOn().length, many = !more && shots.length > room;
-    pickBox.hidden = !on.photos; pickBox.querySelector('h2').firstChild.textContent = more ? 'Send the Other Photos' : many ? `Choose up to ${room} of ${shots.length} Photos` : 'Photos to Send'; pickBox.querySelector('small').textContent = many ? `${chosen.size} of ${room} picked` : `${chosen.size} of ${shots.length}`;
+    const room = MOST - papersOn().length, open = shots.filter(p => !isPrivate(p)).length, many = !more && open > room;
+    pickBox.hidden = !on.photos; pickBox.querySelector('h2').firstChild.textContent = more ? 'Send the Other Photos' : many ? `Choose up to ${room} of ${open} Photos` : 'Photos to Send'; pickBox.querySelector('small').textContent = many ? `${chosen.size} of ${room} picked` : `${chosen.size} of ${shots.length}`;
     for (const [i, b] of [...picks.children].entries()) b.setAttribute('aria-pressed', String(chosen.has(shots[i].id)));
     pickNote.replaceChildren(...(rest.length ? [h('p', {}, `Sent. ${plural(rest.length, 'photo')} did not go out.`), h('div', { class: 'chips' }, h('button', { type: 'button', onclick: () => { more = true; chosen.clear(); rest.slice(0, MOST).forEach(p => chosen.add(p.id)); rest = []; drawPicks(); load(); } }, rest.length > 1 ? `Send the Other ${Math.min(rest.length, MOST)}` : 'Send the Other One'))]
       : [h('p', { class: 'mut' }, more ? 'Check these first, in case you left some out on purpose. Then tap Share again. Only photos go this time.' : (many ? `Only ${MOST} files fit in one share. Tap photos to change which ones go. ` : '') + 'Check for a facade, gate or house number you would rather not show.')]));
@@ -616,7 +618,7 @@ async function viewSend(ids) {
   picks.append(...shots.map((p, i) => h('button', { type: 'button', 'aria-label': `Photo ${i + 1}`, onclick: () => {
     if (chosen.has(p.id)) chosen.delete(p.id); else if (chosen.size + papersOn().length >= MOST) return toast(`${MOST} at most in one share. Tap one off first.`); else chosen.add(p.id);
     rest = []; drawPicks(); if (navigator.share) load();
-  } }, photo(p, ''), h('i', { 'aria-hidden': 'true' }, '✓'), p.star && h('small', { 'aria-hidden': 'true' }, '★'))));
+  } }, photo(p, ''), h('i', { 'aria-hidden': 'true' }, '✓'), (p.star || isPrivate(p)) && h('small', {}, p.star ? '★' : 'Private'))));
   const forShare = async (f, paper) => { if (!f.type.startsWith('image/')) return f; try { return new File([await Data.small(f, b => (paper ? 4000 : 2560) / Math.max(b.width, b.height))], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }); } catch { throw new Error('Its location could not be removed'); } };
   const word = list => plural(list.length, list.every(f => f.type.startsWith('image/')) ? 'Photo' : 'File');
   const showShare = () => { share.disabled = false; share.lastChild.textContent = files?.length ? 'Share with ' + word(files) : 'Share'; };
@@ -645,8 +647,8 @@ async function viewSend(ids) {
     try {
       if (why) throw new Error(why);
       const gone = new Set(chosen); await navigator.share({ ...(more && now.length ? {} : { text: text.value }), ...(now.length ? { files: now } : {}) });
-      if (on.photos && !logged) for (const l of ls) { const mine = (l.photos || []).filter(p => chosen.has(p.id)).map(p => p.id); if (mine.length && mine.length < l.photos.length) await Data.save({ id: l.id, chosen: mine }); }
-      if (on.photos && now.length && !more) { rest = shots.filter(p => !gone.has(p.id)); drawPicks(); if (rest.length) pickBox.scrollIntoView({ block: 'center' }); }
+      if (on.photos && !logged) for (const l of ls) { const open = (l.photos || []).filter(p => !isPrivate(p)), mine = open.filter(p => gone.has(p.id)).map(p => p.id); if (mine.length || l.chosen?.length) await Data.save({ id: l.id, chosen: mine.length < open.length ? mine : [] }); }
+      if (on.photos && now.length && !more) { rest = shots.filter(p => !gone.has(p.id) && !isPrivate(p)); drawPicks(); if (rest.length) pickBox.scrollIntoView({ block: 'center' }); }
       await done(more ? 'Shared.' : now.length ? 'If the words are missing in the chat, just paste. They are copied.' : 'Shared.');
     } catch (e) {
       if (e.name === 'AbortError') return;

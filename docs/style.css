@@ -100,3 +100,4 @@ main>div>details:first-child{margin-top:0;border:0}
 @media(min-width:600px){.picks{grid-template-columns:repeat(8,1fr)}}
 .star{position:absolute;right:8px;top:8px;z-index:1;width:44px;min-height:44px;padding:0;border-radius:50%;background:rgba(15,17,21,.55);color:#fff;font-size:22px;line-height:1}.star[aria-pressed=true]{color:#ffd34d}
 .picks small{position:absolute;inset:auto 0 0;background:rgba(15,17,21,.78);color:#fff;font-size:10px;line-height:1.2;padding:3px 2px;text-align:center}
+.hush{position:absolute;left:8px;top:8px;z-index:1;min-height:44px;padding:0 14px;border-radius:22px;background:rgba(15,17,21,.55);color:#fff;font-size:14px;font-weight:600}.hush[aria-pressed=true]{background:#fff;color:#1b2f5b}
