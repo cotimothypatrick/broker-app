@@ -73,8 +73,40 @@ const Parse = (() => {
     const { structure, ...x } = o; if (x.type !== 'Lot') return x; const s = structure || '';
     return /^old house/i.test(s) ? landed({ ...x, other: [x.other, /demolition/i.test(s) ? 'Old house for demolition' : 'Old house on the lot'].filter(Boolean).join('. ') }) : /^vacant/i.test(s) ? x : landed({ ...x }, x.raw);
   }
+  // Details with a natural set of answers are picked from a list, so they can be filtered. What does not clearly fit is left open, and its words are kept in the private notes.
+  const PICKS = {
+    tenants: ['Tenanted', 'Not tenanted'], condition: ['Brand new', 'Newly renovated', 'Renovated', 'Well maintained', 'Livable', 'Needs renovation'],
+    facing: ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'], shape: ['Rectangular', 'Square', 'Irregular', 'L-shaped', 'Triangular', 'Flag lot'],
+    zoning: ['R-1', 'R-2', 'R-3', 'R-4', 'R-5', 'C-1', 'C-2', 'C-3', 'I-1', 'I-2', 'I-3', 'Residential', 'Commercial', 'Industrial', 'Mixed use', 'Agricultural'],
+  };
+  const only = a => [...new Set(a)].length === 1 ? a[0] : undefined, rest = (t, re) => flat(t.replace(re, ' ')).split(' ').filter(w => w && !/^(?:the|a|an|is|it|its|was|and|in|on|of|to|currently|now|still|with|has|existing|zone|zoned|zoning|lot|shaped?|facing|unit|house|property|occupancy|condition)$/.test(w)).length > 0;
+  const PICK = {
+    tenants(t, o) {
+      const till = t.match(/\b(?:until|till?|'til|up to|hanggang)\s+((?:[^.;,(\n]|,(?=\s*(?:19|20)\d\d))+)/i), date = till && till[1].replace(/\s+(?:at|for|with|paying|and|but|rent(?:ed|ing)?)\b.*$/i, '').replace(/^the\s+/i, '').trim();
+      const yes = /\b(?:tenant(?:s|ed)?|leased|lessees?|rented|renting|renters?|umuupa|nangungupahan)\b/i.test(t) && !/\b(?:no|not|without|walang?|never)\b[^.;,]{0,12}\b(?:tenant|leas|rent)/i.test(t), no = /\b(?:vacant|unoccupied|untenanted|empty|bakante|owner[- ](?:lived|occupied)|no (?:existing |current )?tenants?|not (?:tenanted|rented|leased))\b|\bowners?\b[^.;,]{0,20}\b(?:liv|stay|occup|resid)/i.test(t) && !/\b(?:will|to) be vacant|vacant (?:by|on|from|in|starting|after)\b/i.test(t);
+      if (date && /\d|end|mid|year/i.test(date) && !no) o.until ||= date.replace(/^./, c => c.toUpperCase());
+      return [yes ? 'Tenanted' : no ? 'Not tenanted' : undefined, rest(t.replace(o.until ? till?.[0].slice(0, till[0].indexOf(till[1])) + date : /^$/, ' '), /\b(?:no (?:existing |current )?tenants?|not tenanted|tenanted|tenants?|leased(?: out)?|rented(?: out)?|occupied|occupants?|until|by)\b/gi)];
+    },
+    condition(t, o) {
+      const need = /\b(?:needs?|for|requires?)\b[^.;,]{0,20}\b(?:repairs?|renovat\w*|work|tlc|repaint\w*)|\bfixer/i.test(t), v = need ? 'Needs renovation' : /\b(?:not|never|un)[- ]?(?:yet )?(?:been )?renovated/i.test(t) ? undefined : /brand[- ]?new|newly[- ](?:built|constructed)|just (?:built|finished)|never (?:been )?(?:used|lived)/i.test(t) ? 'Brand new' : /(?:newly|just|freshly)[- ](?:renovated|remodell?ed|refurbished)/i.test(t) ? 'Newly renovated' : /renovated|remodell?ed|refurbished/i.test(t) ? 'Renovated' : /well[- ](?:maintained|kept|cared)|(?:good|excellent|great) condition/i.test(t) ? 'Well maintained' : /live?able|move[- ]?in ready/i.test(t) ? 'Livable' : undefined;
+      if (/\d|\b(?:year|decade)/i.test(t)) { o.age ||= t; return [v, false]; }
+      return [v, rest(t, /\b(?:brand[- ]?new|new|newly|just|freshly|built|constructed|renovated|remodell?ed|refurbished|well|maintained|kept|livable|liveable|good|needs?|renovation)\b/gi)];
+    },
+    facing(t) { const all = [...t.matchAll(/\b(north|south)?[- ]?(east|west)\b|\b(north|south)\b/gi)].map(m => m[0].toLowerCase().replace(/[- ]/g, '').replace(/^./, c => c.toUpperCase())); return [only(all), rest(t, /\b(?:north|south)?[- ]?(?:east|west)\b|\b(?:north|south)\b/gi)]; },
+    shape(t) { const all = [[/rectang/i, 0], [/\bsquare(?!\s*m)/i, 1], [/irregular|\bodd\b/i, 2], [/\bl[- ]?shape/i, 3], [/triang/i, 4], [/\bflag/i, 5]].filter(x => x[0].test(t)).map(x => PICKS.shape[x[1]]); return [only(all), rest(t, /\b(?:rectang\w*|square|irregular\w*|l[- ]?shaped?|triang\w*|flag)\b/gi)]; },
+    zoning(t) { const codes = [...t.matchAll(/\b([rci])[- ]?([1-5])\b/gi)].map(m => `${m[1].toUpperCase()}-${m[2]}`), words = [[/residential/i, 'Residential'], [/commercial/i, 'Commercial'], [/industrial/i, 'Industrial'], [/mixed/i, 'Mixed use'], [/agric/i, 'Agricultural']].filter(x => x[0].test(t)).map(x => x[1]), v = codes.length ? only(codes) : words.includes('Mixed use') ? 'Mixed use' : only(words); return [PICKS.zoning.includes(v) ? v : undefined, rest(t, /\b[rci][- ]?[1-5]\b|\b(?:residential|commercial|industrial|mixed|use|agricultural)\b/gi)]; },
+  };
+  const PICK_NAME = { tenants: 'Occupancy', condition: 'Condition', facing: 'Facing', shape: 'Shape', zoning: 'Zoning' };
+  function picked(x) {
+    const o = { ...x }, notes = [];
+    for (const k in PICKS) { const t = typeof o[k] === 'string' ? o[k].trim() : ''; if (!t || PICKS[k].includes(t)) continue;
+      const same = PICKS[k].find(v => flat(v) === flat(t)); if (same) { o[k] = same; continue; }
+      const [v, more] = PICK[k](t, o); if (v) o[k] = v; else delete o[k];
+      if ((more || (!v && !(k === 'tenants' && o.until) && !(k === 'condition' && o.age))) && !flat(o.remarks || '').includes(flat(t))) notes.push(`${PICK_NAME[k]}: ${t}`); }
+    if (notes.length) o.remarks = [o.remarks, ...notes].filter(Boolean).join('. '); return o;
+  }
   // What a message says, the way a listing is saved.
-  const stored = x => x.address && !x.house ? { ...x, ...apart(x.address) } : { ...x };
+  const stored = y => { const x = picked(y); return x.address && !x.house ? { ...x, ...apart(x.address) } : x; };
   function split(address = '') {
     let m = address.match(/^\s*unit\s*#?\s*([\w-]+)\s*,?\s+(?=\S)(.*)$/i);
     if (m) return { unit: 'Unit ' + m[1].toUpperCase(), address: m[2].trim() };
@@ -525,6 +557,6 @@ const Parse = (() => {
   }
 
   const monthly = s => { const v = amount(s); return v && /^\D*\d{1,3}(?:\.\d+)?\s*$/.test(String(s)) ? v / 1000 : v; };
-  return { apart, whole, numbered: numbered_, resettle, giver, stored, occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
+  return { apart, whole, numbered: numbered_, resettle, giver, PICKS, picked, stored, occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;
