@@ -122,8 +122,29 @@ const clock = t => { if (!t) return ''; const [a, b] = t.split(':').map(Number);
 const person = name => { const f = Parse.flat(name); return f && Data.list('person').find(p => Parse.flat(p.name) === f); };
 async function personFor(name, role = 'Other') { name = (name || '').trim(); if (!name) return null; return person(name) || Data.make('person', { name, role, last: Date.now() }); }
 const listings = () => Data.list('listing').sort((a, b) => b.created - a.created);
-const gone = l => ({ sold: 'Sold', rented: 'Rented' })[l.status] || 'Off the market';
+const gone = l => ({ sold: 'Sold', rented: 'Rented', hold: 'On Hold' })[l.status] || 'Off the market';
 const active = l => (l.status || 'active') === 'active';
+// On hold: still in Listings with a label, but nothing asks about it and it is not suggested to buyers.
+const held = l => l.status === 'hold', listed = l => active(l) || held(l);
+async function setStatus(id, status, o = {}) {
+  await Data.save({ id, status, holdNote: undefined, holdUntil: undefined, ...o });
+  for (const t of Data.list('task')) if (t.hold && !t.done && t.listing === id) await Data.save({ id: t.id, done: Date.now() });
+  if (status === 'hold' && o.holdUntil) await Data.make('task', { type: 'followup', hold: true, listing: id, person: '', what: 'Still on hold?', date: o.holdUntil });
+}
+// Quick dates for a reminder. "Pick a Date" opens the calendar.
+function dayChips(value, set, options, none) {
+  const box = h('div', { class: 'chips wrap days' }), date = h('input', { type: 'date', 'aria-label': 'Pick a date', min: inDays(0), onchange: () => { if (date.value) { value = date.value; draw(); set(value); } } });
+  const draw = () => { const own = value && !options.some(o => inDays(o[1]) === value); date.value = value || ''; date.hidden = !own;
+    box.replaceChildren(...(none ? [h('button', { type: 'button', 'aria-pressed': String(!value), onclick: () => { value = ''; draw(); set(''); } }, none)] : []), ...options.map(([n, d]) => h('button', { type: 'button', 'aria-pressed': String(inDays(d) === value), onclick: () => { value = inDays(d); draw(); set(value); } }, n)),
+      h('button', { type: 'button', 'aria-pressed': String(!!own), onclick: () => { date.hidden = false; try { date.showPicker(); } catch { date.focus(); } } }, 'Pick a Date')); };
+  draw(); return { el: h('div', {}, box, date), show: v => { value = v; draw(); } };
+}
+function holdSheet(id) {
+  const l = Data.get(id), note = h('input', { type: 'text', value: l.holdNote || '', autocomplete: 'off', placeholder: 'Owner is traveling' }); let until = !held(l) || (l.holdUntil && l.holdUntil <= inDays(0)) ? inDays(30) : l.holdUntil || '';
+  sheet(h('h2', {}, held(l) ? 'On Hold' : 'Put On Hold'), h('p', { class: 'mut' }, 'It stays in Listings with an On Hold label. Its follow-ups pause until you make it active again.'), field('Reason (Optional)', note, 'Private. The app never sends this.'),
+    h('h3', {}, 'Remind Me to Check'), dayChips(until, v => { until = v; }, [['In 1 Week', 7], ['In 2 Weeks', 14], ['In 1 Month', 30]], 'No Reminder').el,
+    btn(held(l) ? 'Save' : 'Put On Hold', async () => { const was = held(l); closeSheet(); await setStatus(id, 'hold', { holdNote: note.value.trim() || undefined, holdUntil: until || undefined }); toast(was ? 'Saved.' : 'On hold.' + (until ? ` I will remind you on ${dayText(until)}.`.replace(/on (Today|Tomorrow)/, (_, d) => low(d)) : '')); }), held(l) && btn('Make Active Again', () => { closeSheet(); setStatus(id, 'active'); }, 'soft'), btn('Cancel', closeSheet, 'plain'));
+}
 const sizes = l => { const s = [l.lot && 'LA ' + size('lot', l), l.floor && 'FA ' + size('floor', l)].filter(Boolean).join(', '); return s ? s + ' sqm' : rooms(l); }, sizesOf = l => [l.lot && `Lot ${size('lot', l)} sqm`, l.floor && `Floor ${size('floor', l)} sqm`].filter(Boolean).join(', ');
 
 // ---- pictures ----
@@ -162,19 +183,19 @@ const choose = (options, value, empty) => h('select', {}, empty && h('option', {
 const people = () => h('datalist', { id: 'people' }, Data.list('person').map(p => h('option', { value: p.name })));
 const facts = rows => h('dl', {}, rows.filter(r => r && r[1]).map(([a, b]) => h('div', {}, h('dt', {}, caps(a)), h('dd', {}, b))));
 
-function sheet(...kids) { const s = $('sheet'); s.replaceChildren(...kids); if (!s.open) s.showModal(); }
+function sheet(...kids) { const s = $('sheet'); s.replaceChildren(...kids.flat(9).filter(Boolean)); if (!s.open) s.showModal(); }
 const closeSheet = () => $('sheet').close();
 $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
 
 // ---- Today ----
 // A question list for a listing that was sold or deleted is not shown.
-function tasks() { return Data.list('task').filter(t => !t.done && (!t.ask || (Data.get(t.listing) && active(Data.get(t.listing))))).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))); }
+function tasks() { return Data.list('task').filter(t => !t.done && (!t.ask || (Data.get(t.listing) && active(Data.get(t.listing)))) && (!t.hold || (Data.get(t.listing) && held(Data.get(t.listing))))).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))); }
 function taskRow(t) {
   const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0), asking = t.ask && l;
-  const title = asking ? l.source ? 'Ask ' + l.source : 'Ask About ' + titled(l) : t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.what;
-  const sub = asking ? (l.source ? titled(l) + ': ' : '') + someOf(vital(l).map(g => g[1]), 5) : t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what].filter(Boolean).join(' ');
+  const title = asking ? l.source ? 'Ask ' + l.source : 'Ask About ' + titled(l) : t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.hold && l ? 'Still On Hold? ' + titled(l) : t.what;
+  const sub = asking ? (l.source ? titled(l) + ': ' : '') + someOf(vital(l).map(g => g[1]), 5) : t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what, t.hold && l?.holdNote].filter(Boolean).join(' ');
   return h('li', {}, h('button', { type: 'button', class: 'tick', 'aria-label': 'Done: ' + title, onclick: () => finish(t) }, h('i')),
-    h('button', { type: 'button', class: 'body', onclick: () => asking ? go('ask-' + l.id) : editTask(t) }, h('b', {}, title), h('small', {}, sub)),
+    h('button', { type: 'button', class: 'body', onclick: () => asking ? go('ask-' + l.id) : t.hold && l ? go('l-' + l.id) : editTask(t) }, h('b', {}, title), h('small', {}, sub)),
     h('span', { class: late ? 'late' : 'day' }, t.type === 'viewing' && t.date === inDays(0) ? clock(t.time) || 'Today' : late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date)));
 }
 // ---- What a listing is still missing ----
@@ -242,10 +263,11 @@ function viewAsk(id) {
   const first = n => { const w = (n || '').trim().split(/\s+/); return /^(?:tito|tita|sir|ma['’]?am|mam|kuya|ate|atty|engr|arch|dr|mr|mrs|ms|boss|bro|sis)\.?$/i.test(w[0]) ? w.slice(0, 2).join(' ') : w[0]; };
   const words = () => { const qs = all.filter((_, i) => ticked.has(i)).map(g => g[2]), at = l.village || l.brgy || l.city, what = l.type ? kind(l).toLowerCase().replace('&', 'and') : 'property'; return `Hi${who.value.trim() ? ' ' + first(who.value) : ''}, thank you for sharing the ${what}${at ? ' in ' + at : ''}. I would like to offer it to my ${rents(l) ? 'clients' : 'buyers'}. May I ask ${qs.length > 1 ? 'a few things' : 'one thing'}?\n\n${qs.length > 1 ? qs.map((q, i) => `${i + 1}. ${q}`).join('\n') : qs[0] || ''}\n\nThank you!`; };
   const box = h('textarea', { rows: 14, class: 'msg fitted', 'aria-label': 'Message', oninput: () => { edited = true; } }), draw = () => { if (!edited) box.value = words(); }; draw();
-  const sent = async () => { const d = inDays(2); date.value = d; const now = askTask(id); if (now) await Data.save({ id: now.id, date: d, wait: true }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: d, wait: true }); await Data.save({ id, askedAt: Date.now() }); } const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
+  const sent = async () => { const d = inDays(2); days.show(d); const now = askTask(id); if (now) await Data.save({ id: now.id, date: d, wait: true }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: d, wait: true }); await Data.save({ id, askedAt: Date.now() }); } const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); await sent(); toast('Copied. I will remind you in 2 days if something is still missing.'); } catch { box.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
   const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); await sent(); toast('Shared. I will remind you in 2 days if something is still missing.'); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); } }, 'main', 'send');
-  const date = h('input', { type: 'date', value: t?.date || inDays(1), onchange: async () => { if (!date.value) return; const now = askTask(id); if (now) await Data.save({ id: now.id, date: date.value, wait: true }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: date.value, wait: true }); await Data.save({ id, askedAt: Date.now() }); } toast('I will remind you on ' + low(dayText(date.value)) + '.'); } });
+  const setDay = async day => { const now = askTask(id); if (now) await Data.save({ id: now.id, date: day, wait: true }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: day, wait: true }); await Data.save({ id, askedAt: Date.now(), noAsk: undefined }); } toast(`I will remind you on ${dayText(day)}.`.replace(/on (Today|Tomorrow)/, (_, d) => low(d))); };
+  const days = dayChips(t?.date || '', setDay, [['Tomorrow', 1], ['In 3 Days', 3], ['Next Week', 7]]);
   // Their reply fills the gaps. Nothing changes until you save the ticked ones.
   const reply = h('textarea', { rows: 3, 'aria-label': 'Their reply', placeholder: 'Paste their reply here, like: individual po, kasama na 3%' }), found = h('div', { role: 'status' });
   const fillIn = btn('Fill in the listing', async () => {
@@ -264,12 +286,15 @@ function viewAsk(id) {
     found.replaceChildren(h('h2', {}, 'Found in the reply'), h('ul', { class: 'rows' }, rows.map(([[k, , v], c]) => h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, nameIt(k)), h('small', {}, showIt(k, v) + (l[k] && !['pays', 'other', 'remarks'].includes(k) ? `. It was ${showIt(k, l[k])}.` : ''))))))), checkBox(got.check) || '',
       btn('Save the ticked ones', async e => { e.currentTarget.disabled = true; await Data.save({ id }, now => ({ ...Object.fromEntries(rows.filter(x => x[1].checked).map(([[k, v]]) => [k, v])), check: got.check, raw: [now.raw, 'Reply: ' + said].filter(Boolean).join('\n\n') })); const more = gaps(Data.get(id)); toast(mustAsk(Data.get(id)) ? 'Saved. Still missing: ' + and(more.slice(0, 3).map(g => g[1])) + '.' : 'Saved. Nothing important is missing now.'); history.replaceState(null, '', '#l-' + id); render(); }));
   }, 'soft');
+  const replyBox = h('div', { class: 'reply', hidden: true }, reply, fillIn, found), paste = btn('Paste Their Reply', () => { paste.hidden = true; replyBox.hidden = false; reply.focus(); }, 'soft');
   return [bar('Follow up'), h('p', { class: 'lead' }, titled(l)), field(l.source ? 'Who gave it to you' : 'Who gave it to you? Add a name, or leave it blank', who), people(),
     all.length > 0 ? [h('h2', {}, 'Still Missing'), h('div', { class: 'ticks' }, all.map((g, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ticked.has(i), onchange: e => { e.target.checked ? ticked.add(i) : ticked.delete(i); edited = false; draw(); } }), g[0] === 'check' ? g[2] : caps(g[1].replace(/^the /, ''))))), h('h2', {}, 'Your message'), box, h('div', { class: 'two' }, copy, share)] : h('p', { class: 'mut' }, 'Nothing important is missing.'),
-    h('details', { class: 'reply' }, h('summary', {}, 'They replied'), reply, fillIn, found), field('Remind me on', date),
-    btn('Something else to remember', () => editTask({ type: 'followup', listing: id, person: person(l.source || '')?.id }), 'plain'), (t || (!dismissed(l) && mustAsk(l))) && btn('No need to ask', async () => { const was = l.askedAt; await Data.save({ id, askedAt: was || Date.now(), noAsk: true }); if (t) await Data.save({ id: t.id, done: Date.now() }); toast('Cleared.', 'Undo', async () => { await Data.save({ id, askedAt: was, noAsk: undefined }); if (t) await Data.save({ id: t.id, done: 0 }); }); back(); }, 'plain')];
+    h('h2', {}, 'When They Reply'), h('p', { class: 'mut' }, 'Paste their answer and the app fills in the listing for you.'), paste, replyBox,
+    vital(l).length > 0 && [h('h2', {}, 'Remind Me to Follow Up'), days.el],
+    btn('Add My Own Reminder', () => editTask({ type: 'followup', listing: id, person: person(l.source || '')?.id }), 'plain'), (t || (!dismissed(l) && mustAsk(l))) && [btn('Stop Asking About This', async () => { const was = l.askedAt; await Data.save({ id, askedAt: was || Date.now(), noAsk: true }); if (t) await Data.save({ id: t.id, done: Date.now() }); toast('Cleared.', 'Undo', async () => { await Data.save({ id, askedAt: was, noAsk: undefined }); if (t) await Data.save({ id: t.id, done: 0 }); }); back(); }, 'plain'), h('p', { class: 'mut mid' }, 'This takes it off Today. The missing details still show on the listing.')]];
 }
 async function finish(t) {
+  if (t.hold) return holdSheet(t.listing);
   await Data.save({ id: t.id, done: Date.now() }); if (t.ask && Data.get(t.listing)) await Data.save({ id: t.listing, noAsk: true });
   const p = t.person && Data.get(t.person);
   if (p) await Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: (t.type === 'viewing' ? 'Viewing: ' : 'Followed up: ') + (t.what || 'done') }] }));
@@ -284,7 +309,7 @@ function editTask(t = {}) {
   const what = h('input', { type: 'text', value: t.what || '', placeholder: viewing ? 'Caretaker confirmed' : 'Ask if they are still looking' });
   const who = h('input', { type: 'text', value: t.person ? Data.get(t.person)?.name || '' : '', list: 'people', autocomplete: 'off' });
   const date = h('input', { type: 'date', value: t.date || inDays(viewing ? 0 : 1) }), time = h('input', { type: 'time', value: t.time || '' });
-  const l = choose(listings().filter(x => active(x) || x.id === t.listing).map(x => [x.id, titled(x) + ', ' + cost(x)]), t.listing, 'None');
+  const l = choose(listings().filter(x => listed(x) || x.id === t.listing).map(x => [x.id, titled(x) + ', ' + cost(x)]), t.listing, 'None');
   sheet(h('h2', {}, viewing ? 'Viewing' : 'Follow up'), people(), field('Who', who), field(viewing ? 'Note' : 'What to do', what), field('Date', date), viewing && field('Time', time), field('Listing', l),
     btn('Save', async () => {
       if (!date.value || !(who.value.trim() || what.value.trim() || l.value)) return toast('Add a name or a short note first.');
@@ -328,14 +353,14 @@ let filter = 'All', query = '', picked = null;
 // A few quick choices stay in sight. Everything else is behind Filter, so the row never grows with every new village.
 const QUICK = { All: () => true, Lots: l => l.type === 'Lot', Houses: l => ['House and lot', 'Townhouse'].includes(l.type), Condos: l => l.type === 'Condo' };
 const NONE = { type: '', deal: '', place: '', min: undefined, max: undefined, off: false }; let more = { ...NONE };
-const passes = (l, m = more) => (m.off ? !active(l) : active(l)) && (!m.type || l.type === m.type) && (!m.deal || (m.deal === 'rent' ? rents(l) : sells(l))) && (!m.place || (m.place[0] === 'c' ? l.city : l.village || l.brgy) === m.place.slice(2)) && (![m.min, m.max].some(Boolean) || [m.deal !== 'rent' && sells(l) && l.price, m.deal === 'rent' && l.rent].some(v => v && v >= (m.min || 0) && v <= (m.max || Infinity)));
+const passes = (l, m = more) => (m.off === 'hold' ? held(l) : m.off ? !listed(l) : listed(l)) && (!m.type || l.type === m.type) && (!m.deal || (m.deal === 'rent' ? rents(l) : sells(l))) && (!m.place || (m.place[0] === 'c' ? l.city : l.village || l.brgy) === m.place.slice(2)) && (![m.min, m.max].some(Boolean) || [m.deal !== 'rent' && sells(l) && l.price, m.deal === 'rent' && l.rent].some(v => v && v >= (m.min || 0) && v <= (m.max || Infinity)));
 function filterSheet(done) {
   const m = { ...more }, all = listings(), tally = f => Object.entries(all.reduce((o, l) => { const k = f(l); if (k) o[k] = (o[k] || 0) + 1; return o; }, {})).sort((a, b) => a[0].localeCompare(b[0])), body = h('div');
   const row = (name, key, options) => [h('h3', {}, name), h('div', { class: 'chips wrap' }, options.map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(m[key] === v), onclick: () => { m[key] = v; if (key === 'deal') m.min = m.max = undefined; draw(); } }, n)))];
   const money = (key, name) => { const rent = m.deal === 'rent', i = h('input', { type: 'text', inputmode: 'text', autocomplete: 'off', placeholder: rent ? '90K' : '90M', value: m[key] ? m[key].toLocaleString('en-US') : '', oninput: () => { m[key] = (rent ? Parse.monthly : Parse.amount)(i.value); count(); } }); return field(name, i); };
   const show = btn('', () => { more = m; closeSheet(); done(); }), count = () => { show.lastChild.textContent = `Show ${plural(all.filter(l => QUICK[filter](l) && passes(l, m)).length, 'Listing')}`; };
   const place = () => { const s = choose([...tally(l => l.village || l.brgy).map(([k, n]) => ['a:' + k, `${k} (${n})`]), ...tally(l => l.city).map(([k, n]) => ['c:' + k, `All of ${k} (${n})`])], m.place, 'Anywhere'); s.onchange = () => { m.place = s.value; count(); }; return s; };
-  const draw = () => { body.replaceChildren(...[row('Type', 'type', [['', 'Any'], ...TYPES.map(t => [t, kind({ type: t })])]), row('Listed', 'deal', [['', 'Any'], ['sale', 'For Sale'], ['rent', 'For Rent']]), field('Location', place()), h('div', { class: 'pair' }, money('min', m.deal === 'rent' ? 'Lowest rent' : 'Lowest price'), money('max', m.deal === 'rent' ? 'Highest rent' : 'Highest price')), row('Status', 'off', [[false, 'On the Market'], [true, 'Sold, Rented or Off']])].flat()); count(); };
+  const draw = () => { body.replaceChildren(...[row('Type', 'type', [['', 'Any'], ...TYPES.map(t => [t, kind({ type: t })])]), row('Listed', 'deal', [['', 'Any'], ['sale', 'For Sale'], ['rent', 'For Rent']]), field('Location', place()), h('div', { class: 'pair' }, money('min', m.deal === 'rent' ? 'Lowest rent' : 'Lowest price'), money('max', m.deal === 'rent' ? 'Highest rent' : 'Highest price')), row('Status', 'off', [[false, 'On the Market'], ['hold', 'On Hold'], [true, 'Sold, Rented or Off']])].flat()); count(); };
   draw(); sheet(h('h2', {}, 'Filter'), body, show, btn('Clear filters', () => { more = { ...NONE }; filter = 'All'; closeSheet(); done(); }, 'plain'));
 }
 function viewListings() {
@@ -345,11 +370,11 @@ function viewListings() {
   const draw = () => {
     const all = listings(), quick = Object.keys(QUICK).filter(k => k !== 'Condos' || filter === k || all.some(QUICK.Condos)), m = more;
     // Each filter in use is a chip. Tap it to take it off.
-    const used = [m.type && [kind({ type: m.type }), { type: '' }], m.deal && [m.deal === 'rent' ? 'For Rent' : 'For Sale', { deal: '', min: undefined, max: undefined }], m.place && [m.place.slice(2), { place: '' }], (m.min || m.max) && [[m.min && 'From ' + short(m.min), m.max && (m.min ? 'to ' : 'Up to ') + short(m.max)].filter(Boolean).join(' '), { min: undefined, max: undefined }], m.off && ['Sold, Rented or Off', { off: false }]].filter(Boolean);
+    const used = [m.type && [kind({ type: m.type }), { type: '' }], m.deal && [m.deal === 'rent' ? 'For Rent' : 'For Sale', { deal: '', min: undefined, max: undefined }], m.place && [m.place.slice(2), { place: '' }], (m.min || m.max) && [[m.min && 'From ' + short(m.min), m.max && (m.min ? 'to ' : 'Up to ') + short(m.max)].filter(Boolean).join(' '), { min: undefined, max: undefined }], m.off && [m.off === 'hold' ? 'On Hold' : 'Sold, Rented or Off', { off: false }]].filter(Boolean);
     chipBar.replaceChildren(h('button', { type: 'button', class: 'filter', 'aria-pressed': String(used.length > 0), onclick: () => filterSheet(draw) }, ic('gear'), 'Filter'), ...used.map(([n, o]) => h('button', { type: 'button', class: 'using', 'aria-label': `Remove filter ${n}`, onclick: () => { more = { ...more, ...o }; draw(); } }, n + ' ✕')), ...quick.map(c => h('button', { type: 'button', 'aria-pressed': String(c === filter), onclick: () => { filter = c; draw(); } }, c)));
     const words = Parse.flat(query).split(' ').filter(Boolean);
     const show = all.filter(l => QUICK[filter](l) && passes(l) && words.every(w => Parse.flat([titled(l), kind(l), l.city, tag(l), l.gate, l.guard, l.block, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, cost(l), rents(l) && 'rent lease', l.repairs, l.furnish, l.lot, l.remarks].join(' ')).includes(w)));
-    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, cost(l)), h('span', {}, Data.title(l, tag(l))), h('small', {}, active(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : gone(l)), active(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)))));
+    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, cost(l)), h('span', {}, Data.title(l, tag(l))), held(l) && h('small', { class: 'held' }, 'On Hold'), h('small', {}, listed(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : gone(l)), listed(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)))));
     if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap Add and paste one the way you received it.'));
     foot.replaceChildren(...(picked ? [btn(picked.size ? `Send ${plural(picked.size, 'listing')}` : 'Select the listings to send', () => { if (picked.size) { const ids = [...picked]; picked = null; go('send-' + ids.join(',')); } }), btn('Cancel', () => { picked = null; draw(); }, 'plain')] : []));
     foot.hidden = !picked; select.hidden = !!picked;
@@ -363,18 +388,24 @@ const isPrivate = p => p.look === 'private';
 const setPhoto = (id, photoId, o) => Data.save({ id }, now => ({ photos: (now.photos || []).map(x => x.id === photoId ? { ...x, ...o } : x) }));
 // The one or two points Google AI was not sure about. They stay with the listing until you clear them.
 const checkBox = (list, done, title = 'Please check') => list?.length ? h('div', { class: 'warnbox askbox checks' }, h('div', {}, h('b', {}, caps(title)), list.map(x => h('span', { class: 'odd' }, x))), done && h('div', { class: 'chips' }, h('button', { type: 'button', onclick: done }, 'Done'))) : null;
+let stripOf = null; const photoNow = (id, photoId) => (Data.get(id)?.photos || []).find(x => x.id === photoId) || {};
 function viewListing(id) {
   const l = Data.get(id);
   if (!l) return [bar('Listing'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
   const n = l.photos?.length || 0;
-  const strip = n ? h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => h('div', { class: 'shot' }, h('button', { type: 'button', class: 'star', 'aria-label': `Star photo ${i + 1}`, 'aria-pressed': String(!!p.star), onclick: () => setPhoto(id, p.id, { star: p.star ? undefined : true, look: undefined }) }, p.star ? '★' : '☆'), h('button', { type: 'button', class: 'hush', 'aria-label': `Keep photo ${i + 1} private`, 'aria-pressed': String(isPrivate(p)), onclick: () => setPhoto(id, p.id, { look: isPrivate(p) ? undefined : 'private', star: undefined }) }, isPrivate(p) ? '✓ Private' : 'Private'), h('button', { type: 'button', class: 'view', 'aria-label': `Photo ${i + 1} of ${n}, more choices`, onclick: () => sheet(h('h2', {}, `Photo ${i + 1} of ${n}`), i > 0 && btn('Use as the first photo', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: [...now.photos.filter(x => x.id === p.id), ...now.photos.filter(x => x.id !== p.id)] })); }, 'soft'), btn('This is a document. Keep it private', async () => { closeSheet(); try { await Data.move(id, p.id, 'docs'); toast('Moved to Documents.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'), btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: now.photos.filter(x => x.id !== p.id) })); toast('Removed from the listing.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, photo(p, `Photo ${i + 1} of ${n}`))))) : picture(l, 'hero');
+  const same = JSON.stringify([id, (l.photos || []).map(({ star, look, ...x }) => x)]);
+  // The photos stay put when a star or Private changes: the same row is kept, and only the two buttons are redrawn.
+  const strip = n ? stripOf?.key === same && !stripOf.el.querySelector('.missing') ? stripOf.el : h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => h('div', { class: 'shot' }, h('button', { type: 'button', class: 'star', 'aria-label': `Star photo ${i + 1}`, 'aria-pressed': String(!!p.star), onclick: () => setPhoto(id, p.id, { star: photoNow(id, p.id).star ? undefined : true, look: undefined }) }, p.star ? '★' : '☆'), h('button', { type: 'button', class: 'hush', 'aria-label': `Keep photo ${i + 1} private`, 'aria-pressed': String(isPrivate(p)), onclick: () => setPhoto(id, p.id, { look: isPrivate(photoNow(id, p.id)) ? undefined : 'private', star: undefined }) }, isPrivate(p) ? '✓ Private' : 'Private'), h('button', { type: 'button', class: 'view', 'aria-label': `Photo ${i + 1} of ${n}, more choices`, onclick: () => sheet(h('h2', {}, `Photo ${i + 1} of ${n}`), i > 0 && btn('Use as the first photo', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: [...now.photos.filter(x => x.id === p.id), ...now.photos.filter(x => x.id !== p.id)] })); }, 'soft'), btn('This is a document. Keep it private', async () => { closeSheet(); try { await Data.move(id, p.id, 'docs'); toast('Moved to Documents.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'), btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: now.photos.filter(x => x.id !== p.id) })); toast('Removed from the listing.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, photo(p, `Photo ${i + 1} of ${n}`))))) : picture(l, 'hero');
+  stripOf = n ? { key: same, el: strip } : null;
+  if (n) l.photos.forEach((p, i) => { const [star, hush] = strip.children[i].children; star.setAttribute('aria-pressed', String(!!p.star)); star.textContent = p.star ? '★' : '☆'; hush.setAttribute('aria-pressed', String(isPrivate(p))); hush.textContent = isPrivate(p) ? '✓ Private' : 'Private'; });
   const pays = whoLines(l), then = f => () => { closeSheet(); f(); };
   const more = () => sheet(h('h2', {}, titled(l)), btn('Set a viewing', then(() => editTask({ type: 'viewing', listing: id })), 'soft'),
-    ...(active(l) ? [sells(l) && btn('Mark sold', then(() => Data.save({ id, status: 'sold' })), 'soft'), rents(l) && btn('Mark rented', then(() => Data.save({ id, status: 'rented' })), 'soft'), btn('Off the market', then(() => Data.save({ id, status: 'off' })), 'soft')] : [btn('Put back on the market', then(() => Data.save({ id, status: 'active' })), 'soft')]),
+    ...(listed(l) ? [held(l) ? btn('Make active again', then(() => setStatus(id, 'active')), 'soft') : btn('Put on hold', () => holdSheet(id), 'soft'), sells(l) && btn('Mark sold', then(() => setStatus(id, 'sold')), 'soft'), rents(l) && btn('Mark rented', then(() => setStatus(id, 'rented')), 'soft'), btn('Off the market', then(() => setStatus(id, 'off')), 'soft')] : [btn('Put back on the market', then(() => setStatus(id, 'active')), 'soft')]),
     btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
   const fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l));
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 0 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Star the ones to send first. Mark a facade or gate Private.'),
-    h('h1', { class: 'price' }, cost(l, full)), h('p', { class: 'lead' }, titled(l)), h('p', { class: 'mut under' }, [(l.address || l.block) && fullType(l), (l.village || l.brgy || l.address) && l.city, rents(l) && active(l) && DEALS.find(x => x[0] === l.deal)[1], !active(l) && gone(l)].filter(Boolean).join(', ')),
+    h('h1', { class: 'price' }, cost(l, full)), h('p', { class: 'lead' }, titled(l)), h('p', { class: 'mut under' }, [(l.address || l.block) && fullType(l), (l.village || l.brgy || l.address) && l.city, rents(l) && listed(l) && DEALS.find(x => x[0] === l.deal)[1], !listed(l) && gone(l)].filter(Boolean).join(', ')),
+    held(l) && h('div', { class: 'warnbox onhold' }, h('div', {}, h('b', {}, 'On Hold'), h('span', {}, [l.holdNote, l.holdUntil ? 'Check again ' + low(dayText(l.holdUntil)) : 'No reminder set'].filter(Boolean).join('. ') + '.')), btn('Change', () => holdSheet(id), 'small'), btn('Make Active', () => setStatus(id, 'active'), 'small')),
     checkBox(l.check, () => Data.save({ id, check: undefined })),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
     facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [nameOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
@@ -610,7 +641,7 @@ function form(id, d, waiting) {
   }
   const old = h('div', { hidden: true }, id ? '' : btn('Add these to a listing I already have', () => {
     const finish = l => async () => { closeSheet(); anyway = true; skip?.(); progress(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
-    sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [cost(l), sizesOf(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
+    sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(listed).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [cost(l), sizesOf(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
   }, 'plain'));
   F.type = choose(TYPES.map(t => [t, fullType({ type: t })]), d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
   for (const [k, f] of Object.entries(FIELDS)) CHOICES[k] ? (F[k] = choose([...new Set([...CHOICES[k], ...(d[k] ? [d[k]] : [])])].map(x => [x, caps(x)]), d[k], 'Not stated'), F[k].setAttribute('aria-label', f[0]), F[k].onchange = () => { d[k] = F[k].value; look(); layout(); }) : f[1] && !['lot', 'floor'].includes(k) ? numb(k) : WIDE.includes(k) ? (F[k] = h('textarea', { rows: 1, class: 'line', placeholder: ' ', value: d[k] ?? '', oninput: () => { d[k] = F[k].value; look(); } })) : inp(k);
@@ -847,6 +878,7 @@ async function viewSend(ids) {
     h('div', { class: 'ticks' }, has.map(([k, n, d]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on[k], id: 'part-' + k, disabled: ['each', 'who'].includes(k) && !on.price, onchange: async e => { on[k] = e.target.checked; edited = false; draw(); if (k === 'price') for (const x of ['each', 'who']) if ($('part-' + x)) $('part-' + x).disabled = !on.price; if ((k === 'photos' || k.startsWith('doc-')) && navigator.share) load(); if (d) { kept[k] = on[k]; await Store.set('parts', kept); } } }), (FIELDS[k] && ls.length === 1 ? nameOf(k, ls[0]) : n) + (k === 'photos' ? ` (${count})` : '')))),
     shots.length > 0 && pickBox,
     levels.length > 0 && [h('h2', {}, 'Location'), places],
+    ls.some(held) && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `On Hold: ${ls.filter(held).map(titled).join(', ')}` : 'This listing is on hold'), h('span', { class: 'odd' }, 'You can still send it.'))),
     netOnes.length > 0 && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `${netOnes.map(titled).join(', ')}: net price` : 'This price is net to owner'), h('span', { class: 'odd' }, (ls.length === 1 ? whoText(ls[0]) + '. ' : '') + 'Most buyers prefer to know the gross price.'))),
     ls.filter(l => l.check?.length).map(l => checkBox(l.check, null, ls.length > 1 ? 'Check first: ' + titled(l) : 'Check this before you send')),
     ejsOnes.length > 0 && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `${ejsOnes.map(titled).join(', ')}: EJS` : 'This is an EJS listing'), ejsOnes.map(l => { const buyer = EJS_LINES.filter(k => payOf(l, k) === 'buyer').map(k => PAYS[k]), open = EJS_LINES.filter(k => !payOf(l, k)).map(k => PAYS[k]); return h('span', { class: 'odd' }, [buyer.length && `The buyer pays ${and(buyer)}.`, open.length && `Not stated who pays ${and(open)}.`].filter(Boolean).join(' ')); }), h('span', { class: 'odd' }, 'EJS stays out of the message unless you tick it above.'))),
@@ -903,9 +935,10 @@ function describe(u) {
   if (u.do === 'viewing') return ['Viewing' + (u.who ? ' with ' + u.who : ''), [l && titled(l), u.what, dayText(u.date) + ' ' + clock(u.time)].filter(Boolean).join('. ')];
   if (u.do === 'wants') return ['Update what ' + u.who + ' wants', wantText(u)];
   if (u.do === 'log') return ['Add to ' + u.who + '’s notes', u.text];
-  return [{ price: 'Change the price', rent: 'Change the monthly rent', lastPrice: 'Save the lowest price', status: 'Change the status', remarks: 'Add a private note' }[u.field], `${titled(l)}: ${u.field === 'rent' ? monthly(u.value) : /rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.value}`];
+  return [{ price: 'Change the price', rent: 'Change the monthly rent', lastPrice: 'Save the lowest price', status: 'Change the status', remarks: 'Add a private note' }[u.field], `${titled(l)}: ${u.field === 'rent' ? monthly(u.value) : /rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.field === 'status' ? ({ active: 'Active', hold: 'On Hold', off: 'Off the Market' })[u.value] || caps(u.value) : u.value}`];
 }
 async function apply(u) {
+  if (u.do === 'listing' && u.field === 'status') return setStatus(u.listing, u.value);
   if (u.do === 'listing') return Data.save({ id: u.listing }, o => ({ [u.field]: u.field === 'remarks' && o.remarks ? o.remarks + '. ' + u.value : u.value }));
   const p = await personFor(u.who, 'Buyer');
   if (u.do === 'log') return Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: u.text }] }));
@@ -1056,8 +1089,9 @@ async function render() {
   if (route !== 'listings') picked = null;
   const kids = link ? await VIEWS[route][0](i < 0 ? '' : hash.slice(i + 1)) : viewConnect();
   if (my !== turn) return;
-  const y = scrollY, same = shown === hash; shown = hash;
+  const y = scrollY, same = shown === hash, x = main.querySelector('.strip')?.scrollLeft; shown = hash;
   main.replaceChildren(...kids.flat(9).filter(Boolean)); main.className = link ? route : 'connect'; frame(route); badge(); scrollTo(0, same ? y : 0);
+  const strip = main.querySelector('.strip'); if (strip) strip.scrollLeft = same && x || 0;
 }
 let soon = 0;
 Data.onChange(() => { tidy(); badge(); if (shown === 'settings') $('drive-state')?.replaceChildren(driveState()); if (!live || document.activeElement?.matches('input,textarea') || picked) return; clearTimeout(soon); soon = setTimeout(() => { if (live && !picked) render(); }, 60); });
