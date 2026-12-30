@@ -139,9 +139,9 @@ function photo(p, alt, cls = '') {
 // ---- frame ----
 const TABS = [['today', 'Today', 'today'], ['listings', 'Listings', 'home'], ['add', 'Add', 'plus'], ['buyers', 'People', 'buyer']];
 function frame(route) {
-  const on = { note: 'today', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers' }[route] || route;
+  const on = { note: 'today', ask: 'listings', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers' }[route] || route;
   $('tabs').hidden = !link;
-  $('tabs').replaceChildren(...TABS.map(([r, n, i]) => h('a', { href: '#' + r, class: r === 'add' ? 'plus' : '', 'aria-current': r === on ? 'page' : null }, h('i', {}, ic(i)), n)));
+  $('tabs').replaceChildren(...TABS.map(([r, n, i]) => h('a', { href: '#' + r, class: r === 'add' ? 'plus' : '', 'aria-label': r === 'add' ? n : null, 'aria-current': r === on ? 'page' : null }, h('i', {}, ic(i)), r === 'add' ? h('span', { class: 'word' }, n) : n)));
 }
 function badge() {
   const s = Data.status, b = $('sync');
@@ -161,20 +161,82 @@ const closeSheet = () => $('sheet').close();
 $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
 
 // ---- Today ----
-function tasks() { return Data.list('task').filter(t => !t.done).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))); }
+// A question list for a listing that was sold or deleted is not shown.
+function tasks() { return Data.list('task').filter(t => !t.done && (!t.ask || (Data.get(t.listing) && active(Data.get(t.listing))))).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))); }
 function taskRow(t) {
-  const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0);
-  const title = t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.what;
-  const sub = t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what].filter(Boolean).join(' ');
+  const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0), asking = t.ask && l;
+  const title = asking ? l.source ? 'Ask ' + l.source : 'Ask About ' + titled(l) : t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.what;
+  const sub = asking ? (l.source ? titled(l) + ': ' : '') + and(gaps(l).slice(0, 5).map(g => g[1])) : t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what].filter(Boolean).join(' ');
   return h('li', {}, h('button', { type: 'button', class: 'tick', 'aria-label': 'Done: ' + title, onclick: () => finish(t) }, h('i')),
-    h('button', { type: 'button', class: 'body', onclick: () => editTask(t) }, h('b', {}, title), h('small', {}, sub)),
+    h('button', { type: 'button', class: 'body', onclick: () => asking ? go('ask-' + l.id) : editTask(t) }, h('b', {}, title), h('small', {}, sub)),
     h('span', { class: late ? 'late' : 'day' }, t.type === 'viewing' && t.date === inDays(0) ? clock(t.time) || 'Today' : late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date)));
+}
+// ---- What a listing is still missing ----
+// What buyers ask first, for each type. Each one: a key, a short name, and the question for whoever gave the listing. The ones marked 1 are worth a follow-up by themselves.
+function gaps(l) {
+  const built = l.type && l.type !== 'Lot', home = ['House and lot', 'Townhouse', 'Condo'].includes(l.type), condo = l.type === 'Condo', out = [], add = (on, ...x) => { if (on) out.push(x); };
+  for (const x of l.check || []) { const q = x.match(/^[^?]*\?/)?.[0]; if (q && !/^(?:please check|the message|is [₱\d])/i.test(x)) add(true, 'check', 'one unclear point', q, 1); }
+  add(!l.type, 'type', 'the type', 'What type of property is it?', 1);
+  add(!l.price, 'price', 'the price', 'What is the asking price?', 1);
+  add(!l.village && !l.brgy && !l.address, 'place', 'the location', l.city ? `Where in ${l.city} is it? The village or barangay is enough for now.` : 'Where is it? The village or barangay and the city are enough for now.', 1);
+  add(!l.lot && !condo, 'lot', 'the lot area', 'What is the lot area?', 1);
+  add(built && !l.floor, 'floor', condo ? 'the unit area' : 'the floor area', condo ? 'What is the size of the unit?' : 'What is the floor area, even an estimate?', 1);
+  add(home && !l.beds, 'beds', 'the bedrooms', 'How many bedrooms does it have?', 1);
+  add(home && !l.baths, 'baths', 'the T&B', 'How many toilets and baths does it have?', 1);
+  const tax = !payOf(l, 'sellerTax'), fee = !payOf(l, 'broker'); add(tax || fee, 'pays', 'who pays', tax && fee ? 'Is the price gross or net? I would like to know who pays the CGT or EWT, and if the broker’s fee is already included.' : fee ? 'Is the broker’s fee already included in the price?' : 'Who will pay the CGT or EWT, the seller or the buyer?', 1);
+  add(!l.titleHolder, 'titleHolder', condo ? 'the CCT holder' : 'the TCT holder', `Is the ${condo ? 'CCT' : 'TCT'} under an individual or a corporation?`, 1);
+  add(condo && !l.dues, 'dues', 'the monthly dues', 'How much are the monthly dues?');
+  add(home && !l.cars, 'cars', 'parking', condo ? 'How many parking slots come with it?' : 'How many cars fit in the garage?');
+  add(built && !l.tenants, 'tenants', 'the occupancy', 'Is it vacant now, or is someone living there?');
+  add(!l.photos?.length, 'photos', 'photos', 'Do you have photos I can share with buyers?');
+  return out;
+}
+const mustAsk = l => gaps(l).some(g => g[3]);
+// One follow-up for each listing, never one for each missing detail. It is added once, so clearing it keeps it away.
+async function addAsk(id) {
+  const l = Data.get(id); if (!l || l.askedAt || !active(l) || !mustAsk(l)) return false;
+  await Data.save({ id, askedAt: Date.now() }); await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: inDays(1) }); return true;
+}
+const askTask = id => Data.list('task').find(t => t.ask && !t.done && t.listing === id);
+function viewAsk(id) {
+  const l = Data.get(id); if (!l) return [bar('Follow up'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
+  const all = gaps(l), t = askTask(id), ticked = new Set(all.slice(0, 4).map((_, i) => i)); let edited = false;
+  const who = h('input', { type: 'text', value: l.source || '', list: 'people', autocomplete: 'off', placeholder: 'Name', onchange: async () => { const n = who.value.trim(); await Data.save({ id, source: n || undefined }); draw(); } });
+  const first = n => { const w = (n || '').trim().split(/\s+/); return /^(?:tito|tita|sir|ma['’]?am|mam|kuya|ate|atty|engr|arch|dr|mr|mrs|ms|boss|bro|sis)\.?$/i.test(w[0]) ? w.slice(0, 2).join(' ') : w[0]; };
+  const words = () => { const qs = all.filter((_, i) => ticked.has(i)).map(g => g[2]), at = l.village || l.brgy || l.city, what = l.type ? kind(l).toLowerCase() : 'property'; return `Hi${who.value.trim() ? ' ' + first(who.value) : ''}, thank you for sharing the ${what}${at ? ' in ' + at : ''}. I would like to offer it to my buyers. May I ask ${qs.length > 1 ? 'a few things' : 'one thing'}?\n\n${qs.length > 1 ? qs.map((q, i) => `${i + 1}. ${q}`).join('\n') : qs[0] || ''}\n\nThank you!`; };
+  const box = h('textarea', { rows: 14, class: 'msg', 'aria-label': 'Message', oninput: () => { edited = true; } }), draw = () => { if (!edited) box.value = words(); }; draw();
+  const sent = async () => { const d = inDays(2); date.value = d; const now = askTask(id); if (now) await Data.save({ id: now.id, date: d }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: d }); await Data.save({ id, askedAt: Date.now() }); } const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
+  const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); await sent(); toast('Copied. I will remind you in 2 days if something is still missing.'); } catch { box.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
+  const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); await sent(); toast('Shared. I will remind you in 2 days if something is still missing.'); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); } }, 'main', 'send');
+  const date = h('input', { type: 'date', value: t?.date || inDays(1), onchange: async () => { if (!date.value) return; const now = askTask(id); if (now) await Data.save({ id: now.id, date: date.value }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: date.value }); await Data.save({ id, askedAt: Date.now() }); } toast('I will remind you on ' + low(dayText(date.value)) + '.'); } });
+  // Their reply fills the gaps. Nothing changes until you save the ticked ones.
+  const reply = h('textarea', { rows: 3, 'aria-label': 'Their reply', placeholder: 'Paste their reply here, like: individual po, kasama na 3%' }), found = h('div', { role: 'status' });
+  const fillIn = btn('Fill in the listing', async () => {
+    const said = reply.value.trim(); if (!said) return toast('Paste their reply first.');
+    const asked = all.filter((_, i) => ticked.has(i)).map(g => g[2]), text = `${kind(l) || 'Property'}. Question: ${asked.join(' ')}\nAnswer: ${said}`; let got;
+    fillIn.disabled = true; found.replaceChildren(h('p', { class: 'mut' }, 'Reading the reply…'));
+    try { got = aiKey ? Parse.merge(text, await AI.listing(text, aiKey), said) : Parse.read(said); } catch (e) { got = Parse.read(said); toast(e.message + '. The app read it by itself, so check it closely.'); } fillIn.disabled = false;
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null), news = [];
+    for (const [k, v] of Object.entries(got)) { if (['check', 'priceNote', 'taxKind', 'raw', 'type'].includes(k) && !(k === 'type' && !l.type)) continue;
+      const value = k === 'pays' ? { ...l.pays, ...Object.fromEntries(Object.entries(v).filter(x => x[1] !== 'unknown')) } : ['other', 'remarks'].includes(k) ? [l[k], ...Parse.cutUp(v).filter(x => !Parse.flat(l[k] || '').includes(Parse.flat(x)))].filter(Boolean).join('. ') : v;
+      if (same(value, l[k]) || (k === 'pays' && !Object.keys(value).length)) continue; news.push([k, value, ['other', 'remarks'].includes(k) ? v : value]); }
+    const nameIt = k => ({ price: 'Price', lastPrice: 'Lowest Price', basis: 'Price Is', nego: 'Negotiable', pays: 'Who Pays', titleHolder: 'Whose Name on the Title', titleNote: 'Land Title', remarks: 'Private Notes', village: 'Village', brgy: 'Barangay', city: 'City', address: 'Address', unit: 'Unit', block: 'Block and Lot', type: 'Type', ejs: 'EJS', pin: 'Map' })[k] || (FIELDS[k] ? nameOf(k, l) : k);
+    const showIt = (k, v) => k === 'pays' ? whoText({ ...l, pays: v }) : ['price', 'lastPrice', 'dues'].includes(k) ? full(v) : k === 'basis' ? BASIS[v] : v === true ? 'Yes' : String(v);
+    if (!news.length) return found.replaceChildren(h('p', { class: 'mut' }, 'Nothing new was found in the reply. You can fill it in with Edit.'));
+    const rows = news.map(x => [x, h('input', { type: 'checkbox', checked: true })]);
+    found.replaceChildren(h('h2', {}, 'Found in the reply'), h('ul', { class: 'rows' }, rows.map(([[k, , v], c]) => h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, nameIt(k)), h('small', {}, showIt(k, v) + (l[k] && !['pays', 'other', 'remarks'].includes(k) ? `. It was ${showIt(k, l[k])}.` : ''))))))), checkBox(got.check) || '',
+      btn('Save the ticked ones', async e => { e.currentTarget.disabled = true; await Data.save({ id }, now => ({ ...Object.fromEntries(rows.filter(x => x[1].checked).map(([[k, v]]) => [k, v])), check: got.check, raw: [now.raw, 'Reply: ' + said].filter(Boolean).join('\n\n') })); const more = gaps(Data.get(id)); toast(mustAsk(Data.get(id)) ? 'Saved. Still missing: ' + and(more.slice(0, 3).map(g => g[1])) + '.' : 'Saved. Nothing important is missing now.'); history.replaceState(null, '', '#l-' + id); render(); }));
+  }, 'soft');
+  return [bar('Follow up'), h('p', { class: 'lead' }, titled(l)), field(l.source ? 'Who gave it to you' : 'Who gave it to you? Add a name, or leave it blank', who), people(),
+    all.length > 0 ? [h('h2', {}, 'Still Missing'), h('div', { class: 'ticks' }, all.map((g, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ticked.has(i), onchange: e => { e.target.checked ? ticked.add(i) : ticked.delete(i); edited = false; draw(); } }), g[0] === 'check' ? g[2] : caps(g[1].replace(/^the /, ''))))), h('h2', {}, 'Your message'), box, h('div', { class: 'two' }, copy, share)] : h('p', { class: 'mut' }, 'Nothing important is missing.'),
+    h('details', { class: 'reply' }, h('summary', {}, 'They replied'), reply, fillIn, found), field('Remind me on', date),
+    btn('Something else to remember', () => editTask({ type: 'followup', listing: id, person: person(l.source || '')?.id }), 'plain'), t && btn('No need to ask', async () => { await Data.save({ id: t.id, done: Date.now() }); toast('Cleared.', 'Undo', () => Data.save({ id: t.id, done: 0 })); back(); }, 'plain')];
 }
 async function finish(t) {
   await Data.save({ id: t.id, done: Date.now() });
   const p = t.person && Data.get(t.person);
   if (p) await Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: (t.type === 'viewing' ? 'Viewing: ' : 'Followed up: ') + (t.what || 'done') }] }));
-  const next = n => async () => { closeSheet(); await Data.make('task', { type: 'followup', person: t.person, listing: t.listing, what: t.type === 'viewing' ? 'Ask how the viewing went.' : t.what, date: inDays(n) }); toast('I will remind you ' + (n > 1 ? 'on ' : '') + low(dayText(inDays(n))) + '.'); };
+  const next = n => async () => { closeSheet(); await Data.make('task', { type: 'followup', ask: t.ask, person: t.person, listing: t.listing, what: t.type === 'viewing' ? 'Ask how the viewing went.' : t.what, date: inDays(n) }); toast('I will remind you ' + (n > 1 ? 'on ' : '') + low(dayText(inDays(n))) + '.'); };
   sheet(h('h2', {}, 'Done. When is the next follow-up?'), p && h('p', { class: 'mut' }, p.name),
     h('div', { class: 'choices' }, [['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7], ['Next month', 30]].map(([n, d]) => btn(n, next(d), 'soft'))),
     btn('No more needed', closeSheet, 'plain'),
@@ -252,15 +314,16 @@ function viewListing(id) {
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
     facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [briefOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : k === 'cars' && l.type !== 'Commercial' ? l.cars && String(l.cars) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
       ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open Map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
+    active(l) && mustAsk(l) && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, and(gaps(l).map(g => g[1])).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, l.source ? 'Ask ' + l.source.split(' ')[0] : 'Ask')),
     fit.length > 0 && [h('h2', {}, 'Buyers this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
     documents(l),
     l.sent?.length > 0 && [h('h2', {}, 'Sent to'), facts([...l.sent].reverse().slice(0, 12).map(s => [s.to || 'No name', when(s.at)]))],
-    h('div', { class: 'foot act' }, h('button', { type: 'button', class: 'soft', 'aria-label': 'More', onclick: more }, ic('more')), btn('Follow-up', () => editTask({ type: 'followup', listing: id }), 'soft', 'plus'), btn('Send', () => go('send-' + id), 'main', 'send'))];
+    h('div', { class: 'foot act' }, h('button', { type: 'button', class: 'soft', 'aria-label': 'More', onclick: more }, ic('more')), btn('Follow-up', () => gaps(l).length ? go('ask-' + id) : editTask({ type: 'followup', listing: id, person: person(l.source || '')?.id }), 'soft', 'plus'), btn('Send', () => go('send-' + id), 'main', 'send'))];
 }
 
 // Always asks first, and says exactly what happens.
 function deleteListing(id) {
-  const l = Data.get(id), n = (l.photos || []).length, d = (l.docs || []).length, mine = tasks().filter(t => t.listing === id).length, files = [n && plural(n, 'photo'), d && plural(d, 'document')].filter(Boolean).join(' and ');
+  const l = Data.get(id), n = (l.photos || []).length, d = (l.docs || []).length, mine = tasks().filter(t => t.listing === id && !t.ask).length, files = [n && plural(n, 'photo'), d && plural(d, 'document')].filter(Boolean).join(' and ');
   sheet(h('h2', {}, 'Delete This Listing?'), h('p', {}, h('b', {}, titled(l)), l.price ? ', ' + short(l.price) : ''),
     h('p', { class: 'mut' }, 'It leaves the app on all your devices. ' + (l.folder || files ? `Its Drive folder${files ? `, with ${files},` : ''} goes to the trash in Google Drive. Google keeps it there for 30 days, then deletes it for good. ` : '') + 'Pictures in your Gallery are not touched.' + (mine ? ` ${plural(mine, 'reminder')} about it will stay in Today.` : '')),
     btn('Delete listing', async () => {
@@ -328,8 +391,8 @@ function finishLater(id, reply, raw, before) {
   reply.then(async got => {
     const now = Parse.merge(raw, got); if (!Data.get(id)) return;
     await Data.save({ id }, l => { const o = { check: now.check }; for (const k of new Set([...Object.keys(before), ...Object.keys(now)])) if (k !== 'check' && same(l[k], before[k]) && !same(now[k], before[k])) o[k] = now[k]; return o; });
-    toast('Google AI finished reading ' + titled(Data.get(id)) + '.', 'Look', () => go('l-' + id));
-  }).catch(() => {});
+    await addAsk(id); toast('Google AI finished reading ' + titled(Data.get(id)) + '.', 'Look', () => go('l-' + id));
+  }).catch(() => addAsk(id));
 }
 async function viewAdd() {
   const waiting = (await Store.photos()).filter(p => !p.listing);
@@ -562,7 +625,7 @@ function form(id, d, waiting) {
       const before = F.raw?.value; if (before !== v.raw && !id && (before || '').trim() !== (v.raw || '')) { b.disabled = false; b.lastChild.textContent = 'Save Listing'; return toast('Details were just filled in from a screenshot. Check them, then save.'); }
       const l = id ? await Data.save({ id, ...v }) : await Data.make('listing', { status: 'active', photos: [], ...v });
       const n = waiting.length; if (n) await attachAll(l);
-      if (late) finishLater(l.id, ...late);
+      if (late) finishLater(l.id, ...late); else if (!id) await addAsk(l.id);
       draft = null; toast(n ? `Saved. ${plural(n, 'file')} going to Drive. You can use your phone.` : 'Saved.');
       history.replaceState(null, '', '#l-' + l.id); render();
     }, 'main save'))))];
@@ -863,6 +926,8 @@ function viewAI() {
 
 // Moves listings saved by the first version into the separate address fields, and adds what that version missed.
 function tidy() {
+  // A question list closes by itself once everything important is known.
+  for (const t of Data.list('task')) if (t.ask && !t.done) { const l = Data.get(t.listing); if (l && !mustAsk(l)) Data.save({ id: t.id }, o => o.done ? {} : { done: Date.now(), closed: true }); }
   // Saved details that lost their subject, such as "Can be transformed to 4 cars".
   for (const l of Data.list('listing')) if (l.v === 4) Data.save({ id: l.id }, o => o.v === 4 ? { v: 5, ...(o.other ? { other: Parse.clear(o.other, o) } : {}) } : {});
   for (const l of Data.list('listing')) if (l.gross) Data.save({ id: l.id }, o => o.gross ? { gross: undefined, basis: o.basis || 'gross' } : {});
@@ -890,7 +955,7 @@ function tidy() {
 }
 // ---- routing ----
 let dropFiles = null, turn = 0, shown = '';
-const VIEWS = { aitest: [viewTest], today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewToday, 1], settings: [viewSettings], update: [viewUpdate], ai: [viewAI] };
+const VIEWS = { aitest: [viewTest], ask: [viewAsk], today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewToday, 1], settings: [viewSettings], update: [viewUpdate], ai: [viewAI] };
 async function render() {
   const my = ++turn, hash = location.hash.slice(1) || 'today', i = hash.indexOf('-'), name = i < 0 ? hash : hash.slice(0, i), route = VIEWS[name] ? name : 'today';
   dropFiles = null; shownForm = null; live = link && VIEWS[route][1] ? route : null;

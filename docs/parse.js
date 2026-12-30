@@ -308,8 +308,9 @@ const Parse = (() => {
   const TAGALOG = /\b(?:ang|ng|mga|sa|po|na|yung|ito|yan|pa|kay|si|daw|lang|kasama|sagot|bahala|may|hindi)\b/gi, isTagalog = t => (t.match(TAGALOG) || []).length > 1;
   const SHORT_CITY = { qc: 'Quezon City', sj: 'San Juan', sjc: 'San Juan', manda: 'Mandaluyong', maynila: 'Manila', kyusi: 'Quezon City', paranaque: 'Parañaque', 'las pinas': 'Las Piñas' };
   const comma = n => n.toLocaleString('en-US');
-  function merge(raw, ai) {
-    const r = read(raw), bare = raw.replace(/https?:\/+\S+/gi, ' '), text = ' ' + flat(bare) + ' ', has = new Set([1]), o = {}, flags = [], plainly = !isTagalog(bare) && !/\b(?:except|other than|but not|unless)\b/i.test(bare);
+  // With a reply to questions, the rules only read the reply, so the questions themselves are never taken for facts.
+  function merge(raw, ai, said = raw) {
+    const r = read(said), bare = raw.replace(/https?:\/+\S+/gi, ' '), text = ' ' + flat(bare) + ' ', has = new Set([1]), o = {}, flags = [], plainly = !isTagalog(bare) && !/\b(?:except|other than|but not|unless)\b/i.test(bare);
     const hectares = bare.match(new RegExp(`\\b(\\d+(?:\\.\\d+)?|${Object.keys(WORDS).join('|')})[ -]+(?:hectares?|ektarya)`, 'i')), land = hectares && (WORDS[hectares[1].toLowerCase()] || Number(hectares[1])) * 1e4; if (land) has.add(land);
     for (const m of bare.matchAll(/(\d[\d,]*(?:\.\d+)?)[ \t]*(k\b|m\b|mm\b|mil|million|thousand|ha\b|hectares?|ektarya)?/gi)) { const v = num(m[1]), u = m[2] || ''; has.add(v); if (v < 20 && v % 1) has.add(Math.floor(v)); if (u) has.add(Math.round(v * (/^[kt]/i.test(u) ? 1e3 : /^[he]/i.test(u) ? 1e4 : 1e6))); else if (v >= 1 && v < 1000) has.add(Math.round(v * 1e6)); }
     for (const w in WORDS) if (text.includes(' ' + w + ' ')) has.add(WORDS[w]);
