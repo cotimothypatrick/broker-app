@@ -2,7 +2,7 @@
 const fs = require('fs'), vm = require('vm'), http = require('http'), path = require('path'), crypto = require('crypto');
 module.exports = function google({ version = 2 } = {}) {
   const files = []; let n = 0, rev = 0; const calls = [];
-  const match = (q, f) => { for (const m of q.matchAll(/appProperties has \{ key='(\w+)' and value='([^']+)' \}/g)) if ((f.appProperties || {})[m[1]] !== m[2]) return false; const p = q.match(/'([^']+)' in parents/); return !p || (f.parents || []).includes(p[1]); };
+  const match = (q, f) => { if (f.trashed) return false; for (const m of q.matchAll(/appProperties has \{ key='(\w+)' and value='([^']+)' \}/g)) if ((f.appProperties || {})[m[1]] !== m[2]) return false; const p = q.match(/'([^']+)' in parents/); return !p || (f.parents || []).includes(p[1]); };
   const g = vm.createContext({ console, ScriptApp: { getOAuthToken: () => 'TOKEN2' },
     Drive: { Files: { list: o => ({ files: files.filter(f => match(o.q, f)).reverse().slice(0, o.pageSize) }), create: (m, b) => { const f = { ...m, id: 'f' + ++n, bytes: b && b.bytes, size: b ? String(b.bytes.length) : undefined }; files.push(f); return f; } } },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) }, Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: b => ({ bytes: b }), formatDate: () => 'x' },
@@ -25,6 +25,7 @@ module.exports = function google({ version = 2 } = {}) {
     if (m === 'GET') return !f ? say({}, 404) : u.searchParams.get('alt') === 'media' ? say(f.bytes) : say(f);
     let meta, bytes;
     if (up) { const buf = q.postDataBuffer(), b = q.headers()['content-type'].split('boundary=')[1], parts = []; let i = buf.indexOf('--' + b); while (true) { const j = buf.indexOf('--' + b, i + 5); if (j < 0) break; parts.push(buf.subarray(buf.indexOf('\r\n\r\n', i) + 4, j - 2)); i = j; } meta = JSON.parse(parts[0]); bytes = Buffer.from(parts[1]); } else meta = q.postDataJSON();
+    if (m === 'PATCH' && !up && meta.trashed !== undefined) { if (!f) return say({}, 404); f.trashed = meta.trashed; return say(f); }
     if (m === 'PATCH' && !up) { f.parents = f.parents.filter(x => x !== u.searchParams.get('removeParents')).concat(u.searchParams.get('addParents')); return say(f); }
     if (m === 'PATCH') { Object.assign(f, { bytes, size: String(bytes.length), headRevisionId: 'r' + ++rev }); return say(f); }
     if (meta.id && files.some(x => x.id === meta.id)) return say({}, 409);

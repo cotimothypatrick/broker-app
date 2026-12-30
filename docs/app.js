@@ -151,8 +151,8 @@ $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
 function tasks() { return Data.list('task').filter(t => !t.done).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))); }
 function taskRow(t) {
   const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0);
-  const title = t.type === 'viewing' ? (l ? Data.title(l) : t.what || 'Viewing') : p ? p.name : t.what;
-  const sub = t.type === 'viewing' ? [p && 'With ' + p.name, l && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what].filter(Boolean).join(' ');
+  const title = t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? Data.title(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.what;
+  const sub = t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what].filter(Boolean).join(' ');
   return h('li', {}, h('button', { type: 'button', class: 'tick', 'aria-label': 'Done: ' + title, onclick: () => finish(t) }, h('i')),
     h('button', { type: 'button', class: 'body', onclick: () => editTask(t) }, h('b', {}, title), h('small', {}, sub)),
     h('span', { class: late ? 'late' : 'day' }, t.type === 'viewing' && t.date === inDays(0) ? clock(t.time) || 'Today' : late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date)));
@@ -235,9 +235,20 @@ function viewListing(id) {
     l.raw && h('details', {}, h('summary', {}, 'The message you pasted'), h('p', { class: 'raw' }, l.raw)),
     btn('Set a viewing', () => editTask({ type: 'viewing', listing: id }), 'plain'),
     active(l) ? h('div', { class: 'two' }, btn('Mark sold', () => Data.save({ id, status: 'sold' }), 'soft'), btn('Off the market', () => Data.save({ id, status: 'off' }), 'soft')) : btn('Put back on the market', () => Data.save({ id, status: 'active' }), 'soft'),
+    btn('Delete listing', () => deleteListing(id), 'plain bad'),
     h('div', { class: 'foot two' }, btn('Follow-up', () => editTask({ type: 'followup', listing: id }), 'soft', 'plus'), btn('Send', () => go('send-' + id), 'main', 'send'))];
 }
 
+// Always asks first, and says exactly what happens.
+function deleteListing(id) {
+  const l = Data.get(id), n = (l.photos || []).length, d = (l.docs || []).length, mine = tasks().filter(t => t.listing === id).length, files = [n && plural(n, 'photo'), d && plural(d, 'document')].filter(Boolean).join(' and ');
+  sheet(h('h2', {}, 'Delete This Listing?'), h('p', {}, h('b', {}, Data.title(l)), l.price ? ', ' + short(l.price) : ''),
+    h('p', { class: 'mut' }, 'It leaves the app on all your devices. ' + (l.folder || files ? `Its Drive folder${files ? `, with ${files},` : ''} goes to the trash in Google Drive. Google keeps it there for 30 days, then deletes it for good. ` : '') + 'Pictures in your Gallery are not touched.' + (mine ? ` ${plural(mine, 'reminder')} about it will stay in Today.` : '')),
+    btn('Delete listing', async () => {
+      closeSheet(); await Data.remove(id); if (location.hash === '#l-' + id) { history.replaceState(null, '', '#listings'); render(); }
+      toast('Deleted.', 'Undo', async () => { await Data.restore(id); go('l-' + id); });
+    }, 'main danger'), btn('Cancel', closeSheet, 'plain'));
+}
 // Papers for a listing. They stay out of every message unless ticked when sending.
 const docFiles = f => f.type.startsWith('image/') || f.type === 'application/pdf';
 function documents(l) {

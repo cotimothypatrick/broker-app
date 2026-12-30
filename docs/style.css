@@ -95,3 +95,4 @@ textarea+.main{margin-top:12px}
 .filling .field :is(input,textarea):placeholder-shown,.filling .field select:has(option[value=""]:checked){animation:pulse 1.4s ease-in-out infinite}@keyframes pulse{50%{background:var(--tint)}}
 @media(prefers-reduced-motion:reduce){.spin,.filling .field *{animation:none!important}}
 main>div>details:first-child{margin-top:0;border:0}
+.plain.bad{color:var(--bad)}.main.danger{background:var(--bad);color:var(--bg)}

@@ -40,7 +40,12 @@ const Data = (() => {
     return r;
   }
   const make = (kind, o) => save({ id: crypto.randomUUID(), kind, ...o });
-  const remove = id => save({ id, deleted: true });
+  const remove = id => save({ id, deleted: true, deletedAt: Date.now() });
+  const restore = id => save({ id, deleted: undefined, deletedAt: undefined, restored: Date.now() });
+  // A deleted record stays deleted, even if another device changed it later without knowing. Only Undo brings it back.
+  const gone = (a, b) => !!a?.deletedAt && !b.deleted && a.deletedAt > (b.restored || 0);
+  // For two minutes after deleting, pictures that were not sent yet are kept, so Undo loses nothing.
+  const resting = l => l?.deleted && Date.now() - (l.deletedAt || 0) < 120000;
 
   // ---- Google ----
   async function script(body, to = link) {
@@ -150,6 +155,7 @@ const Data = (() => {
 
   async function sendPhoto(w) {
     const l = recs.get(w.listing), key = w.doc ? 'docs' : 'photos';
+    if (resting(l)) return;
     if (!l || l.deleted || !(l[key] || []).some(p => p.id === w.id)) return Store.removePhoto(w.id);
     let id, size;
     let direct = true;
@@ -172,7 +178,7 @@ const Data = (() => {
   async function sendPhotos() {
     let quick = true; try { await token(); } catch (e) { if (!status.old) throw e; quick = false; }
     // Documents wait for the Google update, because the first script cannot file them apart from photos.
-    const todo = (await Store.photos()).filter(p => p.listing && (quick || !p.doc));
+    const todo = (await Store.photos()).filter(p => p.listing && (quick || !p.doc) && !resting(recs.get(p.listing)));
     status.left = todo.length; if (!todo.length) return;
     changed();
     const go = async w => { await sendPhoto(w); status.left--; changed(); };
@@ -183,6 +189,19 @@ const Data = (() => {
     const errs = [];
     await Promise.all(Array.from({ length: quick ? 5 : 3 }, async () => { while (rest.length) { const w = rest.shift(); try { await go(w); } catch (e) { errs.push(e); } } }));
     if (errs.length) throw errs[0];
+  }
+
+  // The Drive folder of a deleted listing goes to Drive's trash, where it stays for 30 days. Undo takes it out again.
+  async function sendTrash() {
+    for (const l of [...recs.values()].filter(r => r.kind === 'listing' && !!r.deleted !== !!r.trashed)) {
+      const out = !!l.deleted; if (out && !l.deletedAt) continue;
+      try {
+        const folder = l.folder || (await find('folder', l.id))?.id;
+        // Only a folder that belongs to this listing is ever touched.
+        if (folder && (await json('drive/v3/files/' + folder + '?fields=id,appProperties')).appProperties?.folder === l.id) await send('drive/v3/files/' + folder + '?fields=id', 'PATCH', { trashed: out });
+      } catch (e) { if (e.status !== 404 && e.status !== 403) throw e; }
+      await save({ id: l.id, trashed: out || undefined });
+    }
   }
 
   // ---- records ----
@@ -200,7 +219,12 @@ const Data = (() => {
       }
     }
     if (fresh) {
-      const news = remote.filter(r => r.id && r.updated > (recs.get(r.id)?.updated || 0));
+      const news = remote.filter(r => r.id).map(r => {
+        const mine = recs.get(r.id), next = Math.max(r.updated, mine?.updated || 0) + 1;
+        if (mine && gone(mine, r) && r.updated > mine.updated) return { ...r, deleted: true, deletedAt: mine.deletedAt, updated: next };
+        if (mine && gone(r, mine)) return { ...(r.updated > mine.updated ? r : mine), deleted: true, deletedAt: r.deletedAt, updated: r.updated > mine.updated ? r.updated : next };
+        return r.updated > (mine?.updated || 0) ? r : null;
+      }).filter(Boolean);
       if (news.length) { news.forEach(r => recs.set(r.id, r)); await DB.put(news); changed(); }
       const theirs = new Map(remote.map(r => [r.id, r.updated]));
       dirty = behind = [...recs.values()].some(r => r.updated > (theirs.get(r.id) || 0));
@@ -226,8 +250,8 @@ const Data = (() => {
         await reload();
         await sendPhotos();
         try { await token(); } catch (e) { if (!status.old) throw e; }
-        if (!status.old) await sendRecords();
-        status.sync = status.old ? 'old' : 'done'; status.left = (await Store.photos()).filter(p => p.listing).length;
+        if (!status.old) { await sendRecords(); await sendTrash(); if (dirty) await sendRecords(); }
+        status.sync = status.old ? 'old' : 'done'; status.left = (await Store.photos()).filter(p => p.listing && !resting(recs.get(p.listing))).length;
       } catch (e) { status.sync = 'error'; status.error = e.message; }
       running = null; changed();
       if (status.sync === 'error') wake();
@@ -250,7 +274,7 @@ const Data = (() => {
     return l.title || [l.type === 'House and lot' ? 'House and Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property', l.village || l.brgy || l.area || l.city].filter(Boolean).join(', ');
   };
   return {
-    status, save, make, remove, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
+    status, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
     onChange: f => listeners.push(f),
     connect(l) { link = l; pass = null; fileId = null; seen = null; rootAsk = null; ids = []; return l ? sync() : null; },
     async start(l) { link = l; recs = new Map((await DB.all()).map(r => [r.id, r])); if (l && typeof document !== 'undefined') sync(); }, reload,
