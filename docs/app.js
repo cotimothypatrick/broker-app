@@ -283,13 +283,58 @@ $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
 // ---- Today ----
 // A question list for a listing that was sold or deleted is not shown.
 function tasks() { return Data.list('task').filter(t => !t.done && (!t.ask || (Data.get(t.listing) && active(Data.get(t.listing)))) && (!t.fill || Data.get(t.person)) && (!t.lead || leadOn(Data.get(t.lead))) && (!t.hold || (Data.get(t.listing) && held(Data.get(t.listing))))).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))); }
-function taskRow(t) {
+const taskRow = t => row(taskItem(t));
+// Everything in Today is one kind of row: a circle to finish it, and a tap to open it with the message already written.
+const row = x => h('li', {}, h('button', { type: 'button', class: 'tick', 'aria-label': 'Done: ' + x.title, onclick: x.tick }, h('i')), h('button', { type: 'button', class: 'body', onclick: x.open }, h('b', {}, x.title), h('small', {}, x.sub)), x.day && h('span', { class: x.late ? 'late' : 'day' }, x.day));
+// Asking puts the listing away for two days. It comes back only if something important is still missing.
+async function askLater(id, date) {
+  const t = askTask(id), was = t && { date: t.date, wait: t.wait }, l = Data.get(id), asked = l.askedAt;
+  const made = t ? await Data.save({ id: t.id, date, wait: true }) : await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date, wait: true });
+  if (!t) await Data.save({ id, askedAt: Date.now(), noAsk: undefined });
+  return async () => { if (t) return Data.save({ id: t.id, ...was }); await Data.remove(made.id); await Data.save({ id, askedAt: asked }); };
+}
+const askItem = (l, day = '') => ({ title: l.source ? 'Ask ' + l.source : 'Ask About ' + titled(l), sub: (l.source ? titled(l) + ': ' : 'Needs ') + someOf(vital(l).map(g => g[1])) + '.', day, late: false, act: 'See the Message', open: () => go('ask-' + l.id), tick: async () => { const undo = await askLater(l.id, inDays(2)); toast('Asked. I will check again in 2 days.', 'Undo', undo); } });
+const quietItem = p => ({ title: 'Check In With ' + p.name, sub: `${p.role}. Last contact ${low(when(p.last || p.created))}.`, act: 'See the Message', open: () => writeTo(p), tick: async () => { const was = p.last; await Data.save({ id: p.id, last: Date.now() }); toast('Done.', 'Undo', () => Data.save({ id: p.id, last: was })); } });
+function taskItem(t) {
   const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0), asking = t.ask && l, lead = t.lead && Data.get(t.lead);
   const title = lead ? 'Follow Up With ' + (p?.name || leadName(lead)) : t.fill ? `Complete ${p.name}’s Details` : asking ? l.source ? 'Ask ' + l.source : 'Ask About ' + titled(l) : t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.hold && l ? 'Still On Hold? ' + titled(l) : t.what;
   const sub = lead ? [titled(l), lead.broker && leadName(lead), lead.stage, lead.note].filter(Boolean).join('. ') + '.' : t.fill ? 'Add ' + and([!p.phone && 'a mobile number', !p.via && 'where you talk', p.role === 'Other' && 'if they are a broker or client'].filter(Boolean)) + '.' : asking ? (l.source ? titled(l) + ': ' : '') + someOf(vital(l).map(g => g[1]), 5) : t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what, t.hold ? l?.holdNote : t.type !== 'viewing' && t.listing && Data.any(t.listing) && !(t.what || '').includes(titled(Data.any(t.listing))) && 'About ' + titled(Data.any(t.listing)) + '.'].filter(Boolean).map(x => t.hold ? x : x.replace(/[^.?!]$/, '$&.')).join(' ');
-  return h('li', {}, h('button', { type: 'button', class: 'tick', 'aria-label': 'Done: ' + title, onclick: () => finish(t) }, h('i')),
-    h('button', { type: 'button', class: 'body', onclick: () => lead ? editLead(lead) : asking ? go('ask-' + l.id) : t.hold && l ? go('l-' + l.id) : t.fill ? go('pe-' + t.person) : editTask(t) }, h('b', {}, title), h('small', {}, sub)),
-    h('span', { class: late ? 'late' : 'day' }, t.type === 'viewing' && t.date === inDays(0) ? clock(t.time) || 'Today' : late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date)));
+  const talk = p && !t.hold && !t.fill, day = t.type === 'viewing' && t.date === inDays(0) ? clock(t.time) || 'Today' : late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date);
+  if (asking) return askItem(l, t.date > inDays(0) ? dayText(t.date) : '');
+  return { title, sub: [sub, t.told && t.type === 'viewing' && 'Message sent.'].filter(Boolean).join(' '), day, late, tick: () => finish(t), open: () => talk ? writeTo(p, t) : lead ? editLead(lead) : t.hold && l ? go('l-' + l.id) : t.fill ? go('pe-' + t.person) : editTask(t), act: talk ? t.told && t.type === 'viewing' ? '' : 'See the Message' : t.fill ? 'Add the Details' : t.hold ? 'Open the Listing' : '',
+    rank: t.type === 'viewing' ? (t.told ? 4 : late ? 1 : 0) : lead?.stage === 'Offered' ? 2 : t.fill ? 8 : t.hold ? 5 : 3, at: t.date + (t.time || '') };
+}
+// ---- A message for each to-do ----
+// Written from what the app already knows. The place is the village or barangay, never the exact address.
+const first = n => { const w = (n || '').trim().split(/\s+/); return /^(?:tito|tita|sir|ma['’]?am|mam|kuya|ate|atty|engr|arch|dr|mr|mrs|ms|boss|bro|sis)\.?$/i.test(w[0]) ? w.slice(0, 2).join(' ') : w[0]; };
+const spot = l => { const at = l.village || l.brgy || l.city; return `the ${l.type ? kind(l).toLowerCase().replace('&', 'and') : 'property'}${at ? ' in ' + at : ''}`; };
+function draftFor(p, t) {
+  const l = t?.listing && Data.any(t.listing), lead = t?.lead && Data.get(t.lead), broker = lead ? !!lead.broker : p.role === 'Cobroker', it = l ? spot(l) : '';
+  const say = () => {
+    if (t?.type === 'viewing' && t.date >= inDays(0)) return `Just confirming our viewing${it && ' of ' + it} ${/^(?:Today|Tomorrow)$/.test(dayText(t.date)) ? low(dayText(t.date)) : 'on ' + dayText(t.date)}${t.time ? ' at ' + clock(t.time) : ''}. See you there!`;
+    if (t?.type === 'viewing' || /how the viewing went/i.test(t?.what || '')) return broker ? `Thank you for the viewing${it && ' of ' + it}. How did your buyer find it?` : `Thank you for viewing ${it || 'the property'}. How did you find it?`;
+    if (lead?.stage === 'Offered') return `I am following up on ${broker ? 'your buyer’s' : 'your'} offer for ${it}. Is there any update?`;
+    if (lead && broker) return `I am following up on ${it}. Is your ${l && !sells(l) ? 'client' : 'buyer'} still interested, or is there anything I can check for them?`;
+    if (lead) return `I am following up on ${it}. Are you still interested? ${lead.stage === 'Viewing' ? 'If you have any questions, I can check them for you.' : 'I can answer questions or arrange a viewing.'}`;
+    if (t) return it ? `I am following up on ${it}.` : 'I am just following up.';
+    const w = p.wants || {};
+    if (p.role === 'Buyer') return `Are you still looking for ${w.types?.length === 1 ? 'a ' + kind({ type: w.types[0] }).toLowerCase().replace('&', 'and') : 'a property'}${w.areas ? ' in ' + w.areas : ''}? I can send you options that fit.`;
+    if (p.role === 'Owner') return 'I am checking in about your property. Is it still available, and is the price still the same?';
+    return 'I hope you are well. If you or anyone you know needs help with a property, just message me.';
+  };
+  return `Hi ${first(p.name)}, good day! ${say()}`;
+}
+// Opens a to-do that needs a message. You read it, change it if you like, and send it yourself.
+function writeTo(p, t) {
+  const box = h('textarea', { rows: 4, class: 'note-msg', 'aria-label': 'Message' }), viewing = t?.type === 'viewing', lead = t?.lead && Data.get(t.lead), name = viewing ? 'Viewing' : 'Reminder'; box.value = draftFor(p, t);
+  const fit = !t && p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [], then = f => () => { closeSheet(); f(); };
+  const sent = async () => { closeSheet(); if (viewing && t.date >= inDays(0)) { await Data.save({ id: t.id, told: true }); await Data.save({ id: p.id, last: Date.now() }); return; } if (t) return finish(Data.get(t.id)); await Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: 'Checked in.' }] })); };
+  const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); } catch { box.select(); return toast('Press and hold the message to copy it.'); } await sent(); toast('Copied. Paste it in your chat.'); }, navigator.share ? 'soft' : 'main', 'copy');
+  const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); return; } await sent(); }, 'main', 'send');
+  const about = t && taskItem(t);
+  sheet(h('h2', { tabindex: -1, autofocus: true }, 'Message ' + p.name), about && h('p', { class: 'mut' }, viewing ? about.title : about.sub), box, h('div', { class: 'two' }, copy, share),
+    fit.length > 0 && btn(`Send ${plural(fit.length, 'listing')} That Fit`, then(() => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }), 'plain'),
+    lead ? btn('Stage and Reminder', then(() => editLead(lead)), 'plain') : t ? btn('Edit ' + name, then(() => editTask(t)), 'plain') : btn('Open in People', then(() => go('p-' + p.id)), 'plain'), btn('Cancel', closeSheet, 'plain'));
 }
 // ---- What a listing is still missing ----
 // What buyers ask first, for each type. Each one: a key, a short name, and the question for whoever gave the listing. The ones marked 1 are worth a follow-up by themselves.
@@ -358,13 +403,12 @@ function viewAsk(id) {
   const all = gaps(l), t = askTask(id), ticked = new Set(all.map((g, i) => g[3] ? i : -1).filter(i => i >= 0).slice(0, 4)); let edited = false;
   const who = h('input', { type: 'text', value: l.source || '', 'data-people': 'on', autocomplete: 'off', placeholder: 'Name', onchange: async () => { const n = who.value.trim(); const g = !l.giver && giverOf(person(n)), via = !l.via && person(n)?.via; await Data.save({ id, source: n || undefined, ...(g ? { giver: g } : {}), ...(via ? { via } : {}) }); g ? render() : draw(); await addGiver(id); } });
   const role = h('div', { class: 'chips giver', role: 'group', 'aria-label': 'Broker or client' }, [...GIVERS, ''].map(g => h('button', { type: 'button', 'aria-pressed': String((l.giver || '') === g), onclick: async () => { await setRole(await Data.save({ id, giver: g || undefined })); render(); } }, g || 'Not Stated')));
-  const first = n => { const w = (n || '').trim().split(/\s+/); return /^(?:tito|tita|sir|ma['’]?am|mam|kuya|ate|atty|engr|arch|dr|mr|mrs|ms|boss|bro|sis)\.?$/i.test(w[0]) ? w.slice(0, 2).join(' ') : w[0]; };
   const words = () => { const qs = all.filter((_, i) => ticked.has(i)).map(g => g[2]), at = l.village || l.brgy || l.city, what = l.type ? kind(l).toLowerCase().replace('&', 'and') : 'property'; return `Hi${who.value.trim() ? ' ' + first(who.value) : ''}, thank you for ${l.giver === 'Client' ? `telling me about your ${what}` : `sharing the ${what}`}${at ? ' in ' + at : ''}. I would like to offer it to my ${rents(l) ? 'clients' : 'buyers'}. May I ask ${qs.length > 1 ? 'a few things' : 'one thing'}?\n\n${qs.length > 1 ? qs.map((q, i) => `${i + 1}. ${q}`).join('\n') : qs[0] || ''}\n\nThank you!`; };
   const box = h('textarea', { rows: 14, class: 'msg fitted', 'aria-label': 'Message', oninput: () => { edited = true; } }), draw = () => { if (!edited) box.value = words(); }; draw();
-  const sent = async () => { const d = inDays(2); days.show(d); const now = askTask(id); if (now) await Data.save({ id: now.id, date: d, wait: true }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: d, wait: true }); await Data.save({ id, askedAt: Date.now() }); } const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
+  const sent = async () => { const d = inDays(2); days.show(d); await askLater(id, d); const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); await sent(); toast('Copied. I will remind you in 2 days if something is still missing.'); } catch { box.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
   const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); await sent(); toast('Shared. I will remind you in 2 days if something is still missing.'); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); } }, 'main', 'send');
-  const setDay = async day => { const now = askTask(id); if (now) await Data.save({ id: now.id, date: day, wait: true }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: day, wait: true }); await Data.save({ id, askedAt: Date.now(), noAsk: undefined }); } toast(remindText(day)); };
+  const setDay = async day => { await askLater(id, day); toast(remindText(day)); };
   const days = dayChips(t?.date || '', setDay, [['Tomorrow', 1], ['In 3 Days', 3], ['Next Week', 7]]);
   // Their reply fills the gaps. Nothing changes until you save the ticked ones.
   const reply = h('textarea', { rows: 3, 'aria-label': 'Their reply', placeholder: 'Paste their reply here, like: individual po, kasama na 3%' }), found = h('div', { role: 'status' });
@@ -442,7 +486,7 @@ function sentTo(l) {
   const edit = s => { const who = h('input', { type: 'text', value: s.to || '', 'data-people': 'on', autocomplete: 'off', placeholder: 'Name or group' });
     sheet(h('h2', { tabindex: -1, autofocus: true }, 'Sent ' + stamp(s.at)), field('Sent To', who), s.to && btn('Add as a Buyer', () => editLead({ listing: l.id, name: s.to }), 'soft'), btn('Save', async () => { closeSheet(); await change(s.at, x => [{ ...x, to: who.value.trim() }]); toast('Saved.'); }),
       btn('Remove From the List', async () => { closeSheet(); await change(s.at, () => []); toast('Removed.', 'Undo', () => Data.save({ id: l.id }, now => ({ sent: [...(now.sent || []), s].sort((a, b) => a.at - b.at) }))); }, 'plain bad'), btn('Cancel', closeSheet, 'plain')); };
-  return [h('h2', {}, 'Sent To'), h('ul', { class: 'rows' }, show.map(s => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => edit(s) }, h('b', { class: s.to ? '' : 'mut' }, s.to || 'No Name'), h('small', {}, stamp(s.at))), h('button', { type: 'button', class: 'small', 'aria-label': `Edit ${s.to || 'No Name'}, ${stamp(s.at)}`, onclick: () => edit(s) }, 'Edit')))),
+  return [h('ul', { class: 'rows' }, show.map(s => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => edit(s) }, h('b', { class: s.to ? '' : 'mut' }, s.to || 'No Name'), h('small', {}, stamp(s.at))), h('button', { type: 'button', class: 'small', 'aria-label': `Edit ${s.to || 'No Name'}, ${stamp(s.at)}`, onclick: () => edit(s) }, 'Edit')))),
     show.length < all.length && btn(`Show All ${all.length}`, () => { allSent = l.id; render(); }, 'plain')];
 }
 function quiet() {
@@ -455,24 +499,17 @@ const dismissed = l => !!l.noAsk || (!!l.askedAt && !Data.list('task').some(t =>
 function toAsk() {
   return listings().filter(l => active(l) && mustAsk(l)).map(l => [l, askTask(l.id)]).filter(([l, t]) => t ? !t.wait || t.date <= inDays(0) : !dismissed(l)).sort((a, b) => !!b[1]?.wait - !!a[1]?.wait);
 }
-let allAsks = false;
-function askCards() {
-  const list = toAsk(), show = allAsks || list.length < 5 ? list : list.slice(0, 3); if (!list.length) return [];
-  return [h('h2', {}, 'Still Missing', h('small', {}, plural(list.length, 'listing'))), h('div', { class: 'asks' }, show.map(([l, t]) => { const g = vital(l).map(x => x[1]);
-    return h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + l.id) }, picture(l), h('span', {}, h('b', {}, titled(l)), h('small', {}, (l.source ? 'Ask ' + l.source + ': ' : 'Ask about ') + someOf(g)), t?.wait && h('small', { class: 'late' }, 'No reply saved yet'))); })),
-    show.length < list.length && btn(`Show all ${list.length}`, () => { allAsks = true; render(); }, 'plain')];
-}
+// One list for the whole day, the most important first: viewings, offers, follow-ups, then what listings still need. The first one stands out, so there is always one next step.
+const LIMIT = 8; let allToday = false;
 function viewToday() {
-  const cards = new Set(toAsk().map(x => x[1]?.id)), all = tasks().filter(t => !cards.has(t.id)), now = inDays(0), f = all.filter(t => t.type !== 'viewing'), due = f.filter(t => t.date <= now), soon = f.filter(t => t.date > now).slice(0, 5), v = all.filter(t => t.type === 'viewing').slice(0, 8), q = quiet();
-  const sec = (title, note, rows) => rows.length ? [h('h2', {}, title, h('small', {}, note)), h('ul', { class: 'rows' }, rows)] : [];
+  const asks = toAsk(), asked = new Set(asks.map(x => x[1]?.id)), mine = tasks().filter(t => !asked.has(t.id)), now = inDays(0);
+  const list = [...mine.filter(t => t.date <= now).map(taskItem), ...quiet().map(p => ({ ...quietItem(p), rank: 6 })), ...asks.map(([l, t]) => ({ ...askItem(l, t?.wait ? 'No Reply' : ''), late: !!t?.wait, rank: t?.wait ? 5 : 7 }))].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || (a.at || '').localeCompare(b.at || '') || a.i - b.i);
+  const soon = mine.filter(t => t.date > now), [next, ...rest] = list, show = allToday ? rest : rest.slice(0, LIMIT);
   return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head('Today', iconBtn('gear', 'Settings', () => go('settings'))),
-    sec('Viewings', '', v.map(taskRow)),
-    sec('Reminders', due.length ? due.length + ' left' : '', due.map(taskRow)),
-    askCards(),
-    !due.length && !cards.size && h('p', { class: 'mut' }, f.length ? 'Nothing left for today.' : 'Nothing to do yet. Reminders, viewings and missing details show here.'),
-    sec('Coming up', '', soon.map(taskRow)),
-    sec('Going quiet', '', q.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => editTask({ type: 'followup', person: p.id, date: now }) }, h('b', {}, p.name), h('small', {}, `${p.role}. Last contact ${low(when(p.last || p.created))}.`)), h('span', { class: 'day' }, 'Remind Me')))),
-    h('div', { class: 'two' }, btn('Reminder', () => editTask({ type: 'followup' }), 'soft', 'plus'), btn('Viewing', () => editTask({ type: 'viewing' }), 'soft', 'plus')), h('div', { class: 'dock' }, noteCard())];
+    next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.open)) : h('p', { class: 'mut' }, soon.length || listings().length ? 'All done for today.' : 'Nothing to do yet. Tap + to add your first listing.'),
+    rest.length > 0 && [h('h2', {}, 'After That', h('small', {}, String(rest.length))), h('ul', { class: 'rows' }, show.map(row))], show.length < rest.length && btn(`Show ${rest.length - show.length} More`, () => { allToday = true; render(); }, 'plain'),
+    soon.length > 0 && fold('Coming up', soon.length, h('ul', { class: 'rows' }, soon.map(taskRow))),
+    h('div', { class: 'dock' }, noteCard())];
 }
 
 // ---- Listings ----
@@ -516,6 +553,8 @@ const setPhoto = (id, photoId, o) => Data.save({ id }, now => ({ photos: (now.ph
 // The one or two points Google AI was not sure about. They stay with the listing until you clear them.
 const checkBox = (list, done, title = 'Please check') => list?.length ? h('div', { class: 'warnbox askbox checks' }, h('div', {}, h('b', {}, caps(title)), list.map(x => h('span', { class: 'odd' }, x))), done && h('div', { class: 'chips' }, h('button', { type: 'button', onclick: done }, 'Done'))) : null;
 let stripOf = null; const photoNow = (id, photoId) => (Data.get(id)?.photos || []).find(x => x.id === photoId) || {};
+// Details that are good to have but not needed at a glance.
+const fold = (name, count, ...kids) => h('details', { class: 'fold' }, h('summary', {}, caps(name), count ? h('small', {}, String(count)) : ''), kids);
 function viewListing(id) {
   const l = Data.get(id);
   if (!l) return [bar('Listing'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
@@ -526,24 +565,25 @@ function viewListing(id) {
   stripOf = n ? { key: same, el: strip } : null;
   if (n) l.photos.forEach((p, i) => { const [star, hush] = strip.children[i].children; star.setAttribute('aria-pressed', String(!!p.star)); star.textContent = p.star ? '★' : '☆'; hush.setAttribute('aria-pressed', String(isPrivate(p))); hush.textContent = isPrivate(p) ? '✓ Private' : 'Private'; });
   const pays = whoLines(l), then = f => () => { closeSheet(); f(); };
-  const more = () => sheet(h('h2', {}, titled(l)), btn('Set a viewing', then(() => editTask({ type: 'viewing', listing: id })), 'soft'),
+  const more = () => sheet(h('h2', {}, titled(l)), btn('Set a reminder', then(() => editTask({ type: 'followup', listing: id })), 'soft'), btn('Set a viewing', then(() => editTask({ type: 'viewing', listing: id })), 'soft'),
     listed(l) && gaps(l).length > 0 && btn('Ask for Missing Details', then(() => go('ask-' + id)), 'soft'),
     ...(listed(l) ? [held(l) ? btn('Make active again', then(() => setStatus(id, 'active')), 'soft') : btn('Put on hold', () => holdSheet(id), 'soft'), sells(l) && btn('Mark sold', then(() => setStatus(id, 'sold')), 'soft'), rents(l) && btn('Mark rented', then(() => setStatus(id, 'rented')), 'soft'), btn('Off the market', then(() => setStatus(id, 'off')), 'soft')] : [btn('Put back on the market', then(() => setStatus(id, 'active')), 'soft')]),
     btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
   const leads = leadsOf(x => x.listing === id), fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l) && !leads.some(x => x.person === p.id));
-  return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 0 && h('small', { class: 'mut' }, plural(n, 'photo') + (n > 1 ? '. Tap a photo to make it the cover.' : '.') + ' Star the ones to send first. Mark a facade or gate Private.'),
+  return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 0 && h('small', { class: 'mut' }, plural(n, 'photo') + (n > 1 ? '. Tap a photo to make it the cover.' : '.') ),
     h('h1', { class: 'price' }, cost(l, full)), h('p', { class: 'lead' }, titled(l)), h('p', { class: 'mut under' }, [(l.address || l.block) && fullType(l), (l.village || l.brgy || l.address) && l.city, rents(l) && listed(l) && DEALS.find(x => x[0] === l.deal)[1], !listed(l) && gone(l)].filter(Boolean).join(', ')),
     held(l) && h('div', { class: 'warnbox onhold' }, h('div', {}, h('b', {}, 'On Hold'), h('span', {}, [l.holdNote, l.holdUntil ? 'Check again ' + low(dayText(l.holdUntil)) : 'No reminder set'].filter(Boolean).join('. ') + '.')), btn('Change', () => holdSheet(id), 'small'), btn('Make Active', () => setStatus(id, 'active'), 'small')),
     checkBox(l.check, () => Data.save({ id, check: undefined })),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
-    facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [nameOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['House number', l.house], ['Street', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source || l.giver, l.source && l.giver && `(${l.giver})`, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Note', l.landOnly && 'Lot Value Only'], ['Private notes', l.remarks],
-      ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open Map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
+    h('p', { class: 'keys' }, [sizesOf(l), [rooms(l), l.basis !== 'mixed' && BASIS[l.basis]].filter(Boolean).join(' · ')].filter(Boolean).map(x => h('span', {}, x))),
     active(l) && mustAsk(l) && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, someOf(vital(l).map(g => g[1]), 6).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, l.source ? 'Ask ' + l.source.split(' ')[0] : 'Ask')),
     fit.length > 0 && [h('h2', {}, sells(l) ? 'Buyers this may fit' : 'Clients this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
-    h('h2', {}, sells(l) ? 'Buyers' : 'Clients', leads.length > 0 && h('small', {}, String(leads.length))), leads.length > 0 && h('ul', { class: 'rows' }, leads.map(x => leadRow(x))), h('p', { class: 'mut' }, 'Private. Names here are never sent.'), btn(sells(l) ? 'Add a Buyer' : 'Add a Client', () => editLead({ listing: id }), 'soft', 'plus'),
+    h('h2', {}, sells(l) ? 'Buyers' : 'Clients', leads.length > 0 && h('small', {}, String(leads.length))), leads.length > 0 && h('ul', { class: 'rows' }, leads.map(x => leadRow(x))), btn(sells(l) ? 'Add a Buyer' : 'Add a Client', () => editLead({ listing: id }), 'plain add', 'plus'),
+    fold('All details', 0, facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [nameOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['House number', l.house], ['Street', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source || l.giver, l.source && l.giver && `(${l.giver})`, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Note', l.landOnly && 'Lot Value Only'], ['Private notes', l.remarks],
+      ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open Map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]])),
     documents(l),
-    sentTo(l),
-    h('div', { class: 'foot act' }, h('button', { type: 'button', class: 'soft', 'aria-label': 'More', onclick: more }, ic('more')), btn('Reminder', () => editTask({ type: 'followup', listing: id }), 'soft', 'plus'), btn('Send', () => go('send-' + id), 'main', 'send'))];
+    l.sent?.length > 0 && fold('Sent to', l.sent.length, sentTo(l)),
+    h('div', { class: 'foot act' }, h('button', { type: 'button', class: 'soft', 'aria-label': 'More', onclick: more }, ic('more')), btn('Send', () => go('send-' + id), 'main', 'send'))];
 }
 
 // Always asks first, and says exactly what happens.
@@ -578,8 +618,8 @@ function documents(l) {
   };
   // Chat screenshots sit with the message they came from, so Documents holds only papers.
   const chats = (l.docs || []).filter(isChat), papers = (l.docs || []).filter(d => !isChat(d)), rows = a => a.length > 0 && h('ul', { class: 'rows docs' }, a.map(row));
-  return [h('h2', {}, 'Documents'), h('p', { class: 'mut' }, 'Titles and other papers. Private unless you tick them when sending.'), rows(papers), pick,
-    (l.raw || chats.length > 0) && h('details', { class: 'source' }, h('summary', {}, 'Original message', chats.length > 0 && h('small', { class: 'mut' }, plural(chats.length, 'screenshot'))), l.raw && h('p', { class: 'raw' }, l.raw), rows(chats))];
+  const box = fold('Documents', papers.length, h('p', { class: 'mut' }, 'Private unless you tick them when sending.'), rows(papers), pick); if (papers.some(d => d.check)) box.open = true;
+  return [box, (l.raw || chats.length > 0) && h('details', { class: 'source fold' }, h('summary', {}, 'Original message', chats.length > 0 && h('small', { class: 'mut' }, plural(chats.length, 'screenshot'))), l.raw && h('p', { class: 'raw' }, l.raw), rows(chats))];
 }
 
 // ---- adding pictures and files ----
@@ -1108,7 +1148,7 @@ async function apply(u) {
 let noteBox = null;
 function noteCard() {
   if (noteBox) return noteBox;
-  const box = h('textarea', { rows: 1, value: noteText, placeholder: 'Type a note, like: marco liked the san juan house, call him fri', 'aria-label': 'Note', oninput: () => { noteText = box.value; tools.hidden = !noteText.trim(); } }), out = h('div', { role: 'status' });
+  const box = h('textarea', { rows: 1, value: noteText, placeholder: 'What just happened?', 'aria-label': 'Note', oninput: () => { noteText = box.value; tools.hidden = !noteText.trim(); } }), out = h('div', { role: 'status' });
   const tools = h('div', { hidden: !noteText.trim() }), clear = () => { noteText = box.value = ''; tools.hidden = true; out.replaceChildren(); document.activeElement?.blur(); };
   const suggest = ups => {
     if (!ups.length) return out.replaceChildren(h('p', { class: 'mut' }, 'Nothing to update was found. Try adding a name or a date.'));
@@ -1127,7 +1167,7 @@ function noteCard() {
   tools.append(run, btn('Save as a Reminder for Tomorrow', async () => { if (!noteText.trim()) return toast('Type a note first.'); await Data.make('task', { type: 'followup', person: '', what: noteText.trim(), date: inDays(1) }); clear(); toast('Saved for tomorrow.'); render(); }, 'plain'),
     h('details', {}, h('summary', {}, 'Use Claude instead'), h('p', { class: 'mut' }, 'Copy, paste into Claude, then paste its answer back here. The copy includes the names of your people and listings.'),
       btn('Copy for Claude', async () => { if (!noteText.trim()) return toast('Type a note first.'); try { await navigator.clipboard.writeText(AI.prompt(noteText)); toast('Copied. Paste it into Claude.'); } catch { toast('Copying was blocked here.'); } }, 'soft', 'copy'), answer, btn('Read the answer', () => { try { suggest(AI.read(answer.value)); } catch (e) { toast(e.message + '.'); } }, 'soft')));
-  return noteBox = h('div', {}, h('div', { class: 'composer note' }, out, box, tools));
+  return noteBox = h('div', {}, h('div', { class: 'composer note' }, out, h('div', { class: 'noterow' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Add a reminder or viewing', onclick: () => sheet(h('h2', {}, 'Add to Today'), btn('Reminder', () => editTask({ type: 'followup' }), 'soft'), btn('Viewing', () => editTask({ type: 'viewing' }), 'soft'), btn('Cancel', closeSheet, 'plain')) }, ic('plus')), box), tools));
 }
 
 // ---- Settings and connection ----
