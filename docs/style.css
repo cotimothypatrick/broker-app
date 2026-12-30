@@ -125,3 +125,4 @@ dialog .note-msg{field-sizing:content;min-height:120px;max-height:40dvh}dialog .
 .keys span{display:block}
 .reading{display:flex;align-items:center;gap:10px;margin:16px 0 0}.found{flex:1;padding-bottom:10px}.found select{margin:0 0 4px}
 .lead+[role=status]>.missing{margin:0 0 16px}
+.answer h3,.fold h3{margin:16px 0 8px;font-size:15px;font-weight:600}.answer .chips{margin-bottom:0}.answer input{margin:0}.main .reply,.reply{margin-top:20px}

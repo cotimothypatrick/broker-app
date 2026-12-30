@@ -67,7 +67,7 @@ const payOf = (l, k) => {
 const and = a => a.length > 2 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a.join(' and ');
 // Both sides, each on its own line. "All Other" is only used when every line is settled, and always names what it covers.
 // VAT counts only when the message brings it up, the title is under a corporation, or you set it.
-const vatOn = l => !!l.pays?.vat || l.taxKind === 'CWT' || l.titleHolder === 'Corporation';
+const vatOn = l => !l.known?.includes('vat') && (!!l.pays?.vat || l.taxKind === 'CWT' || l.titleHolder === 'Corporation');
 function whoLines(l, lines = Object.keys(PAYS).filter(k => !EJS_LINES.includes(k)), brief = false) {
   const name = k => ({ dst: 'DST' })[k] || PAYS[k], ks = lines.filter(k => hasLine(l, k) && (k !== 'vat' || vatOn(l))), of = who => ks.filter(k => payOf(l, k) === who), open = ks.filter(k => !payOf(l, k));
   // Three or more of the smaller fees read as one: "Registration, Notary and Misc. Fees".
@@ -293,12 +293,12 @@ async function askLater(id, date) {
   if (!t) await Data.save({ id, askedAt: Date.now(), noAsk: undefined });
   return async () => { if (t) return Data.save({ id: t.id, ...was }); await Data.remove(made.id); await Data.save({ id, askedAt: asked }); };
 }
-const askItem = (l, day = '') => found(l) ? { title: 'Check What the Title Says', sub: titled(l) + '.', day, late: false, act: 'Check It', open: () => foundSheet(l.id), tick: async () => { const undo = await askLater(l.id, inDays(2)); toast('I will show it again in 2 days.', 'Undo', undo); } } : ({ title: l.source ? 'Ask ' + l.source : 'Ask About ' + titled(l), sub: (l.source ? titled(l) + ': ' : 'Needs ') + someOf(vital(l).map(g => g[1])) + '.', day, late: false, act: 'See the Message', open: () => go('ask-' + l.id), tick: async () => { const undo = await askLater(l.id, inDays(2)); toast('Asked. I will check again in 2 days.', 'Undo', undo); } });
+const askItem = (l, day = '') => found(l) ? { title: 'Check What the Title Says', sub: titled(l) + '.', day, late: false, act: 'Check It', open: () => foundSheet(l.id), tick: () => resolve(l.id) } : ({ title: 'Resolve ' + titled(l), sub: 'Missing ' + someOf(vital(l).map(g => g[1])) + '.', day, late: false, act: 'Resolve', open: () => go('ask-' + l.id), tick: () => resolve(l.id) });
 const quietItem = p => ({ title: 'Check In With ' + p.name, sub: `${p.role}. Last contact ${low(when(p.last || p.created))}.`, act: 'See the Message', open: () => writeTo(p), tick: async () => { const was = p.last; await Data.save({ id: p.id, last: Date.now() }); toast('Done.', 'Undo', () => Data.save({ id: p.id, last: was })); } });
 function taskItem(t) {
   const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0), asking = t.ask && l, lead = t.lead && Data.get(t.lead);
-  const title = lead ? 'Follow Up With ' + (p?.name || leadName(lead)) : t.fill ? `Complete ${p.name}’s Details` : asking ? l.source ? 'Ask ' + l.source : 'Ask About ' + titled(l) : t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.hold && l ? 'Still On Hold? ' + titled(l) : t.what;
-  const sub = lead ? [titled(l), lead.broker && leadName(lead), lead.stage, lead.note].filter(Boolean).join('. ') + '.' : t.fill ? 'Add ' + and([!p.phone && 'a mobile number', !p.via && 'where you talk', p.role === 'Other' && 'if they are a broker or client'].filter(Boolean)) + '.' : asking ? (l.source ? titled(l) + ': ' : '') + someOf(vital(l).map(g => g[1]), 5) : t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what, t.hold ? l?.holdNote : t.type !== 'viewing' && t.listing && Data.any(t.listing) && !(t.what || '').includes(titled(Data.any(t.listing))) && 'About ' + titled(Data.any(t.listing)) + '.'].filter(Boolean).map(x => t.hold ? x : x.replace(/[^.?!]$/, '$&.')).join(' ');
+  const title = lead ? 'Follow Up With ' + (p?.name || leadName(lead)) : t.fill ? `Complete ${p.name}’s Details` : asking ? 'Resolve ' + titled(l) : t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.hold && l ? 'Still On Hold? ' + titled(l) : t.what;
+  const sub = lead ? [titled(l), lead.broker && leadName(lead), lead.stage, lead.note].filter(Boolean).join('. ') + '.' : t.fill ? 'Add ' + and([!p.phone && 'a mobile number', !p.via && 'where you talk', p.role === 'Other' && 'if they are a broker or client'].filter(Boolean)) + '.' : asking ? '' : t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what, t.hold ? l?.holdNote : t.type !== 'viewing' && t.listing && Data.any(t.listing) && !(t.what || '').includes(titled(Data.any(t.listing))) && 'About ' + titled(Data.any(t.listing)) + '.'].filter(Boolean).map(x => t.hold ? x : x.replace(/[^.?!]$/, '$&.')).join(' ');
   const talk = p && !t.hold && !t.fill, day = t.type === 'viewing' && t.date === inDays(0) ? clock(t.time) || 'Today' : late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date);
   if (asking) return askItem(l, t.date > inDays(0) ? dayText(t.date) : '');
   return { title, sub: [sub, t.told && t.type === 'viewing' && 'Message sent.'].filter(Boolean).join(' '), day, late, tick: () => finish(t), open: () => talk ? writeTo(p, t) : lead ? editLead(lead) : t.hold && l ? go('l-' + l.id) : t.fill ? go('pe-' + t.person) : editTask(t), act: talk ? t.told && t.type === 'viewing' ? '' : 'See the Message' : t.fill ? 'Add the Details' : t.hold ? 'Open the Listing' : '',
@@ -339,7 +339,7 @@ function writeTo(p, t) {
 // ---- What a listing is still missing ----
 // What buyers ask first, for each type. Each one: a key, a short name, and the question for whoever gave the listing. The ones marked 1 are worth a follow-up by themselves.
 function gaps(l) {
-  const built = l.type && !isLand(l), home = !l.landOnly && ['House and lot', 'Townhouse', 'Condo'].includes(l.type), condo = l.type === 'Condo', out = [], add = (on, ...x) => { if (on) out.push(x); }, placed = l.village || l.brgy || l.address, sale = sells(l), deed = condo ? 'CCT' : 'TCT', notes = [l.remarks, l.taxes, l.other].join(' ');
+  const built = l.type && !isLand(l), home = !l.landOnly && ['House and lot', 'Townhouse', 'Condo'].includes(l.type), condo = l.type === 'Condo', out = [], add = (on, ...x) => { if (on && !l.known?.includes(x[0])) out.push(x); }, placed = l.village || l.brgy || l.address, sale = sells(l), deed = condo ? 'CCT' : 'TCT', notes = [l.remarks, l.taxes, l.other].join(' ');
   for (const x of l.check || []) { const q = x.match(/^[^?]*\?/)?.[0]; if (q && !/^(?:please check|the message|is [₱\d])/i.test(x)) add(true, 'check', 'one unclear point', q, 1); }
   add(!l.type, 'type', 'the type', 'What type of property is it?', 1);
   add(sale && !l.price, 'price', 'the price', 'What is the asking price?', 1);
@@ -460,44 +460,109 @@ function foundSheet(id) {
 }
 const askTask = id => Data.list('task').find(t => t.ask && !t.done && t.listing === id);
 function viewAsk(id) {
-  const l = Data.get(id); if (!l) return [bar('Ask for Details'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
+  const l = Data.get(id); if (answers.id !== id) answers = { id, v: {}, text: '' }; if (!l) return [bar('Resolve'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
   const all = gaps(l), t = askTask(id), ticked = new Set(), tickAll = () => { const known = covered(Data.get(id)); ticked.clear(); all.map((g, i) => g[3] && !known.has(g[0]) ? i : -1).filter(i => i >= 0).slice(0, 4).forEach(i => ticked.add(i)); }; tickAll(); let edited = false;
   const who = h('input', { type: 'text', value: l.source || '', 'data-people': 'on', autocomplete: 'off', placeholder: 'Name', onchange: async () => { const n = who.value.trim(); const g = !l.giver && giverOf(person(n)), via = !l.via && person(n)?.via; await Data.save({ id, source: n || undefined, ...(g ? { giver: g } : {}), ...(via ? { via } : {}) }); g ? render() : draw(); await addGiver(id); } });
   const role = h('div', { class: 'chips giver', role: 'group', 'aria-label': 'Broker or client' }, [...GIVERS, ''].map(g => h('button', { type: 'button', 'aria-pressed': String((l.giver || '') === g), onclick: async () => { await setRole(await Data.save({ id, giver: g || undefined })); render(); } }, g || 'Not Stated')));
   const words = () => { if (!ticked.size) return ''; const qs = all.filter((_, i) => ticked.has(i)).map(g => g[2]), at = l.village || l.brgy || l.city, what = l.type ? kind(l).toLowerCase().replace('&', 'and') : 'property'; return `Hi${who.value.trim() ? ' ' + first(who.value) : ''}, thank you for ${l.giver === 'Client' ? `telling me about your ${what}` : `sharing the ${what}`}${at ? ' in ' + at : ''}. I would like to offer it to my ${rents(l) ? 'clients' : 'buyers'}. May I ask ${qs.length > 1 ? 'a few things' : 'one thing'}?\n\n${qs.length > 1 ? qs.map((q, i) => `${i + 1}. ${q}`).join('\n') : qs[0] || ''}\n\nThank you!`; };
   const box = h('textarea', { rows: 14, class: 'msg fitted', 'aria-label': 'Message', placeholder: 'Tick what you want to ask.', oninput: () => { edited = true; } }), draw = () => { if (!edited) box.value = words(); }; draw();
   const sent = async () => { const d = inDays(2); days.show(d); await askLater(id, d); const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
-  const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); await sent(); toast('Copied. I will remind you in 2 days if something is still missing.'); } catch { box.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
-  const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); await sent(); toast('Shared. I will remind you in 2 days if something is still missing.'); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); } }, 'main', 'send');
+  const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); await sent(); toast('Copied. I will remind you in 2 days if something is still missing.'); } catch { box.select(); toast('Press and hold the message to copy it.'); } }, 'soft', 'copy');
+  const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); await sent(); toast('Shared. I will remind you in 2 days if something is still missing.'); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); } }, 'soft', 'send');
   const setDay = async day => { await askLater(id, day); toast(remindText(day)); };
   const days = dayChips(t?.date || '', setDay, [['Tomorrow', 1], ['In 3 Days', 3], ['Next Week', 7]]);
-  // Their reply fills the gaps. Nothing changes until you save the ticked ones.
-  const reply = h('textarea', { rows: 3, 'aria-label': 'Their reply', placeholder: 'Paste their reply here, like: individual po, kasama na 3%' }), found = h('div', { role: 'status' });
-  const fillIn = btn('Fill in the listing', async () => {
-    const said = reply.value.trim(); if (!said) return toast('Paste their reply first.');
-    const asked = all.filter((_, i) => ticked.has(i)).map(g => g[2]), text = `${kind(l) || 'Property'}${rents(l) ? l.deal === 'both' ? ' for sale or for rent' : ' for rent' : ''}. Question: ${asked.join(' ')}\nAnswer: ${said}`; let got;
-    fillIn.disabled = true; found.replaceChildren(h('p', { class: 'mut' }, 'Reading the reply…'));
-    try { got = aiKey ? Parse.merge(text, await AI.listing(text, aiKey), said, l.deal) : Parse.read(said, l.deal); } catch (e) { got = Parse.read(said, l.deal); toast(e.message + '. The app read it by itself, so check it closely.'); } fillIn.disabled = false;
-    { const n = said.match(/^\W*(?:(?:house )?(?:no|number)\b\.?\s*)?#?\s*(\d{1,5}(?:-?[a-z])?)\s*(?:po)?\W*$/i); got = n && /house number/.test(asked.join()) && asked.length === 1 ? { house: n[1].toUpperCase() } : Parse.stored(got); }
-    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null), news = [];
-    for (const [k, v] of Object.entries(got)) { if (['check', 'priceNote', 'taxKind', 'raw', 'type'].includes(k) && !(k === 'type' && !l.type)) continue;
-      const value = k === 'pays' ? { ...l.pays, ...Object.fromEntries(Object.entries(v).filter(x => x[1] !== 'unknown')) } : ['other', 'remarks'].includes(k) ? [l[k], ...Parse.cutUp(v).filter(x => !Parse.flat(l[k] || '').includes(Parse.flat(x)))].filter(Boolean).join('. ') : v;
-      if (k === 'address' && (!v || (l.address && Parse.flat(l.address).startsWith(Parse.flat(v))))) continue;
-      if (same(value, l[k]) || (k === 'pays' && !Object.keys(value).length)) continue; news.push([k, value, ['other', 'remarks'].includes(k) ? v : value]); }
-    const nameIt = k => ({ deal: 'Listed', price: 'Price', rent: 'Monthly Rent', lastPrice: 'Lowest Price', basis: 'Price Is', nego: 'Negotiable', pays: 'Who Pays', titleHolder: 'Whose Name on the Title', titleNote: 'Land Title', remarks: 'Private Notes', village: 'Village', brgy: 'Barangay', city: 'City', house: 'House Number', address: 'Street', unit: 'Unit', block: 'Block and Lot', landOnly: 'Lot Value Only', giver: 'Broker or Client', type: 'Type', ejs: 'EJS', pin: 'Map' })[k] || (FIELDS[k] ? nameOf(k, l) : k);
-    const showIt = (k, v) => k === 'pays' ? whoText({ ...l, pays: v }) : ['price', 'rent', 'lastPrice', 'dues'].includes(k) ? full(v) : k === 'deal' ? DEALS.find(x => x[0] === v)[1] : k === 'basis' ? BASIS[v] : v === true ? 'Yes' : String(v);
-    if (!news.length) return found.replaceChildren(h('p', { class: 'mut' }, 'Nothing new was found in the reply. You can fill it in with Edit.'));
-    const rows = news.map(x => [x, h('input', { type: 'checkbox', checked: true })]);
-    found.replaceChildren(h('h2', {}, 'Found in the reply'), h('ul', { class: 'rows' }, rows.map(([[k, , v], c]) => h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, nameIt(k)), h('small', {}, showIt(k, v) + (l[k] && !['pays', 'other', 'remarks'].includes(k) ? `. It was ${showIt(k, l[k])}.` : ''))))))), checkBox(got.check) || '',
-      btn('Save the ticked ones', async e => { e.currentTarget.disabled = true; await Data.save({ id }, now => ({ ...Object.fromEntries(rows.filter(x => x[1].checked).map(([[k, v]]) => [k, v])), check: got.check, raw: [now.raw, 'Reply: ' + said].filter(Boolean).join('\n\n') })); const more = gaps(Data.get(id)); toast(mustAsk(Data.get(id)) ? 'Saved. Still missing: ' + and(more.slice(0, 3).map(g => g[1])) + '.' : 'Saved. Nothing important is missing now.'); history.replaceState(null, '', '#l-' + id); render(); }));
-  }, 'soft');
-  const replyBox = h('div', { class: 'reply', hidden: true }, reply, fillIn, found), paste = btn('Paste Their Reply', () => { paste.hidden = true; replyBox.hidden = false; reply.focus(); }, 'soft');
-  const ticks = h('div', { class: 'ticks' }), drawTicks = () => { const known = covered(Data.get(id)); ticks.replaceChildren(...all.map((g, i) => known.has(g[0]) ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ticked.has(i), onchange: e => { e.target.checked ? ticked.add(i) : ticked.delete(i); edited = false; draw(); } }), g[0] === 'check' ? g[2] : caps(g[1].replace(/^the /, '')))).filter(Boolean)); }; drawTicks();
-  return [bar('Ask for Details'), h('p', { class: 'lead' }, titled(l)), papersCard(id, () => { if (edited || !ticks.isConnected) return; tickAll(); drawTicks(); draw(); }), field(l.source ? 'Who gave it to you' : 'Who gave it to you? Add a name, or leave it blank', who), role,
-    all.length > 0 ? [h('h2', {}, 'Still Missing'), ticks, h('h2', {}, 'Your message'), box, h('div', { class: 'two' }, copy, share)] : h('p', { class: 'mut' }, 'Nothing important is missing.'),
-    h('h2', {}, 'When They Reply'), h('p', { class: 'mut' }, 'Paste their answer and the app fills in the listing for you.'), paste, replyBox,
-    vital(l).length > 0 && [h('h2', {}, 'Remind Me to Follow Up'), days.el],
-    (t || (!dismissed(l) && mustAsk(l))) && [btn('Stop Asking About This', async () => { const was = l.askedAt; await Data.save({ id, askedAt: was || Date.now(), noAsk: true }); if (t) await Data.save({ id: t.id, done: Date.now() }); toast('Cleared.', 'Undo', async () => { await Data.save({ id, askedAt: was, noAsk: undefined }); if (t) await Data.save({ id: t.id, done: 0 }); }); back(); }, 'plain'), h('p', { class: 'mut mid' }, 'This takes it off Today. The missing details still show on the listing.')]];
+  // Everything can also be typed or pasted at once.
+  const reply = h('textarea', { rows: 2, class: 'line', 'aria-label': 'Type or paste the answers', placeholder: 'Or type it all here, like: individual, 3% broker’s fee', value: answers.text, oninput: () => { answers.text = reply.value; } }), found_ = h('div', { role: 'status' });
+  const drawFound = () => { const f = answers.found; found_.replaceChildren(...(!f ? [] : [f.rows.length ? h('ul', { class: 'rows' }, f.rows.map(r => h('li', {}, h('label', { class: 'check tall' }, h('input', { type: 'checkbox', checked: r.on, onchange: e => { r.on = e.target.checked; } }), h('span', {}, h('b', {}, nameGot(r.k, l)), h('small', {}, showGot(r.k, r.said, l) + (l[r.k] && !['pays', 'other', 'remarks'].includes(r.k) ? `. It was ${showGot(r.k, l[r.k], l)}.` : ''))))))) : h('p', { class: 'mut' }, 'No new detail was found in those words.'), checkBox(f.check)].filter(Boolean))); }; drawFound();
+  const known = covered(l), rows = all.filter(g => !known.has(g[0])).map(g => [g, answerFor(l, g, answers.v)]).filter(x => x[1]), block = ([g, el]) => h('div', { class: 'answer', 'data-answer': g[0] }, g[0] === 'check' ? h('h3', {}, g[2]) : h('h3', {}, missingName(g)), el), must = rows.filter(x => x[0][3]), more = rows.filter(x => !x[0][3]);
+  const done = btn('Resolve', async () => {
+    const said = reply.value.trim(); let extra = {};
+    if (said && answers.found?.said !== said) {
+      done.disabled = true; const got = await readAnswers(l, said, () => found_.replaceChildren(h('p', { class: 'reading mut' }, h('i', { class: 'spin', 'aria-hidden': 'true' }), 'Reading your answer…'))); done.disabled = false; if (answers.id !== id) return;
+      if (got.sure) extra = got.sure; else { answers.found = { said, ...got }; if (done.isConnected) { drawFound(); found_.scrollIntoView({ block: 'center' }); } if (got.rows.length) return toast('Check what I found, then tap Resolve again.'); return; }
+    }
+    const f = answers.found; if (said && f) { for (const r of f.rows) if (r.on) extra[r.k] = r.value; if (f.check?.length) extra.check = f.check; }
+    const o = {}; let bad = ''; for (const [k, fn] of Object.entries(answers.v)) if (fn.value) { const got = saveAnswer(Data.get(id), k, fn.value, { ...extra, ...o }); if (typeof got === 'string') bad ||= got; else Object.assign(o, got); } if (bad) return toast(bad);
+    const was = Data.get(id), change = { ...extra, ...o, ...(said ? { raw: [was.raw, 'Answer: ' + said].filter(Boolean).join('\n\n') } : {}) }, any = Object.keys(change).length > 0; done.disabled = true;
+    if (any) await Data.save({ id, ...change }); answers = { id: '', v: {}, text: '' }; leave = null; done.disabled = false;
+    const undo = any && (async () => { await Data.save({ id, ...Object.fromEntries(Object.keys(change).map(k => [k, was[k]])) }); render(); });
+    resolve(id, undo);
+  });
+  const ticks = h('div', { class: 'ticks' }, all.map((g, i) => known.has(g[0]) ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ticked.has(i), onchange: e => { e.target.checked ? ticked.add(i) : ticked.delete(i); edited = false; draw(); } }), g[0] === 'check' ? g[2] : missingName(g))));
+  const askBox = fold(l.source ? 'Ask ' + l.source.split(' ')[0] + ' Instead' : 'Ask Someone Instead', 0, field(l.source ? 'Who gave it to you' : 'Who gave it to you? Add a name, or leave it blank', who), role, h('h3', {}, 'What to Ask'), ticks, box, h('div', { class: 'two' }, copy, share), h('h3', {}, 'Remind Me to Follow Up'), days.el);
+  if (askOpen === id) askBox.open = true; askBox.ontoggle = () => { askOpen = askBox.open ? id : ''; };
+  leave = { hash: '#ask-' + id, dirty: () => answers.id === id && (Object.values(answers.v).some(x => x.value) || !!answers.text.trim()), ask: () => sheet(h('h2', { tabindex: -1, autofocus: true }, 'Save Your Answers?'), btn('Resolve', () => { closeSheet(); done.click(); }), btn('Discard Answers', () => { closeSheet(); leave = null; answers = { id: '', v: {}, text: '' }; history.back(); }, 'soft bad'), btn('Keep Answering', closeSheet, 'plain')) };
+  return [bar('Resolve'), h('p', { class: 'lead' }, titled(l)), papersCard(id, () => { if (!ticks.isConnected || edited || leave?.dirty()) return; render(); }),
+    must.length > 0 ? must.map(block) : h('p', { class: 'mut' }, known.size ? 'Your documents answer the rest.' : 'Nothing important is missing.'), h('div', { class: 'reply' }, reply, found_),
+    more.length > 0 && fold('More details', more.length, more.map(block)), all.length > 0 && askBox, h('div', { class: 'foot' }, done)];
+}
+let answers = { id: '', v: {}, text: '' }, askOpen = '';
+const missingName = g => caps(g[1].replace(/^(?:the|if) /, ''));
+const nameGot = (k, l) => ({ deal: 'Listed', price: 'Price', rent: 'Monthly Rent', lastPrice: 'Lowest Price', basis: 'Price Is', nego: 'Negotiable', pays: 'Who Pays', titleHolder: 'Whose Name on the Title', titleNote: 'Land Title', remarks: 'Private Notes', village: 'Village', brgy: 'Barangay', city: 'City', house: 'House Number', address: 'Street', unit: 'Unit', block: 'Block and Lot', landOnly: 'Lot Value Only', giver: 'Broker or Client', type: 'Type', ejs: 'EJS', pin: 'Map' })[k] || (FIELDS[k] ? nameOf(k, l) : k);
+const showGot = (k, v, l) => k === 'pays' ? whoText({ ...l, pays: v }) : ['price', 'rent', 'lastPrice', 'dues'].includes(k) ? full(v) : k === 'deal' ? DEALS.find(x => x[0] === v)[1] : k === 'basis' ? BASIS[v] : v === true ? 'Yes' : String(v);
+// One small field, or buttons, for each missing detail. What you pick is kept in answers until you tap Resolve.
+function answerFor(l, g, v) {
+  const [key, , question] = g;
+  const at = v[key] ||= { value: '' }, label_ = 'Answer: ' + (key === 'check' ? question : missingName(g)), chips = (options, get = () => at.value, set = x => { at.value = x; }, name = label_) => { const box = h('div', { class: 'chips wrap', role: 'group', 'aria-label': name }), draw = () => box.replaceChildren(...options.map(([x, n]) => h('button', { type: 'button', 'aria-pressed': String(get() === x), onclick: () => { set(get() === x ? '' : x); draw(); } }, n))); draw(); return box; };
+  const same = list => list.map(x => [x, caps(x)]), input = (placeholder, o = {}) => h('input', { type: 'text', autocomplete: 'off', 'aria-label': label_, placeholder, value: at.value, oninput: e => { at.value = e.target.value.trim(); }, ...o }), number = p => input(p, { inputmode: 'decimal' });
+  if (key === 'photos') return null;
+  if (key === 'pays') { const lines = ['sellerTax', 'broker'].filter(k => !payOf(l, k)); if (lines.length === 2 && !l.basis) return chips([['gross', 'Gross'], ['net', 'Net']]);
+    return h('div', {}, lines.map(k => { const get = () => at.value?.[k] || '', set = x => { const o = { ...(at.value || {}), [k]: x }; at.value = Object.values(o).some(Boolean) ? o : ''; }; return [h('small', { class: 'mut' }, PAYS[k]), chips([['seller', 'Seller Pays'], ['buyer', 'Buyer Pays']], get, set, 'Answer: ' + k)]; })); }
+  const options = { type: TYPES.map(t => [t, fullType({ type: t })]), titleHolder: [['Individual/s', 'Individual'], ['Corporation', 'Corporation']], titleNote: same(LAND_TITLES), vat: [['seller', 'Seller Pays'], ['buyer', 'Buyer Pays'], ['no', 'No VAT']], direct: [['Direct to the owner', 'Yes'], ['Not direct to the owner', 'No']] }[key] || (CHOICES[key] && same(CHOICES[key])); if (options) return chips(options);
+  if (['lot', 'floor', 'beds', 'baths', 'cars', 'front', 'lotExact', 'floorExact'].includes(key)) return number({ beds: '3', baths: '3', cars: '2', front: '15' }[key] || '300');
+  return input({ price: '85M', rent: '90K', dues: '5,000', place: 'Village or barangay', address: '12 Sample St., or Block 1, Lot 2', house: '12', building: 'Sample Tower', unit: '12A', pin: 'https://maps.app.goo.gl/…', commission: '3%', share: '50/50', term: '1 Year', upfront: '1 month advance, 2 months deposit', until: 'Mid 2028' }[key] || '', key === 'pin' ? { inputmode: 'url' } : {});
+}
+// Turns one answer into what is saved, or into words that say what to fix. Answers with no field of their own go to the private notes.
+function saveAnswer(l, key, v, so = {}) {
+  const num = x => { const n = Number(String(x).replace(/[, ]|sqm|m\b/gi, '')); return n > 0 ? n : 0; }, base = { ...l, ...so }, note = (words, done = key) => ({ remarks: [base.remarks?.replace(/\.$/, ''), words].filter(Boolean).join('. '), known: [...new Set([...(base.known || []), done])] });
+  if (['price', 'rent', 'dues'].includes(key)) { const n = key === 'rent' ? Parse.monthly(v) : key === 'dues' ? num(v) || Parse.amount(v) : Parse.amount(v); return n ? { [key]: n, ...(key === 'price' && !l.deal ? {} : {}) } : { price: 'Check the price. Try 85M or 85,000,000.', rent: 'Check the monthly rent. Try 90K or 90,000.', dues: 'Check the monthly dues. Try 5,000.' }[key]; }
+  if (['lot', 'floor', 'lotExact', 'floorExact'].includes(key)) { const k = key.replace('Exact', ''), r = v.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/i); if (r && +r[2] > +r[1] && !/Exact/.test(key)) return { [k]: +r[1], [k + 'Max']: +r[2] }; const n = r ? 0 : num(v); return n ? { [k]: n, [k + 'Max']: undefined } : `Check the ${k} area. Type only the number, like 300.`; }
+  if (['beds', 'baths', 'cars', 'front'].includes(key)) { const n = num(v); return !n ? `Check the ${{ beds: 'bedrooms', baths: 'T&B', cars: 'parking', front: 'frontage' }[key]}. Type only the number.` : key === 'baths' && n > 1 && n % 1 ? { baths: Math.floor(n), powder: l.powder || 1 } : { [key]: n }; }
+  if (key === 'pays') return typeof v === 'string' ? { basis: v } : { pays: { ...base.pays, ...Object.fromEntries(Object.entries(v).filter(x => x[1])) } };
+  if (key === 'vat') return v === 'no' ? note('Not subject to VAT') : { pays: { ...base.pays, vat: v } };
+  if (key === 'place') { const k = Places.find(v, true), o = k ? { village: k.village } : Parse.isVillage(v) ? { village: v } : { brgy: v.replace(/^(?:brgy\.?|barangay)\s+/i, '') }; return { ...o, ...Places.complete({ village: o.village, brgy: o.brgy || base.brgy || '', city: base.city || '', address: Parse.whole(l) }) }; }
+  if (key === 'address') { const b = Parse.blockOf(v), rest = b ? Parse.noBlock(v) : v, x = Parse.split(rest), at = Parse.apart(x.address || ''); if (!b && !at.house && !x.unit) return 'Add the house number too, or the block and lot.'; return { ...(b ? { block: b } : {}), ...(at.house ? { house: at.house } : {}), ...(at.address ? { address: at.address } : {}), ...(x.unit ? { unit: x.unit } : {}) }; }
+  if (key === 'house') { const m = v.replace(/^(?:no\.?\s*)?#?\s*/i, '').match(/^(\d+)\s*-?\s*([a-z])$/i); return m && !l.unit ? { house: m[1], unit: 'Unit ' + m[2].toUpperCase() } : { house: v.replace(/^(?:no\.?\s*)?#?\s*/i, '') }; }
+  if (key === 'unit') return { unit: /^[a-z]?-?\d*[a-z]?$/i.test(v) ? 'Unit ' + v.toUpperCase() : v };
+  if (key === 'pin') return /^https:\/\//.test(v) ? { pin: v } : 'Paste the whole Google Maps link. It starts with https.';
+  if (key === 'commission') return note('Broker’s fee: ' + (/^\d+(?:\.\d+)?$/.test(v) && +v < 20 ? v + '%' : v));
+  if (key === 'share') return note('Commission sharing: ' + v); if (key === 'direct') return note(v); if (key === 'owner') return note('Owner: ' + v); if (key === 'taxAmount') return note('Seller’s tax: ' + v);
+  if (key === 'check') { const list = [...(l.check || [])], i = list.findIndex(x => /\?/.test(x) && !/^(?:please check|the message|is [₱\d])/i.test(x)), q = i >= 0 ? list.splice(i, 1)[0] : ''; return { remarks: [base.remarks?.replace(/\.$/, ''), `${q.match(/^[^?]*\?/)?.[0] || ''} ${v}`.trim()].filter(Boolean).join('. '), check: list.length ? list : undefined }; }
+  return { [key]: v };
+}
+// Short answers are understood right here. Anything longer goes to Google AI, and you check it before it is saved.
+function quickAnswers(l, said) {
+  const left = [], o = {}, notes = [], need = gaps(l).map(g => g[0]); 
+  for (const x of said.split(/[,;\n]+|\.\s+|\.$|\s+(?:and|at|tapos|then|saka)\s+/i).map(x => x.trim()).filter(Boolean)) { const t = x.toLowerCase().replace(/[’']/g, '').replace(/\b(?:po|yes|opo|the|its|it is|yung|ang)\b/g, ' ').replace(/\s+/g, ' ').trim(), fee = 'brokers? ?(?:fee|commission|comm)|brokerage|commission|comm|pf|professional fee'; let m; if (!t) continue;
+    if (/^(?:tct |title )?(?:is )?(?:under |name of )?(?:an? )?(?:individuals?|individual\/s|person)(?: name| title| tct)?$/.test(t)) o.titleHolder = 'Individual/s'; else if (/^(?:tct |title )?(?:is )?(?:under |name of )?(?:an? )?(?:corporation|corp|corporate|company)(?: name| title| tct)?\.?$/.test(t)) o.titleHolder = 'Corporation';
+    else if (/^(?:title )?(?:is )?clean(?: title)?$/.test(t)) o.titleNote = 'Clean title'; else if (/^(?:is )?(?:mortgaged|nakasangla|nakasanla)$/.test(t)) o.titleNote = 'Mortgaged'; else if (/^(?:price )?(?:is )?(gross|net)$/.test(t)) o.basis = t.match(/gross|net/)[0];
+    else if ((m = t.match(new RegExp(`^(\\d+(?:\\.\\d+)?) ?(?:%|percent) ?(?:${fee})?$`)) || t.match(new RegExp(`^(?:${fee})(?: is|:)? ?(\\d+(?:\\.\\d+)?) ?(?:%|percent)$`))) && (new RegExp(fee).test(t) || need.includes('commission'))) notes.push(`Broker’s fee: ${m[1]}%`);
+    else left.push(x); }
+  if (notes.length) o.remarks = [l.remarks?.replace(/\.$/, ''), ...notes].filter(Boolean).join('. '); return { o, notes, left: left.join(', ') };
+}
+async function readAnswers(l, said, waiting) {
+  const q = quickAnswers(l, said), open = vital(l), clash = Object.keys(q.o).some(k => k !== 'remarks' && l[k] && l[k] !== q.o[k]); if (!q.left && !clash) return { sure: q.o };
+  const n = said.match(/^\W*(?:(?:house )?(?:no|number)\b\.?\s*)?#?\s*(\d{1,5}(?:-?[a-z])?)\s*(?:po)?\W*$/i); if (n && open.some(g => g[0] === 'house') && !open.some(g => ['price', 'rent', 'lot', 'floor', 'beds', 'baths'].includes(g[0]))) return { sure: { house: n[1].toUpperCase() } };
+  let got = {}; const text = `${kind(l) || 'Property'}${rents(l) ? l.deal === 'both' ? ' for sale or for rent' : ' for rent' : ''}. Question: ${open.map(g => g[2]).join(' ')}\nAnswer: ${said}`;
+  if (q.left) { waiting(); try { got = aiKey ? Parse.merge(text, await AI.listing(text, aiKey), said, l.deal) : Parse.read(said, l.deal); } catch (e) { got = Parse.read(said, l.deal); toast(e.message + '. The app read it by itself, so check it closely.'); } got = Parse.stored(got); }
+  const { remarks: _, ...sure } = q.o; const news = q.notes.filter(x => !(got.remarks || '').includes(x.match(/[\d.]+%/)[0])); if (news.length) got.remarks = [...news, got.remarks].filter(Boolean).join('. '); Object.assign(got, sure);
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null), rows = [];
+  for (const [k, v] of Object.entries(got)) { if (['check', 'priceNote', 'taxKind', 'raw', 'type', 'deal', 'v'].includes(k) && !(k === 'type' && !l.type)) continue;
+    const value = k === 'pays' ? { ...l.pays, ...Object.fromEntries(Object.entries(v).filter(x => x[1] !== 'unknown')) } : ['other', 'remarks'].includes(k) ? [l[k]?.replace(/\.$/, ''), ...Parse.cutUp(v || '').filter(x => !Parse.flat(l[k] || '').includes(Parse.flat(x)))].filter(Boolean).join('. ') : v;
+    if (k === 'address' && (!v || (l.address && Parse.flat(l.address).startsWith(Parse.flat(v))))) continue;
+    if (value === undefined || same(value, l[k]) || (k === 'pays' && !Object.keys(value).length)) continue; rows.push({ k, value, said: ['other', 'remarks'].includes(k) ? v : value, on: true }); }
+  return { rows, check: got.check };
+}
+// Checks what is still missing. If nothing is, the listing is resolved. If something is, you can answer it, or resolve it anyway.
+async function resolve(id, undo) {
+  const l = Data.get(id), here = location.hash === '#ask-' + id, home = () => { if (here) { history.replaceState(null, '', '#l-' + id); } render(); }, left = vital(l), back_ = () => undo ? ['Undo', undo] : [];
+  if (found(l)) { render(); return foundSheet(id); }
+  if (!left.length) { const t = askTask(id); if (t) await Data.save({ id: t.id, done: Date.now(), closed: true }); home(); return toast('Resolved.', ...back_()); }
+  const names = left.map(g => g[0] === 'check' ? g[2] : missingName(g)); if (here) await render();
+  sheet(h('h2', { tabindex: -1, autofocus: true }, 'Still Missing'), h('p', { class: 'mut' }, titled(l)), h('p', {}, and(names) + '.'),
+    btn(names.length > 1 ? 'Answer These' : 'Answer It', () => { closeSheet(); if (!here) go('ask-' + id); }),
+    btn('Resolve Anyway', async () => { closeSheet(); const t = askTask(id), was = { askedAt: l.askedAt, noAsk: l.noAsk }; await Data.save({ id, askedAt: l.askedAt || Date.now(), noAsk: true }); if (t) await Data.save({ id: t.id, done: Date.now() }); home(); toast('Resolved. The listing still shows what is missing.', 'Undo', async () => { await Data.save({ id, ...was }); if (t) await Data.save({ id: t.id, done: 0 }); render(); }); }, 'soft'),
+    btn('Remind Me in 2 Days', async () => { closeSheet(); const u = await askLater(id, inDays(2)); home(); toast(remindText(inDays(2)), 'Undo', u); }, 'plain'));
 }
 // Changes the stage right away.
 function stageChips(x) {
@@ -628,7 +693,7 @@ function viewListing(id) {
   if (n) l.photos.forEach((p, i) => { const [star, hush] = strip.children[i].children; star.setAttribute('aria-pressed', String(!!p.star)); star.textContent = p.star ? '★' : '☆'; hush.setAttribute('aria-pressed', String(isPrivate(p))); hush.textContent = isPrivate(p) ? '✓ Private' : 'Private'; });
   const pays = whoLines(l), then = f => () => { closeSheet(); f(); };
   const more = () => sheet(h('h2', {}, titled(l)), btn('Set a reminder', then(() => editTask({ type: 'followup', listing: id })), 'soft'), btn('Set a viewing', then(() => editTask({ type: 'viewing', listing: id })), 'soft'),
-    listed(l) && gaps(l).length > 0 && btn('Ask for Missing Details', then(() => go('ask-' + id)), 'soft'),
+    listed(l) && gaps(l).length > 0 && btn('Resolve Missing Details', then(() => go('ask-' + id)), 'soft'),
     ...(listed(l) ? [held(l) ? btn('Make active again', then(() => setStatus(id, 'active')), 'soft') : btn('Put on hold', () => holdSheet(id), 'soft'), sells(l) && btn('Mark sold', then(() => setStatus(id, 'sold')), 'soft'), rents(l) && btn('Mark rented', then(() => setStatus(id, 'rented')), 'soft'), btn('Off the market', then(() => setStatus(id, 'off')), 'soft')] : [btn('Put back on the market', then(() => setStatus(id, 'active')), 'soft')]),
     btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
   const leads = leadsOf(x => x.listing === id), fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l) && !leads.some(x => x.person === p.id));
@@ -639,7 +704,7 @@ function viewListing(id) {
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
     h('p', { class: 'keys' }, [sizesOf(l), [rooms(l), l.basis !== 'mixed' && BASIS[l.basis]].filter(Boolean).join(' · ')].filter(Boolean).map(x => h('span', {}, x))),
     papersCard(id),
-    active(l) && vital(l).length > 0 && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, someOf(vital(l).map(g => g[1]), 6).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, l.source ? 'Ask ' + l.source.split(' ')[0] : 'Ask')),
+    active(l) && vital(l).length > 0 && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, someOf(vital(l).map(g => g[1]), 6).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, 'Resolve')),
     fit.length > 0 && [h('h2', {}, sells(l) ? 'Buyers this may fit' : 'Clients this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
     h('h2', {}, sells(l) ? 'Buyers' : 'Clients', leads.length > 0 && h('small', {}, String(leads.length))), leads.length > 0 && h('ul', { class: 'rows' }, leads.map(x => leadRow(x))), btn(sells(l) ? 'Add a Buyer' : 'Add a Client', () => editLead({ listing: id }), 'plain add', 'plus'),
     fold('All details', 0, facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [nameOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['House number', l.house], ['Street', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source || l.giver, l.source && l.giver && `(${l.giver})`, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Note', l.landOnly && 'Lot Value Only'], ['Private notes', l.remarks],
