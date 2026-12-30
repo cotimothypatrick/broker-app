@@ -225,40 +225,14 @@ function viewListings() {
   draw();
   return [head('Listings', listings().length > 1 && btn('Pick several', () => { picked = new Set(); draw(); }, 'small')), listings().length > 5 && search, chipBar, box, foot];
 }
-// Which photos may go out. "ok": nothing gives the place away. "private": you said to keep it. "flag": Google AI thinks it shows the outside, or is not sure. Nothing yet: not checked.
-const isHeld = p => ['private', 'flag'].includes(p.look), maySend = p => !isHeld(p) && (p.look === 'ok' || !!p.star), needsCheck = p => p.look === 'flag' || (!p.look && !p.star);
 const setPhoto = (id, photoId, o) => Data.save({ id }, now => ({ photos: (now.photos || []).map(x => x.id === photoId ? { ...x, ...o } : x) }));
-// With a key, Google AI looks for the facade, gate, house number and street. Only a clear "inside" passes. The rest waits for you.
-const scanning = new Map(), scanned = new Set();
-function scan(l) {
-  const todo = (l.photos || []).filter(p => !p.look && !scanned.has(p.id)); if (!aiKey || !todo.length) return scanning.get(l.id);
-  if (!scanning.has(l.id)) scanning.set(l.id, (async () => {
-    for (let i = 0; i < todo.length; i += 8) {
-      const some = todo.slice(i, i + 8); some.forEach(p => scanned.add(p.id));
-      try {
-        const jpegs = []; for (const p of some) jpegs.push(await base64(await (await fetch(await Data.picture(p))).blob()));
-        const said = await AI.outside(jpegs, aiKey), by = new Map(some.map((p, n) => [p.id, said[n] === 'inside' ? 'ok' : 'flag']));
-        await Data.save({ id: l.id }, now => ({ photos: (now.photos || []).map(p => by.has(p.id) && !p.look ? { ...p, look: by.get(p.id) } : p) }));
-      } catch { break; }
-    }
-  })().finally(() => { scanning.delete(l.id); if (live === 'l' && location.hash === '#l-' + l.id) render(); }));
-  return scanning.get(l.id);
-}
-// One look at all the photos: tap the ones that give the place away, and the rest are fine to send.
-function checkPhotos(ls, after = () => {}) {
-  const all = ls.flatMap(l => (l.photos || []).map(p => ({ p, l }))), out = new Set(all.filter(x => isHeld(x.p)).map(x => x.p.id));
-  const grid = h('div', { class: 'picks big' }, all.map(({ p }, i) => { const b = h('button', { type: 'button', 'aria-label': `Photo ${i + 1} gives the place away`, 'aria-pressed': String(out.has(p.id)), onclick: () => { out.has(p.id) ? out.delete(p.id) : out.add(p.id); b.setAttribute('aria-pressed', String(out.has(p.id))); } }, photo(p, ''), h('small', {}, 'Private')); return b; }));
-  sheet(h('h2', {}, 'Which Photos Give the Place Away?'), h('p', { class: 'mut' }, 'Tap the facade, gate, house number, street sign, or a view people could recognize. Those stay private. The rest can be sent.' + (all.some(x => x.p.look === 'flag') ? ' Google AI marked some already.' : '')), grid,
-    btn('Done', async () => { closeSheet(); for (const l of ls) { const seen = new Set((l.photos || []).map(p => p.id)); await Data.save({ id: l.id }, now => ({ photos: (now.photos || []).map(p => seen.has(p.id) ? { ...p, look: out.has(p.id) ? 'private' : 'ok' } : p) })); } toast(out.size ? `${plural(out.size, 'photo')} will stay private.` : 'All photos can be sent.'); after(out); }), btn('Cancel', closeSheet, 'plain'));
-}
 function viewListing(id) {
   const l = Data.get(id);
   if (!l) return [bar('Listing'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
   const n = l.photos?.length || 0;
-  const strip = n ? h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => h('div', { class: 'shot' }, h('button', { type: 'button', class: 'star', 'aria-label': `Star photo ${i + 1}`, 'aria-pressed': String(!!p.star), onclick: () => setPhoto(id, p.id, { star: p.star ? undefined : true }) }, p.star ? '★' : '☆'), isHeld(p) && h('small', { class: 'tagged' }, p.look === 'flag' ? 'Private for Now' : 'Private'), h('button', { type: 'button', class: 'view', 'aria-label': `Photo ${i + 1} of ${n}, more choices`, onclick: () => sheet(h('h2', {}, `Photo ${i + 1} of ${n}`), btn(isHeld(p) ? 'OK to send' : 'Keep it private', async () => { closeSheet(); await setPhoto(id, p.id, { look: isHeld(p) ? 'ok' : 'private' }); toast(isHeld(p) ? 'It can be sent now.' : 'It stays in the listing, and is never picked for sending.'); }, 'soft'), i > 0 && btn('Use as the first photo', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: [...now.photos.filter(x => x.id === p.id), ...now.photos.filter(x => x.id !== p.id)] })); }, 'soft'), btn('This is a document. Keep it private', async () => { closeSheet(); try { await Data.move(id, p.id, 'docs'); toast('Moved to Documents.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'), btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: now.photos.filter(x => x.id !== p.id) })); toast('Removed from the listing.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, photo(p, `Photo ${i + 1} of ${n}`))))) : picture(l, 'hero'), busy = !!scan(l), open = (l.photos || []).filter(needsCheck).length;
+  const strip = n ? h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => h('div', { class: 'shot' }, h('button', { type: 'button', class: 'star', 'aria-label': `Star photo ${i + 1}`, 'aria-pressed': String(!!p.star), onclick: () => setPhoto(id, p.id, { star: p.star ? undefined : true }) }, p.star ? '★' : '☆'), h('button', { type: 'button', class: 'view', 'aria-label': `Photo ${i + 1} of ${n}, more choices`, onclick: () => sheet(h('h2', {}, `Photo ${i + 1} of ${n}`), i > 0 && btn('Use as the first photo', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: [...now.photos.filter(x => x.id === p.id), ...now.photos.filter(x => x.id !== p.id)] })); }, 'soft'), btn('This is a document. Keep it private', async () => { closeSheet(); try { await Data.move(id, p.id, 'docs'); toast('Moved to Documents.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'), btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: now.photos.filter(x => x.id !== p.id) })); toast('Removed from the listing.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, photo(p, `Photo ${i + 1} of ${n}`))))) : picture(l, 'hero');
   const fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l));
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 1 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Star the ones to send first.'),
-    n > 0 && (busy ? h('p', { class: 'mut', role: 'status' }, 'Google AI is looking for the facade and gate…') : open > 0 && h('div', { class: 'warnbox askbox checkbox' }, h('div', {}, h('b', {}, `${plural(open, 'photo')} to check before sending`), h('span', {}, 'A facade or gate can give the place away.')), h('div', { class: 'chips' }, h('button', { type: 'button', onclick: () => checkPhotos([Data.get(id)]) }, 'Check Photos')))),
     h('h1', { class: 'price' }, l.price ? full(l.price) : 'No price yet'), h('p', { class: 'lead' }, [tag(l), where(l)].filter(Boolean).join(', '), !active(l) && (l.status === 'sold' ? ' (sold)' : ' (off the market)')),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
     facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [briefOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : k === 'cars' && l.type !== 'Commercial' ? l.cars && String(l.cars) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', BASIS[l.basis]], ['Who pays', whoText(l)], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
@@ -624,29 +598,25 @@ async function viewSend(ids) {
   const count = ls.reduce((n, l) => n + (l.photos?.length || 0), 0);
   const draw = () => { if (!edited) text.value = message(ls, on, style, closing, level); const off = has.filter(p => !on[p[0]] && !p[2]).map(p => p[1]); hidden.textContent = off.length ? 'Hidden: ' + off.join(', ') + '.' : ''; };
   // Chrome allows at most 10 files and 50 MB in one share, documents included. You pick which photos go, starting from your last choice, or the first ones of each listing.
-  const MOST = 10, ready = new Map(), shots = ls.flatMap(l => l.photos || []), chosen = new Set(), papersOn = () => papers.map(p => p[0]).filter(d => on['doc-' + d.id]);
-  // Starred photos come first. Private photos, and ones not checked yet, are never picked for you.
-  let touched = false, looking = false;
-  const repick = () => {
-    chosen.clear(); const lists = ls.map(l => { const mine = (l.photos || []).filter(maySend), last = l.chosen?.length ? mine.filter(p => p.star || l.chosen.includes(p.id)) : []; return [...(last.length ? last : mine)].sort((a, b) => !!b.star - !!a.star); });
-    for (let i = 0; chosen.size < MOST && lists.some(x => i < x.length); i++) for (const x of lists) if (x[i] && chosen.size < MOST) chosen.add(x[i].id);
-  };
-  repick();
+  const MOST = 10, ready = new Map(), shots = ls.flatMap(l => l.photos || []), chosen = new Set(), papersOn = () => more ? [] : papers.map(p => p[0]).filter(d => on['doc-' + d.id]);
+  // Starred photos come first, then your last choice, or the first ones of each listing.
+  { const lists = ls.map(l => { const mine = l.photos || [], last = l.chosen?.length ? mine.filter(p => p.star || l.chosen.includes(p.id)) : []; return [...(last.length ? last : mine)].sort((a, b) => !!b.star - !!a.star); });
+    for (let i = 0; chosen.size < MOST && lists.some(x => i < x.length); i++) for (const x of lists) if (x[i] && chosen.size < MOST) chosen.add(x[i].id); }
+  // After the first share, the photos left over can go out as a second one, without the words or documents.
+  let more = false, rest = [];
   const picks = h('div', { class: 'picks' }), pickNote = h('div'), pickBox = h('div', {}, h('h2', {}, 'Photos to Send', h('small', {})), pickNote, picks);
   const fitLimit = () => { let cut = 0; for (const p of [...shots].reverse().sort((a, b) => !!a.star - !!b.star)) if (chosen.size && chosen.size + papersOn().length > MOST && chosen.delete(p.id)) cut++; if (cut && on.photos) toast(`${MOST} files at most, so ${plural(cut, 'photo')} ${cut > 1 ? 'were' : 'was'} left out. Tap to change which.`); };
   const drawPicks = () => {
-    pickBox.hidden = !on.photos; pickBox.querySelector('small').textContent = `${chosen.size} of ${shots.length}`;
-    for (const [i, b] of [...picks.children].entries()) { const p = shots[i]; b.setAttribute('aria-pressed', String(chosen.has(p.id))); b.querySelector('small').textContent = isHeld(p) ? 'Private' : needsCheck(p) ? 'Not Checked' : p.star ? '★' : ''; b.querySelector('small').hidden = !isHeld(p) && !needsCheck(p) && !p.star; }
-    const open = shots.filter(needsCheck).length; pickNote.replaceChildren(...(looking ? [h('p', { class: 'mut', role: 'status' }, 'Google AI is looking for the facade and gate…')] : open ? [h('div', { class: 'warnbox askbox checkbox' }, h('div', {}, h('b', {}, `${plural(open, 'photo')} not checked yet`), h('span', {}, 'They stay out until you say which ones give the place away.')), h('div', { class: 'chips' }, h('button', { type: 'button', onclick: () => checkPhotos(ls, refresh) }, 'Check Photos')))] : []));
+    const room = MOST - papersOn().length, many = !more && shots.length > room;
+    pickBox.hidden = !on.photos; pickBox.querySelector('h2').firstChild.textContent = more ? 'Send the Other Photos' : many ? `Choose up to ${room} of ${shots.length} Photos` : 'Photos to Send'; pickBox.querySelector('small').textContent = many ? `${chosen.size} of ${room} picked` : `${chosen.size} of ${shots.length}`;
+    for (const [i, b] of [...picks.children].entries()) b.setAttribute('aria-pressed', String(chosen.has(shots[i].id)));
+    pickNote.replaceChildren(...(rest.length ? [h('p', {}, `Sent. ${plural(rest.length, 'photo')} did not go out.`), h('div', { class: 'chips' }, h('button', { type: 'button', onclick: () => { more = true; chosen.clear(); rest.slice(0, MOST).forEach(p => chosen.add(p.id)); rest = []; drawPicks(); load(); } }, rest.length > 1 ? `Send the Other ${Math.min(rest.length, MOST)}` : 'Send the Other One'))]
+      : [h('p', { class: 'mut' }, more ? 'Check these first, in case you left some out on purpose. Then tap Share again. Only photos go this time.' : (many ? `Only ${MOST} files fit in one share. Tap photos to change which ones go. ` : '') + 'Check for a facade, gate or house number you would rather not show.')]));
   };
-  // Takes in what was just marked, without touching the message.
-  const refresh = () => { ls.forEach((l, i) => { ls[i] = Data.get(l.id) || l; }); shots.splice(0, shots.length, ...shots.map(p => ls.flatMap(l => l.photos || []).find(x => x.id === p.id) || p)); if (!touched) repick(); else for (const p of shots) if (isHeld(p)) chosen.delete(p.id); drawPicks(); if (navigator.share) load(); };
-  const add = p => { if (chosen.size + papersOn().length >= MOST) return toast(`${MOST} at most in one share. Tap one off first.`); chosen.add(p.id); drawPicks(); if (navigator.share) load(); };
-  picks.append(...shots.map((x, i) => h('button', { type: 'button', 'aria-label': `Photo ${i + 1}`, onclick: () => {
-    const p = shots[i]; touched = true; if (chosen.delete(p.id)) { drawPicks(); if (navigator.share) load(); return; }
-    if (!isHeld(p)) return add(p);
-    sheet(h('h2', {}, 'Send This Private Photo?'), photo(p, 'The private photo'), h('p', { class: 'mut' }, p.look === 'flag' ? 'Google AI thinks it may show the outside of the property. Someone could find the place from it.' : 'You marked it private. Someone could find the place from it.'), btn('Send it this time', () => { closeSheet(); add(p); }, 'soft'), btn('Keep it out', closeSheet, 'main'));
-  } }, photo(x, ''), h('i', { 'aria-hidden': 'true' }, '✓'), h('small', {}))));
+  picks.append(...shots.map((p, i) => h('button', { type: 'button', 'aria-label': `Photo ${i + 1}`, onclick: () => {
+    if (chosen.has(p.id)) chosen.delete(p.id); else if (chosen.size + papersOn().length >= MOST) return toast(`${MOST} at most in one share. Tap one off first.`); else chosen.add(p.id);
+    rest = []; drawPicks(); if (navigator.share) load();
+  } }, photo(p, ''), h('i', { 'aria-hidden': 'true' }, '✓'), p.star && h('small', { 'aria-hidden': 'true' }, '★'))));
   const forShare = async (f, paper) => { if (!f.type.startsWith('image/')) return f; try { return new File([await Data.small(f, b => (paper ? 4000 : 2560) / Math.max(b.width, b.height))], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }); } catch { throw new Error('Its location could not be removed'); } };
   const word = list => plural(list.length, list.every(f => f.type.startsWith('image/')) ? 'Photo' : 'File');
   const showShare = () => { share.disabled = false; share.lastChild.textContent = files?.length ? 'Share with ' + word(files) : 'Share'; };
@@ -670,13 +640,14 @@ async function viewSend(ids) {
   const share = btn('Share', async () => {
     const now = files || [];
     // The words are copied too, for apps that drop them when there are photos.
-    try { navigator.clipboard.writeText(text.value).catch(() => {}); } catch {}
+    if (!more) try { navigator.clipboard.writeText(text.value).catch(() => {}); } catch {}
     const size = now.reduce((n, f) => n + f.size, 0), why = size > 50 * 1024 * 1024 ? 'These files are over 50 MB together. Take one off and try again.' : now.length && navigator.canShare && !navigator.canShare({ files: now }) ? 'This browser cannot share these files.' : '';
     try {
       if (why) throw new Error(why);
-      await navigator.share({ text: text.value, ...(now.length ? { files: now } : {}) });
+      const gone = new Set(chosen); await navigator.share({ ...(more && now.length ? {} : { text: text.value }), ...(now.length ? { files: now } : {}) });
       if (on.photos && !logged) for (const l of ls) { const mine = (l.photos || []).filter(p => chosen.has(p.id)).map(p => p.id); if (mine.length && mine.length < l.photos.length) await Data.save({ id: l.id, chosen: mine }); }
-      await done(now.length ? 'If the words are missing in the chat, just paste. They are copied.' : 'Shared.');
+      if (on.photos && now.length && !more) { rest = shots.filter(p => !gone.has(p.id)); drawPicks(); if (rest.length) pickBox.scrollIntoView({ block: 'center' }); }
+      await done(more ? 'Shared.' : now.length ? 'If the words are missing in the chat, just paste. They are copied.' : 'Shared.');
     } catch (e) {
       if (e.name === 'AbortError') return;
       const reason = why || (e.name === 'NotAllowedError' ? 'Your phone did not accept the share (' + e.message.replace(/^Failed to execute 'share' on 'Navigator': /, '').replace(/\.$/, '') + ').' : 'Sharing stopped: ' + e.message.replace(/\.$/, '') + '.');
@@ -686,7 +657,6 @@ async function viewSend(ids) {
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(text.value); await done('Copied. Paste it in any chat.'); } catch { text.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
   const ejsOnes = ls.filter(l => l.ejs && EJS_LINES.some(k => payOf(l, k) !== 'seller'));
   const netOnes = ls.filter(l => l.basis === 'net' && l.price);
-  const looks = ls.map(scan).filter(Boolean); if (looks.length) { looking = true; Promise.all(looks).then(() => { looking = false; if (picks.isConnected) refresh(); }); }
   if (navigator.share) load(); else drawPicks();
   draw(); pickStyle(); pickPlace();
   return [bar(ls.length > 1 ? `Send ${ls.length} listings` : 'Send listing'), h('h2', { class: 'big' }, 'What should they see?'),
@@ -819,7 +789,7 @@ function viewUpdate() {
 }
 function viewAI() {
   const key = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: '' });
-  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads the messages you paste, your chat screenshots and your messy notes, and takes a second look at pictures the app could not sort. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It also sends small copies of your property photos, to find the ones that show the facade, gate, house number or street. It does not send phone numbers or addresses from your records. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, and pictures it could not sort, which can include titles.'),
+  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads the messages you paste, your chat screenshots and your messy notes, and takes a second look at pictures the app could not sort. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, and pictures it could not sort, which can include titles.'),
     h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'Get a Key'), h('p', {}, 'Sign in and accept the terms. If a key is already there, copy it. If not, tap Create API key, then copy it.'), h('a', { class: 'button', href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Open Google AI Studio')), h('li', {}, h('b', {}, 'Paste It Here'), key,
       btn('Save the key', async () => { const k = key.value.trim(); if (!/^[\w.-]{20,500}$/.test(k)) return toast('That does not look like a full key.'); aiKey = k; await Store.set('ai', k); toast('Saved.'); go(draft?.seen ? 'add' : 'note'); }))), aiKey && btn('Remove the key', async () => { aiKey = ''; await Store.set('ai', undefined); toast('Removed.'); render(); }, 'plain')];
 }
