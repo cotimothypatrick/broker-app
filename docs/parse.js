@@ -370,10 +370,15 @@ const Parse = (() => {
   }).map(x => x.replace(/\b\d+(?:\.5)?\s*(?=\w)/g, '').replace(/t\s*&\s*b/i, 'T&B').replace(/\bbr\b/i, 'bedrooms'));
   // Every listing is different. Whatever has no field of its own goes to Other Details, so nothing is lost.
   // Words about the deal, and phone numbers, go to the private notes.
-  const PRIVATE = /may[- ]?ari|ahente|professional fee|\bp\.?f\b|brokerage|\bejs\b|extra-?\s?judicial|estate tax|commission|\bcomm\b|co-?\s?brok|sharing|last price|lowest|bottom price|net (?:to|price)|motivated|urgent|\bowner\b|\bseller\b|\bagents?\b|\bbrokers?\b|\bbuyers?\b|\bcontact\b|\bcall\b|\btext\b|viber|whatsapp|telegram|@|https?:|\+?\d[\d\s-]{8,}/i;
+  const PRIVATE = /\b(?:arrang\w*|schedul\w*|appointments?|notice)\b.{0,60}\b(?:view(?:ings?)|visits?|ocular|tripping)\b|\b(?:viewings?|visits?|ocular|tripping)\b.{0,60}\b(?:arrang\w*|schedul\w*|appointments?|notice|coordinat\w*)|\b(?:days?|hours?|hrs?)['’]?s?\b.{0,12}\bnotice\b|\bcaretaker\b|may[- ]?ari|ahente|professional fee|\bp\.?f\b|brokerage|\bejs\b|extra-?\s?judicial|estate tax|commission|\bcomm\b|co-?\s?brok|sharing|last price|lowest|bottom price|net (?:to|price)|motivated|urgent|\bowner\b|\bseller\b|\bagents?\b|\bbrokers?\b|\bbuyers?\b|\bcontact\b|\bcall\b|\btext\b|viber|whatsapp|telegram|@|https?:|\+?\d[\d\s-]{8,}/i;
+  // "9 Pine" alone on a line is an address, and "2 Kitchens" is not.
+  const THINGS = /^(?:kitchen|storey|story|floor|lot|unit|hectare|bed|bath|room|toilet|parking|slot|car|garage|carport|aircon|split|title|tct|sqm|sq|m2|meter|metre|million|thousand|k|m|yr|year|month|week|day|hour|hr|min|minute|sec|door|gate|phase|block|blk|building|bldg|balcon|terrace|lanai|den|office|helper|maid|driver|living|dining|family|master|powder|closet|cabinet|pool|garden|tower|level|deck|broker|agent|buyer|owner|pax|person|seater|km|kilometer|percent|kva|hp|ton|solar|panel|genset|tank|water|adv|dep|pdc|check|new|big|small|large|spacious|bedroom|br|tb|cr)/i;
+  const spotted = x => { const m = x.match(/^(?:(address|location|add)\s*[:\-]\s*)?#?(\d{1,4}[a-z]?)\s+([a-zñ][a-zñ.'’-]+(?:\s+[a-zñ][a-zñ.'’-]+){0,2})$/i); return m && (m[1] || (!THINGS.test(m[3]) && !/s$/i.test(m[3]) && m[3].split(/\s+/).length < 3)) ? { at: `${m[2].toUpperCase()} ${m[3]}`, sure: !!m[1] || /^[A-ZÑ]/.test(m[3]) } : null; };
   function read(raw, deal) {
-    const o = listing(raw, deal || dealOf(raw)), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw, o.deal);
-    const other = uniq([o.other, ...about(raw), ...gated(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
+    const o = listing(raw, deal || dealOf(raw)), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw, o.deal), spots = []; let place_ = '';
+    for (const [i, x] of [...left].entries()) { const s = spotted(x); if (!s) continue; left[i] = ''; if (s.sure && !o.address && !place_) place_ = s.at; else if (!flat(o.address || place_).includes(flat(s.at))) spots.push('Address: ' + s.at); }
+    if (place_) o.address = place_;
+    const other = uniq([o.other, ...about(raw), ...gated(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x)), ...spots]).join('. ');
     if (other) o.other = other; if (remarks) o.remarks = remarks; const two = twoPrices(raw, o.price); if (two) o.check = [two]; if (giver(raw)) o.giver = giver(raw);
     return landed(neat(o), raw);
   }
@@ -538,7 +543,7 @@ const Parse = (() => {
       const w = heavy(x.say); return w.length > 0 && w.filter(y => mine.has(y)).length >= w.length * .5;
     }).map(x => clean(x.say));
     // Another price in the message is for the broker only, so it never goes into the details for buyers.
-    const spare = sums(raw).map(x => x.v).filter(v => v !== o.price), secret = x => PRIVATE.test(x) || sums(x).some(y => spare.includes(y.v));
+    const spare = sums(raw).map(x => x.v).filter(v => v !== o.price), secret = x => PRIVATE.test(x) || !!spotted(x) || sums(x).some(y => spare.includes(y.v));
     const shown = list(ai.other), hide = [...list(ai.private), ...shown.filter(secret)], show = shown.filter(x => !secret(x));
     // What must never get lost: the commission, a second price, and phone numbers.
     for (const x of cutUp(r.remarks)) if ((PCT.test(x) && HASFEE.test(x) && !hide.some(y => PCT.test(y))) || /^The message has two prices/.test(x)) hide.push(x);

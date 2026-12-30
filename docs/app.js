@@ -1144,9 +1144,11 @@ function garage(l) {
 const neatly = t => { t = String(t).trim().replace(/^./, c => c.toUpperCase()); return t.split(/\s+/).length > 14 ? t : caps(t); };
 // The Taxes words are left out of a message when the who-pays line already says all of it.
 const sameTaxes = l => { const got = Parse.whoPays(l.taxes || ''); return !!got.pays && !/\b(?:some|certain|half|split|share|\d+ ?%|until|if)\b/i.test(l.taxes) && Object.entries(got.pays).every(([k, v]) => payOf(l, k) === (v === 'unknown' ? '' : v)); };
+// The house number never slips out through another detail.
+const tellsHouse = (l, x, level) => { if (level === 'full') return false; const t = ' ' + Parse.flat(x) + ' ', at = Parse.flat(Parse.whole(l)); return (/^\d/.test(at) && t.includes(' ' + at + ' ')) || (l.house && roadOf(l) && t.includes(` ${Parse.flat(l.house)} ${Parse.flat(roadOf(l)).split(' ')[0]} `)) || (!!l.block && Parse.flat(Parse.blockOf(x)) === Parse.flat(l.block)); };
 function message(ls, on, style, closing, level = 'village') {
   const has = (k, l) => on[k] && (!['each', 'who'].includes(k) || on.price) && !(k === 'taxes' && ((on.who && on.price && sameTaxes(l)) || (!on.ejs && /\bejs\b|extra[- ]?judicial|estate tax/i.test(l.taxes || '')))) && PARTS.find(p => p[0] === k)[3](l), value = (k, l) => FIELDS[k][2] ? FIELDS[k][2](['lot', 'floor'].includes(k) ? size(k, l) : caps(l[k])) : nice(l[k]);
-  const head = l => headline(l, level), told = l => { const g = has('cars', l) && has('other', l) ? garage(l) : { extra: '', facts: Parse.cutUp(l.other) }; return { extra: g.extra, facts: has('other', l) ? g.facts.map(neatly) : [] }; };
+  const head = l => headline(l, level), told = l => { const g = has('cars', l) && has('other', l) ? garage(l) : { extra: '', facts: Parse.cutUp(l.other) }; g.facts = g.facts.filter(x => !tellsHouse(l, x, level)); return { extra: g.extra, facts: has('other', l) ? g.facts.map(neatly) : [] }; };
   const nego = l => (['gross', 'net'].includes(l.basis) ? ' ' + BASIS[l.basis] : '') + (l.nego ? (['gross', 'net'].includes(l.basis) ? ', Negotiable' : ' Negotiable') : '') , join = (a, by) => a.filter(Boolean).join(by);
   const payers = l => { if (!has('who', l)) return ''; const w = whoLines(l); return [w.seller && 'Seller Pays: ' + w.seller, w.buyer && 'Buyer Pays: ' + w.buyer].filter(Boolean).join('\n'); };
   // Says what is really in the message: hide the sale price of a listing that is for sale or rent, and it goes out as a rental.
@@ -1202,7 +1204,8 @@ async function viewSend(ids) {
   } }, photo(p, ''), h('i', { 'aria-hidden': 'true' }, '✓'), (p.star || isPrivate(p)) && h('small', {}, p.star ? '★' : 'Private'))));
   const forShare = async (f, paper) => { if (!f.type.startsWith('image/')) return f; try { return new File([await Data.small(f, b => (paper ? 4000 : 2560) / Math.max(b.width, b.height))], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }); } catch { throw new Error('Its location could not be removed'); } };
   const word = list => plural(list.length, list.every(f => f.type.startsWith('image/')) ? 'Photo' : 'File');
-  const showShare = () => { share.disabled = false; share.lastChild.textContent = files?.length ? 'Share with ' + word(files) : 'Share'; };
+  const tip = h('p', { class: 'mut tip', hidden: true }, 'The message gets copied. Paste it after the photos.');
+  const showShare = () => { share.disabled = false; share.lastChild.textContent = files?.length ? 'Share ' + word(files) : 'Share'; tip.hidden = !files?.length || more; };
   const load = () => {
     fitLimit(); drawPicks(); const want = [...papersOn().map(d => [d, true]), ...(on.photos ? shots.filter(p => chosen.has(p.id)) : []).map(p => [p, false])];
     const my = ++wanted; files = []; if (!want.length) return showShare();
@@ -1222,19 +1225,23 @@ async function viewSend(ids) {
   const done = async msg => { const more = logged ? '' : await log() || ''; logged = true; toast(msg + more); };
   const share = btn('Share', async () => {
     const now = files || [];
-    // The words are copied too, for apps that drop them when there are photos.
-    if (!more) try { navigator.clipboard.writeText(text.value).catch(() => {}); } catch {}
+    // Viber puts the words under every photo, so photos go alone. The words are copied, to paste once.
+    let copied = false; if (!more) try { await Promise.race([navigator.clipboard.writeText(text.value).then(() => { copied = true; }), new Promise(ok => setTimeout(ok, 800))]); } catch {}
     const size = now.reduce((n, f) => n + f.size, 0), why = size > 50 * 1024 * 1024 ? 'These files are over 50 MB together. Take one off and try again.' : now.length && navigator.canShare && !navigator.canShare({ files: now }) ? 'This browser cannot share these files.' : '';
     try {
       if (why) throw new Error(why);
-      const gone = new Set(chosen); await navigator.share({ ...(more && now.length ? {} : { text: text.value }), ...(now.length ? { files: now } : {}) });
+      const gone = new Set(chosen); await navigator.share(now.length ? { files: now } : { text: text.value });
       if (on.photos && !logged) for (const l of ls) { const open = (l.photos || []).filter(p => !isPrivate(p)), mine = open.filter(p => gone.has(p.id)).map(p => p.id); if (mine.length || l.chosen?.length) await Data.save({ id: l.id, chosen: mine.length < open.length ? mine : [] }); }
       if (on.photos && now.length && !more) { rest = shots.filter(p => !gone.has(p.id) && !isPrivate(p)); drawPicks(); if (rest.length) pickBox.scrollIntoView({ block: 'center' }); }
-      await done(more ? 'Shared.' : now.length ? 'If the words are missing in the chat, just paste. They are copied.' : 'Shared.');
+      if (more || !now.length) return await done('Shared.');
+      const plan = logged ? '' : await log() || ''; logged = true;
+      $('toast').classList.remove('on'); if (!share.isConnected) return;
+      const sendWords = () => navigator.share({ text: text.value }).then(closeSheet).catch(() => {});
+      sheet(h('h2', { tabindex: -1, autofocus: true }, copied ? 'Now Paste the Message' : 'Now Send the Message'), h('p', {}, copied ? 'It is copied. In the same chat, press and hold the message box, then tap Paste.' : 'The photos went out without it.'), plan && h('p', { class: 'mut' }, plan.trim()), copied ? [btn('Done', closeSheet), btn('Share the Message Instead', sendWords, 'soft', 'send')] : [btn('Share the Message', sendWords, 'main', 'send'), btn('Not Now', closeSheet, 'plain')]);
     } catch (e) {
       if (e.name === 'AbortError') return;
       const reason = why || (e.name === 'NotAllowedError' ? 'Your phone did not accept the share (' + e.message.replace(/^Failed to execute 'share' on 'Navigator': /, '').replace(/\.$/, '') + ').' : 'Sharing stopped: ' + e.message.replace(/\.$/, '') + '.');
-      toast(reason + ' The words are copied.', now.length ? 'Send words only' : 'Try again', async () => { try { await navigator.share({ text: text.value }); } catch {} });
+      toast(reason + (copied ? ' The words are copied.' : ''), now.length ? 'Send words only' : 'Try again', async () => { try { await navigator.share({ text: text.value }); } catch {} });
     }
   }, 'main', 'send');
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(text.value); await done('Copied. Paste it in any chat.'); } catch { text.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
@@ -1250,7 +1257,7 @@ async function viewSend(ids) {
     netOnes.length > 0 && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `${netOnes.map(titled).join(', ')}: net price` : 'This price is net to owner'), h('span', { class: 'odd' }, (ls.length === 1 ? whoText(ls[0]) + '. ' : '') + 'Most buyers prefer to know the gross price.'))),
     ls.filter(l => l.check?.length).map(l => checkBox(l.check, null, ls.length > 1 ? 'Check first: ' + titled(l) : 'Check this before you send')),
     ejsOnes.length > 0 && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `${ejsOnes.map(titled).join(', ')}: EJS` : 'This is an EJS listing'), ejsOnes.map(l => { const buyer = EJS_LINES.filter(k => payOf(l, k) === 'buyer').map(k => PAYS[k]), open = EJS_LINES.filter(k => !payOf(l, k)).map(k => PAYS[k]); return h('span', { class: 'odd' }, [buyer.length && `The buyer pays ${and(buyer)}.`, open.length && `Not stated who pays ${and(open)}.`].filter(Boolean).join(' ')); }), h('span', { class: 'odd' }, 'EJS stays out of the message unless you tick it above.'))),
-    h('h2', {}, 'Message'), styles, text, hidden, !me().sign && h('p', {}, h('a', { href: '#settings' }, 'Add Your Name and Number to Every Message')), field('Sending To (Optional)', who), h('label', { class: 'check' }, remind, 'Remind me to follow up in 2 days'), h('div', { class: 'foot two' }, copy, navigator.share && share)];
+    h('h2', {}, 'Message'), styles, text, hidden, !me().sign && h('p', {}, h('a', { href: '#settings' }, 'Add Your Name and Number to Every Message')), field('Sending To (Optional)', who), h('label', { class: 'check' }, remind, 'Remind me to follow up in 2 days'), h('div', { class: 'foot two' }, navigator.share && tip, copy, navigator.share && share)];
 }
 
 // ---- People ----
