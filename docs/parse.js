@@ -43,7 +43,7 @@ const Parse = (() => {
   // What it is only near to says nothing about the property itself.
   const NEAR = /\b(?:near|beside|behind|across|walking distance (?:to|from)|minutes? (?:to|from)|close to)\b[^,\n]*/gi;
   const GUARD = /\b(?:(?:with|has|have|no|without|there is)[ \t]+)?(?:(?:a|security|roving)[ \t]+)*(?:un)?guard(?:s|ed|[ \t]?house)?\b/gi;
-  const OWN = /\b(?:(?:its|their|with|has)[ \t]+)?(?:own|private|separate|individual|exclusive)[ \t]+(?:(?:main|pedestrian|car|entrance)[ \t]+)*gates?\b|\bgates?[ \t]+of[ \t]+its[ \t]+own\b/gi, INSIDE = /\b(?:gated[ \t]+)?compound\b(?![ \t]+(?:interest|street|st|road|rd)\b)|\b(?:shared|common)[ \t]+gates?\b/gi;
+  const OWN = /\b(?:(?:its|their|with|has)[ \t]+)?(?:own|private|separate|individual|exclusive)[ \t]+(?:(?:main|pedestrian|car|entrance)[ \t]+)*gates?\b|\bth-?g\b|\bgates?[ \t]+of[ \t]+its[ \t]+own\b/gi, INSIDE = /\bth-?c\b|\b(?:gated[ \t]+)?compound\b(?![ \t]+(?:interest|street|st|road|rd)\b)|\b(?:shared|common)[ \t]+gates?\b/gi;
   const LEAD = /^(?:(?:house(?: ?(?:and|&) ?lot)?|h&l|lots?|vacant|townhouse|condo|property|for sale|fs|rush|brand new|new|old|corner|location|address|located|situated|along|at|in|on|of|the|prime|modern|commercial|building|residential)\b[\s:,-]*)+/i;
   function streetIn(t) {
     for (const part of t.split(/[,;\n•|()]+/)) {
@@ -98,7 +98,7 @@ const Parse = (() => {
     }
     o.beds = pick(t, [/(\d+)\s*(?:\+\s*1\s*)?(?:br\b|bed)/i, /(?:br|bedrooms?)\s*[:=\-–]\s*(\d+)/i]);
     o.baths = pick(t, [/(\d+(?:\.5)?)\s*(?:tb\b|t\s*&\s*b|t\/b|bath|cr\b|toilet)/i, /(?:t\s*&\s*b|t\/b|toilets?(?:\s*(?:&|and)\s*bath)?|bath(?:room)?s?)\s*[:=\-–]\s*(\d+(?:\.5)?)/i]);
-    o.cars = pick(t, [/(\d+)\s*[- ]?(?:cars?\b|parking|carport|garage|slots?)/i, /(?:parking|garage|carport|car\s*garage)\s*[:=\-–]?\s*(\d+)/i]);
+    o.cars = pick(t, [/(\d+)\s*[- ]?(?:cars?\b|cg\b|ps\b|parking|carport|garage|slots?)/i, /(?:parking|garage|carport|car\s*garage|\bcg|\bps)\s*[:=\-–]?\s*(\d+)/i]);
     o.front = pick(t, [/(\d+(?:\.\d+)?)\s*(?:m|meters?|mtrs?)?\s*(?:wide\s*)?front(?:age)?/i, /front(?:age)?\s*[:=\-–]?\s*(?:of\s*)?(\d+(?:\.\d+)?)/i]);
     const face = t.match(/(?:facing|orientation\s*[:=\-–]?)\s*((?:north|south)?\s*-?\s*(?:east|west)|north|south)\b/i);
     if (face) o.facing = face[1].toLowerCase().replace(/\s*-?\s*(east|west)$/, (m, d, i) => (i ? '' : '') + d).replace(/^./, c => c.toUpperCase());
@@ -244,10 +244,12 @@ const Parse = (() => {
   const alike = (a, b) => { const x = [...new Set(heavy(a))], y = [...new Set(heavy(b))], [s, l] = x.length < y.length ? [x, y] : [y, x]; return !s.length || (s.filter(w => l.includes(w)).length / s.length >= .6 && x.concat(y).filter(w => /\d/.test(w)).every(w => !/\d/.test(s.join()) || (x.includes(w) && y.includes(w)))); };
   const together = list => list.reduce((out, x) => out.some(y => alike(x, y)) ? out : [...out, x], []);
   function neat(o) {
+    // 3.5 T&B is 3 T&B and a powder room.
+    if (o.baths > 1 && o.baths % 1) { o.baths = Math.floor(o.baths); o.powder ??= 1; }
     for (const k of ['condition', 'tenants', 'other', 'remarks', 'taxes']) if (o[k]) o[k] = o[k].replace(/[ \t]+/g, ' ');
     const known = new Set(flat(['type', 'class', 'condition', 'tenants', 'village', 'brgy', 'city', 'address', 'unit', 'block', 'furnish', 'facing', 'shape', 'gate', 'guard', 'building', 'level', 'zoning', 'titleNote', 'titleHolder'].map(k => o[k] || '').join(' ')).split(' ')), add = (on, words) => { if (on) for (const w of words.split(' ')) known.add(w); };
     for (const k of NUMS) if (o[k]) known.add(flat(String(o[k])));
-    add(o.beds, 'br bedroom bedrooms'); add(o.baths, 't b tb bath baths bathroom bathrooms toilet toilets cr'); add(o.cars, 'car cars garage parking slot slots carport'); add(o.maid, 'maid maids room rooms'); add(o.powder, 'powder room'); add(o.floors, 'storey storeys story floors'); add(o.lot, 'lot'); add(o.floor, 'floor');
+    add(o.beds, 'br bedroom bedrooms'); add(o.baths, 't b tb bath baths bathroom bathrooms toilet toilets cr'); add(o.cars, 'cg ps car cars garage parking slot slots carport'); add(o.maid, 'maid maids room rooms'); add(o.powder, 'powder room'); add(o.floors, 'storey storeys story floors'); add(o.lot, 'lot'); add(o.floor, 'floor');
     const each = o.price && o.lot ? Math.round(o.price / o.lot) : 0, money = [o.price, each, o.lotMax && 0].filter(Boolean).flatMap(v => [v, v / 1e3 + 'k', v / 1e6 + 'm', v / 1e6]).map(v => flat(String(v)));
     const said = (x, more) => { const tax = o.pays && /\btax|\bcgt\b|\bcwt\b|\bewt\b|\bdst\b/i.test(x); return flat(x.replace(/(\d),(?=\d{3})/g, '$1').replace(/[₱]/g, '').replace(/\bP(?=\d)/gi, '')).split(' ').every(w => EVERYDAY.has(w) || known.has(w) || money.includes(w) || (more && tax && /^(?:s|some|tax|taxes|pass\w*|pays?|paying|shoulders?|sellers?|buyers?|owners?|wants?|also|cgt|cwt|ewt|dst)$/.test(w))); };
     const other = together(cutUp(o.other).filter(x => !ASK.test(x) && !said(x)).map(x => x.replace(/^(?:with )?(?:a )?\d+[- ]*(?:cars?|slots?)?[- ]*(?:garage|parking|carport)?\s+but\s+/i, '').replace(/^./, c => c.toUpperCase())));
@@ -291,7 +293,7 @@ const Parse = (() => {
     if (typeof ai.block === 'string') { const b = blockOf(ai.block); if (b && b.match(/\d+/g).every(x => has.has(Number(x)))) o.block = b; }
     if (['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'].includes(ai.type) && !(ai.type === 'Commercial' && o.type === 'Lot')) o.type = ai.type;
     if (o.type !== 'Lot') delete o.class; else if (CLASSES.includes(ai.class) && [...raw.matchAll(new RegExp(`\\b(?:${CLASS})\\b`, 'gi'))].some(m => classOf(m[0]) === ai.class)) o.class = ai.class;
-    if (GATES.includes(ai.gate) && (ai.gate === GATES[0] || /compound|(?:shared|common) gate/i.test(raw)) && (ai.gate === GATES[1] || /\bgates?\b/i.test(raw))) o.gate = ai.gate;
+    if (GATES.includes(ai.gate) && (ai.gate === GATES[0] || /compound|(?:shared|common) gate|\bth-?c\b/i.test(raw)) && (ai.gate === GATES[1] || /\bgates?\b|\bth-?g\b/i.test(raw))) o.gate = ai.gate;
     if (GUARDS.includes(ai.guard) && /guard/i.test(raw)) o.guard = ai.guard;
     if (['Fully furnished', 'Semi-furnished', 'Unfurnished', 'Furnished', 'Bare'].includes(ai.furnish) && /furnish|bare/i.test(raw)) o.furnish = ai.furnish;
     if (/^(?:(?:north|south)(?:east|west)?|east|west)$/i.test(ai.facing || '') && /facing|north|south|east|west|orient/i.test(raw)) o.facing = clean(ai.facing.toLowerCase());

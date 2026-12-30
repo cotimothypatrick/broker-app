@@ -138,7 +138,9 @@ const Data = (() => {
   async function original(photo) {
     const w = await Store.photo(photo.id);
     if (w) return new File([w.data], w.name, { type: w.type });
-    if (!photo.file) throw new Error('This photo is still on your other device');
+    // It may have reached Drive after this screen was drawn.
+    if (!photo.file) photo = [...recs.values()].flatMap(r => [...(r.photos || []), ...(r.docs || [])]).find(p => p.id === photo.id && p.file) || photo;
+    if (!photo.file) throw new Error('It is still on your other device');
     const b = await (await drive('drive/v3/files/' + photo.file + '?alt=media')).blob();
     return new File([b], photo.name || 'photo.jpg', { type: photo.type || (/^(image|application\/pdf)/.test(b.type) ? b.type : 'image/jpeg') });
   }
@@ -268,10 +270,10 @@ const Data = (() => {
   function wake() { if (typeof document !== 'undefined') navigator.serviceWorker?.ready.then(r => r.sync?.register('send')).catch(() => {}); }
 
   // The short name you see in the app: the address if there is one, or else the type and place.
-  const title = l => {
+  const title = (l, word) => {
     const road = (l.address || '').split(',')[0].trim(), street = /\d/.test(road) ? road : [l.block, road].filter(Boolean).join(', '), unit = (l.unit || '').replace(/^unit\s*/i, '');
     if (street) return !unit ? street : /^#?\d+\s/.test(street) && /^[a-z]$/i.test(unit) ? street.replace(/^(#?\d+)\s+/, `$1-${unit} `) : `Unit ${unit}, ${street}`;
-    return l.title || [l.type === 'House and lot' ? 'House and Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property', l.village || l.brgy || l.area || l.city].filter(Boolean).join(', ');
+    return l.title || [word || (l.type === 'House and lot' ? 'House and Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property'), l.village || l.brgy || l.area || l.city].filter(Boolean).join(', ');
   };
   return {
     status, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },

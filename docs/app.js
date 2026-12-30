@@ -9,6 +9,13 @@ const nice = v => typeof v === 'string' && v.split(/\s+/).length > 3 ? v[0].toUp
 // A size can be a range, such as 250-300.
 const size = (k, l) => l[k] && Number(l[k]).toLocaleString('en-US') + (l[k + 'Max'] ? '-' + Number(l[k + 'Max']).toLocaleString('en-US') : '');
 const kind = l => l.type === 'House and lot' ? 'House and Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property';
+// T's shorthand, for these screens only. Messages to other people always use the full words, from kind() and nameOf().
+const tag = l => l.type === 'House and lot' ? 'H&L' : l.type === 'Townhouse' ? 'TH' + ({ [Parse.GATES[0]]: '-G', [Parse.GATES[1]]: '-C', [Parse.GATES[2]]: '-C/G' }[l.gate] || '') : kind(l);
+const titled = l => Data.title(l, tag(l));
+// A powder room counts as half a T&B.
+const bathsOf = l => (l.baths || 0) + (l.powder && !(l.baths % 1) ? l.powder / 2 : 0);
+const carWord = l => l.type === 'Condo' ? 'PS' : 'CG', briefOf = (k, l) => ({ lot: 'LA', floor: 'FA', beds: 'BR', baths: 'T&B', cars: l.type === 'Commercial' ? '' : carWord(l) })[k] || nameOf(k, l);
+const rooms = l => [l.beds && l.beds + 'BR', l.baths && bathsOf(l) + ' T&B', l.cars && l.type !== 'Commercial' && l.cars + ' ' + carWord(l)].filter(Boolean).join(', ');
 const VIAS = ['Viber', 'WhatsApp', 'Telegram', 'Messenger', 'Instagram', 'WeChat', 'Mobile', 'Email', 'In Person', 'Other'];
 const HOLDERS = ['Individual/s', 'Corporation'], DOC_KINDS = ['TCT', 'CCT', 'Tax Declaration', 'Tax Receipt', 'Lot Plan', 'Screenshot', 'Other'];
 const titleOf = l => [caps(l.titleNote), l.titleHolder && 'under ' + (l.titleHolder === 'Corporation' ? 'a corporation' : 'individual/s')].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase());
@@ -105,12 +112,12 @@ const person = name => { const f = Parse.flat(name); return f && Data.list('pers
 async function personFor(name, role = 'Other') { name = (name || '').trim(); if (!name) return null; return person(name) || Data.make('person', { name, role, last: Date.now() }); }
 const listings = () => Data.list('listing').sort((a, b) => b.created - a.created);
 const active = l => (l.status || 'active') === 'active';
-const sizes = l => [l.lot && size('lot', l) + ' sqm lot', l.floor && size('floor', l) + ' sqm floor', l.beds && plural(l.beds, 'bedroom')].filter(Boolean).slice(0, 2).join(', ');
+const sizes = l => { const s = [l.lot && 'LA ' + size('lot', l), l.floor && 'FA ' + size('floor', l)].filter(Boolean).join(', '); return s ? s + ' sqm' : rooms(l); };
 
 // ---- pictures ----
 function picture(l, cls = '') {
   const p = l.photos?.[0];
-  if (p) return photo(p, Data.title(l), cls);
+  if (p) return photo(p, titled(l), cls);
   const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), g = document.createElementNS(NS, 'polygon'), t = document.createElementNS(NS, 'text');
   s.setAttribute('viewBox', '0 0 300 300'); s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'No photos yet'); s.setAttribute('class', 'pic lot ' + cls); s.setAttribute('preserveAspectRatio', 'xMidYMid slice');
   g.setAttribute('points', '70,70 226,54 244,214 92,240'); t.setAttribute('x', 158); t.setAttribute('y', 156); t.setAttribute('text-anchor', 'middle');
@@ -151,7 +158,7 @@ $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
 function tasks() { return Data.list('task').filter(t => !t.done).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))); }
 function taskRow(t) {
   const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0);
-  const title = t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? Data.title(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.what;
+  const title = t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.what;
   const sub = t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what].filter(Boolean).join(' ');
   return h('li', {}, h('button', { type: 'button', class: 'tick', 'aria-label': 'Done: ' + title, onclick: () => finish(t) }, h('i')),
     h('button', { type: 'button', class: 'body', onclick: () => editTask(t) }, h('b', {}, title), h('small', {}, sub)),
@@ -172,7 +179,7 @@ function editTask(t = {}) {
   const what = h('input', { type: 'text', value: t.what || '', placeholder: viewing ? 'Caretaker confirmed' : 'Ask if they are still looking' });
   const who = h('input', { type: 'text', value: t.person ? Data.get(t.person)?.name || '' : '', list: 'people', autocomplete: 'off' });
   const date = h('input', { type: 'date', value: t.date || inDays(viewing ? 0 : 1) }), time = h('input', { type: 'time', value: t.time || '' });
-  const l = choose(listings().filter(x => active(x) || x.id === t.listing).map(x => [x.id, Data.title(x) + ', ' + short(x.price)]), t.listing, 'None');
+  const l = choose(listings().filter(x => active(x) || x.id === t.listing).map(x => [x.id, titled(x) + ', ' + short(x.price)]), t.listing, 'None');
   sheet(h('h2', {}, viewing ? 'Viewing' : 'Follow up'), people(), field('Who', who), field(viewing ? 'Note' : 'What to do', what), field('Date', date), viewing && field('Time', time), field('Listing', l),
     btn('Save', async () => {
       if (!date.value || !(who.value.trim() || what.value.trim() || l.value)) return toast('Add a name or a short note first.');
@@ -208,8 +215,8 @@ function viewListings() {
     if (!chips.includes(filter)) filter = 'All';
     chipBar.replaceChildren(...chips.map(c => h('button', { type: 'button', 'aria-pressed': String(c === filter), onclick: () => { filter = c; draw(); } }, c)));
     const words = Parse.flat(query).split(' ').filter(Boolean);
-    const show = all.filter(l => (filter === 'Sold or off' ? !active(l) : active(l)) && (['All', 'Sold or off'].includes(filter) || (filter === 'Lots' ? l.type === 'Lot' : filter === 'Houses' ? ['House and lot', 'Townhouse'].includes(l.type) : (l.village || l.brgy) === filter)) && words.every(w => Parse.flat([Data.title(l), kind(l), l.gate, l.guard, l.block, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, short(l.price), l.lot, l.remarks].join(' ')).includes(w)));
-    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, short(l.price)), h('span', {}, Data.title(l)), h('small', {}, active(l) ? [l.type && l.address && kind(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : l.status === 'sold' ? 'Sold' : 'Off the market'))));
+    const show = all.filter(l => (filter === 'Sold or off' ? !active(l) : active(l)) && (['All', 'Sold or off'].includes(filter) || (filter === 'Lots' ? l.type === 'Lot' : filter === 'Houses' ? ['House and lot', 'Townhouse'].includes(l.type) : (l.village || l.brgy) === filter)) && words.every(w => Parse.flat([titled(l), kind(l), tag(l), l.gate, l.guard, l.block, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, short(l.price), l.lot, l.remarks].join(' ')).includes(w)));
+    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, short(l.price)), h('span', {}, titled(l)), h('small', {}, active(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : l.status === 'sold' ? 'Sold' : 'Off the market'), active(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)))));
     if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap Add and paste one the way you received it.'));
     foot.replaceChildren(...(picked ? [btn(picked.size ? `Send ${plural(picked.size, 'listing')}` : 'Pick the listings to send', () => { if (picked.size) { const ids = [...picked]; picked = null; go('send-' + ids.join(',')); } }), btn('Cancel', () => { picked = null; draw(); }, 'plain')] : []));
     foot.hidden = !picked;
@@ -225,9 +232,9 @@ function viewListing(id) {
   const strip = n ? h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => h('button', { type: 'button', class: 'shot', 'aria-label': `Photo ${i + 1} of ${n}, more choices`, onclick: () => sheet(h('h2', {}, `Photo ${i + 1} of ${n}`), i > 0 && btn('Use as the first photo', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: [...now.photos.filter(x => x.id === p.id), ...now.photos.filter(x => x.id !== p.id)] })); }, 'soft'), btn('This is a document. Keep it private', async () => { closeSheet(); try { await Data.move(id, p.id, 'docs'); toast('Moved to Documents.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'), btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: now.photos.filter(x => x.id !== p.id) })); toast('Removed from the listing.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, photo(p, `Photo ${i + 1} of ${n}`)))) : picture(l, 'hero');
   const fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l));
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 1 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Swipe to see them.'),
-    h('h1', { class: 'price' }, l.price ? full(l.price) : 'No price yet'), h('p', { class: 'lead' }, [kind(l), where(l)].filter(Boolean).join(', '), !active(l) && (l.status === 'sold' ? ' (sold)' : ' (off the market)')),
+    h('h1', { class: 'price' }, l.price ? full(l.price) : 'No price yet'), h('p', { class: 'lead' }, [tag(l), where(l)].filter(Boolean).join(', '), !active(l) && (l.status === 'sold' ? ' (sold)' : ' (off the market)')),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
-    facts([...fieldsOf(l).map(k => [nameOf(k, l), valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', BASIS[l.basis]], ['Who pays', whoText(l)], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
+    facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [briefOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : k === 'cars' && l.type !== 'Commercial' ? l.cars && String(l.cars) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', BASIS[l.basis]], ['Who pays', whoText(l)], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
       ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open Map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
     fit.length > 0 && [h('h2', {}, 'Buyers this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
     documents(l),
@@ -242,7 +249,7 @@ function viewListing(id) {
 // Always asks first, and says exactly what happens.
 function deleteListing(id) {
   const l = Data.get(id), n = (l.photos || []).length, d = (l.docs || []).length, mine = tasks().filter(t => t.listing === id).length, files = [n && plural(n, 'photo'), d && plural(d, 'document')].filter(Boolean).join(' and ');
-  sheet(h('h2', {}, 'Delete This Listing?'), h('p', {}, h('b', {}, Data.title(l)), l.price ? ', ' + short(l.price) : ''),
+  sheet(h('h2', {}, 'Delete This Listing?'), h('p', {}, h('b', {}, titled(l)), l.price ? ', ' + short(l.price) : ''),
     h('p', { class: 'mut' }, 'It leaves the app on all your devices. ' + (l.folder || files ? `Its Drive folder${files ? `, with ${files},` : ''} goes to the trash in Google Drive. Google keeps it there for 30 days, then deletes it for good. ` : '') + 'Pictures in your Gallery are not touched.' + (mine ? ` ${plural(mine, 'reminder')} about it will stay in Today.` : '')),
     btn('Delete listing', async () => {
       closeSheet(); await Data.remove(id); if (location.hash === '#l-' + id) { history.replaceState(null, '', '#listings'); render(); }
@@ -308,19 +315,19 @@ function form(id, d, waiting) {
   const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
   const read = () => {
     const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, span = k => { const m = F[k].value.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/); return m && +m[2] > +m[1] ? { [k]: +m[1], [k + 'Max']: +m[2] } : { [k + 'Max']: undefined }; }, at = F.unit.value.trim() ? { address: F.address.value.trim() } : Parse.split(F.address.value), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
-    return { type: F.type.value || undefined, v: 4, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
+    return { type: F.type.value || undefined, v: 4, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), ...(n('baths') > 1 && n('baths') % 1 ? { baths: Math.floor(n('baths')), powder: n('powder') || 1 } : {}), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
   };
   let oddNow = '', oddSeen = '';
   const look = () => {
     const v = read(), hit = listings().filter(l => l.id !== id).map(l => [l, Parse.same(v, l)]).find(x => x[1]);
-    warn.replaceChildren(...(hit ? [h('div', { class: 'warnbox' }, h('div', {}, h('b', {}, 'You may already have this one'), h('span', {}, `${hit[1]} as ${Data.title(hit[0])}, ${short(hit[0].price)}, saved ${low(when(hit[0].created))}.`)), h('a', { href: '#l-' + hit[0].id }, 'Look'))] : []));
+    warn.replaceChildren(...(hit ? [h('div', { class: 'warnbox' }, h('div', {}, h('b', {}, 'You may already have this one'), h('span', {}, `${hit[1]} as ${titled(hit[0])}, ${short(hit[0].price)}, saved ${low(when(hit[0].created))}.`)), h('a', { href: '#l-' + hit[0].id }, 'Look'))] : []));
     const q = v.city && v.city === d.cityOk ? null : Places.doubt(v);
     placeAsk.replaceChildren(...(q ? [h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, q.text)), h('div', { class: 'chips wrap' }, q.cities.map(c => h('button', { type: 'button', onclick: () => { F.city.value = d.city = d.cityOk = c; look(); } }, c))))] : []));
     const odd = Parse.doubts(v, F.raw ? F.raw.value : d.raw || '');
     numbers.replaceChildren(...(odd.length ? [h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, 'Please check the numbers'), odd.map(x => h('span', { class: 'odd' }, x))))] : [])); oddNow = odd.join();
     drawPays(v); ask.hidden = !!v.type || !(id || F.raw?.value.trim());
   };
-  const numbers = h('div'), placeAsk = h('div'), ask = h('div', { hidden: true }, h('h2', {}, 'What type is it? The message doesn’t say.'), h('div', { class: 'chips wrap' }, TYPES.map(t => h('button', { type: 'button', onclick: () => { F.type.value = t; F.type.onchange(); } }, kind({ type: t })))));
+  const numbers = h('div'), placeAsk = h('div'), ask = h('div', { hidden: true }, h('h2', {}, 'What type is it? The message doesn’t say.'), h('div', { class: 'chips wrap' }, TYPES.map(t => h('button', { type: 'button', onclick: () => { F.type.value = t; F.type.onchange(); } }, tag({ type: t })))));
   // Everything can be added at once. The app sorts it on this device: property photos, documents and screenshots.
   // Only a sure property photo joins the photos. The rest stays private until someone says otherwise.
   const source = h('div', {}), sorting = h('span', { class: 'mut', role: 'status', hidden: true }), groups = h('p', { class: 'mut', hidden: true }), isPhoto = p => p.sort?.kind === 'photo', isPdf = p => p.type === 'application/pdf';
@@ -407,7 +414,7 @@ function form(id, d, waiting) {
     };
     if (list.length === 1) { use(list[0]); return; }
     if (early) return;
-    sheet(h('h2', {}, 'I see more than one listing. Which one?'), h('ul', { class: 'rows' }, list.map(t => { const p = Parse.listing(t); return h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { closeSheet(); use(t); } }, h('b', {}, [p.type && kind(p), where(p)].filter(Boolean).join(', ') || t.slice(0, 40)), h('small', {}, [p.price && short(p.price), sizes(p)].filter(Boolean).join(', ')))); })), btn('Cancel', closeSheet, 'plain'));
+    sheet(h('h2', {}, 'I see more than one listing. Which one?'), h('ul', { class: 'rows' }, list.map(t => { const p = Parse.listing(t); return h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { closeSheet(); use(t); } }, h('b', {}, [p.type && tag(p), where(p)].filter(Boolean).join(', ') || t.slice(0, 40)), h('small', {}, [p.price && short(p.price), sizes(p)].filter(Boolean).join(', ')))); })), btn('Cancel', closeSheet, 'plain'));
     return true;
   }
   const choice = p => sheet(h('h2', {}, 'What is this?'), h('div', { class: 'choices' }, [['photo', 'Property photo'], ...DOC_KINDS.map(k => [k, k])].map(([k, n]) => btn(n, async () => { closeSheet(); p.sort = { ...p.sort, kind: k, sure: true }; await keep(p); drawThumbs(); if (!id) takeDetails(); }, p.sort?.kind === k ? 'main' : 'soft'))), btn('Remove it', async () => { closeSheet(); await drop(p); }, 'plain'), btn('Cancel', closeSheet, 'plain'));
@@ -446,14 +453,14 @@ function form(id, d, waiting) {
   }
   const old = h('div', { hidden: true }, id ? '' : btn('Add these to a listing I already have', () => {
     const finish = l => async () => { closeSheet(); anyway = true; skip?.(); progress(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
-    sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, Data.title(l)), h('small', {}, [short(l.price), sizes(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
+    sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [short(l.price), sizes(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
   }, 'plain'));
-  F.type = choose(TYPES.map(t => [t, kind({ type: t })]), d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
+  F.type = choose(TYPES.map(t => [t, tag({ type: t })]), d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
   for (const [k, f] of Object.entries(FIELDS)) CHOICES[k] ? (F[k] = choose(CHOICES[k].map(x => [x, x]), d[k], 'Not stated'), F[k].setAttribute('aria-label', f[0]), F[k].onchange = () => { d[k] = F[k].value; look(); layout(); }) : f[1] && !['lot', 'floor'].includes(k) ? numb(k) : WIDE.includes(k) ? (F[k] = h('textarea', { rows: 1, class: 'line', placeholder: ' ', value: d[k] ?? '', oninput: () => { d[k] = F[k].value; look(); } })) : inp(k);
   const range = k => { F[k].value = d[k + 'Max'] && typeof d[k] === 'number' ? d[k] + '-' + d[k + 'Max'] : d[k] ?? ''; }; for (const k of ['lot', 'floor']) range(k);
   const details = h('div', { class: 'pair' });
   let laid = '';
-  const layout = () => { const ks = fieldsOf(d), key = d.type + ks; if (key === laid) return; laid = key; details.replaceChildren(...ks.map(k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
+  const layout = () => { const ks = fieldsOf(d), key = d.type + ks; if (key === laid) return; laid = key; details.replaceChildren(...ks.map(k => field(briefOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
   F.via = choose(VIAS, d.via, 'Choose'); F.via.onchange = () => { d.via = F.via.value; };
   F.titleHolder = choose(HOLDERS, d.titleHolder, 'Not sure'); F.titleHolder.onchange = () => { d.titleHolder = F.titleHolder.value; };
   F.titleNote = choose([...new Set([...LAND_TITLES, ...(d.titleNote ? [d.titleNote] : [])])].map(t => [t, caps(t)]), d.titleNote, 'Not sure'); F.titleNote.onchange = () => { d.titleNote = F.titleNote.value; };
@@ -576,7 +583,7 @@ async function viewSend(ids) {
   const ls = ids.split(',').map(Data.get).filter(Boolean);
   if (!ls.length) return [bar('Send'), h('p', { class: 'mut' }, 'Nothing to send.')];
   const kept = await Store.get('parts') || {}, on = {}, has = PARTS.filter(p => ls.some(l => p[3](l)));
-  const papers = ls.flatMap(l => (l.docs || []).map(d => [d, (d.kind || 'Document') + (ls.length > 1 ? ', ' + Data.title(l) : '')])); has.push(...papers.map(([d, n]) => ['doc-' + d.id, n, 0, () => true]));
+  const papers = ls.flatMap(l => (l.docs || []).map(d => [d, (d.kind || 'Document') + (ls.length > 1 ? ', ' + titled(l) : '')])); has.push(...papers.map(([d, n]) => ['doc-' + d.id, n, 0, () => true]));
   // Private details always start hidden, even if they were sent last time.
   for (const [k, , d] of has) on[k] = d ? kept[k] !== false : false;
   const many = ls.length > 1 ? 'styleMany' : 'styleOne', closing = ending(), levels = PLACES.filter(p => ls.some(p[2]));
@@ -589,34 +596,60 @@ async function viewSend(ids) {
   const hidden = h('p', { class: 'mut' }), who = h('input', { type: 'text', value: sendTo, list: 'people', autocomplete: 'off', placeholder: 'Name or group' }), remind = h('input', { type: 'checkbox', checked: true }); sendTo = '';
   const count = ls.reduce((n, l) => n + (l.photos?.length || 0), 0);
   const draw = () => { if (!edited) text.value = message(ls, on, style, closing, level); const off = has.filter(p => !on[p[0]] && !p[2]).map(p => p[1]); hidden.textContent = off.length ? 'Hidden: ' + off.join(', ') + '.' : ''; };
+  // Chrome allows at most 10 files and 50 MB in one share, documents included. You pick which photos go, starting from your last choice, or the first ones of each listing.
+  const MOST = 10, ready = new Map(), shots = ls.flatMap(l => l.photos || []), chosen = new Set(), papersOn = () => papers.map(p => p[0]).filter(d => on['doc-' + d.id]);
+  { const lists = ls.map(l => { const mine = l.photos || [], last = mine.filter(p => (l.chosen || []).includes(p.id)); return last.length ? last : mine; }); for (let i = 0; chosen.size < MOST && lists.some(x => i < x.length); i++) for (const x of lists) if (x[i] && chosen.size < MOST) chosen.add(x[i].id); }
+  const picks = h('div', { class: 'picks' }), pickBox = h('div', {}, h('h2', {}, 'Photos to Send', h('small', {})), picks);
+  const fitLimit = () => { let cut = 0; for (const p of [...shots].reverse()) if (chosen.size && chosen.size + papersOn().length > MOST && chosen.delete(p.id)) cut++; if (cut && on.photos) toast(`${MOST} files at most, so ${plural(cut, 'photo')} ${cut > 1 ? 'were' : 'was'} left out. Tap to change which.`); };
+  const drawPicks = () => {
+    pickBox.hidden = !on.photos || shots.length < 2; pickBox.querySelector('small').textContent = `${chosen.size} of ${shots.length}`;
+    for (const b of picks.children) b.setAttribute('aria-pressed', String(chosen.has(b.dataset.id)));
+  };
+  picks.append(...shots.map((p, i) => { const b = h('button', { type: 'button', 'aria-label': `Photo ${i + 1}`, onclick: () => { if (chosen.has(p.id)) chosen.delete(p.id); else if (chosen.size + papersOn().length >= MOST) return toast(`${MOST} at most in one share. Tap one off first.`); else chosen.add(p.id); drawPicks(); if (navigator.share) load(); } }, photo(p, ''), h('i', { 'aria-hidden': 'true' }, '✓')); b.dataset.id = p.id; return b; }));
+  const forShare = async (f, paper) => { if (!f.type.startsWith('image/')) return f; try { return new File([await Data.small(f, b => (paper ? 4000 : 2560) / Math.max(b.width, b.height))], f.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }); } catch { return f; } };
+  const word = list => plural(list.length, list.every(f => f.type.startsWith('image/')) ? 'Photo' : 'File');
+  const showShare = () => { share.disabled = false; share.lastChild.textContent = files?.length ? 'Share with ' + word(files) : 'Share'; };
   const load = () => {
-    const want = [...papers.map(p => p[0]).filter(d => on['doc-' + d.id]), ...(on.photos ? ls.flatMap(l => l.photos || []) : [])].slice(0, 20);
-    if (!want.length) { wanted++; files = []; share.disabled = false; share.lastChild.textContent = 'Share'; return; }
-    const my = ++wanted; files = null; share.disabled = true; share.lastChild.textContent = 'Getting files…';
-    Promise.allSettled(want.map(Data.original)).then(r => { if (my !== wanted) return; files = r.filter(x => x.status === 'fulfilled').map(x => x.value); share.disabled = false; share.lastChild.textContent = files.length ? `Share with ${plural(files.length, 'File')}` : 'Share'; if (files.length < want.length) toast('Some files could not be loaded.'); });
+    fitLimit(); drawPicks(); const want = [...papersOn().map(d => [d, true]), ...(on.photos ? shots.filter(p => chosen.has(p.id)) : []).map(p => [p, false])];
+    const my = ++wanted; files = []; if (!want.length) return showShare();
+    files = null; share.disabled = true; const got = [], left = want.map((w, i) => [...w, i]); let failed = '', n = 0;
+    const say = () => { if (my === wanted) share.lastChild.textContent = `Getting ${n} of ${want.length}…`; }; say();
+    Promise.all(Array.from({ length: 4 }, async () => { for (let w; my === wanted && (w = left.shift());) { try { if (!ready.has(w[0].id)) ready.set(w[0].id, await forShare(await Data.original(w[0]), w[1])); got[w[2]] = ready.get(w[0].id); } catch (e) { failed = e.message; } n++; say(); } }))
+      .then(() => { if (my !== wanted) return; files = got.filter(Boolean); showShare(); if (files.length < want.length) toast(`${plural(want.length - files.length, 'file')} could not be loaded. ${failed}.`, 'Try again', load); });
   };
   const log = async () => {
     const name = who.value.trim(), p = name && await personFor(name);
     for (const l of ls) await Data.save({ id: l.id }, o => ({ sent: [...(o.sent || []), { to: name, at: Date.now(), parts: has.filter(x => on[x[0]]).map(x => x[0].startsWith('doc-') ? x[1] : x[0]).concat('place: ' + level) }] }));
     if (!p) return;
     await Data.save({ id: p.id, last: Date.now() });
-    if (remind.checked && !tasks().some(t => t.person === p.id && t.type !== 'viewing')) { await Data.make('task', { type: 'followup', person: p.id, listing: ls[0].id, what: `Ask about ${ls.length > 1 ? plural(ls.length, 'listing') : Data.title(ls[0])}.`, date: inDays(2) }); return ' I will remind you in 2 days.'; }
+    if (remind.checked && !tasks().some(t => t.person === p.id && t.type !== 'viewing')) { await Data.make('task', { type: 'followup', person: p.id, listing: ls[0].id, what: `Ask about ${ls.length > 1 ? plural(ls.length, 'listing') : titled(ls[0])}.`, date: inDays(2) }); return ' I will remind you in 2 days.'; }
   };
   let logged = false;
   const done = async msg => { const more = logged ? '' : await log() || ''; logged = true; toast(msg + more); };
   const share = btn('Share', async () => {
-    const o = { text: text.value }; if (files?.length && navigator.canShare?.({ files })) o.files = files;
+    const now = files || [];
+    // The words are copied too, for apps that drop them when there are photos.
     try { navigator.clipboard.writeText(text.value).catch(() => {}); } catch {}
-    try { await navigator.share(o); await done(o.files ? 'If the words are missing in the chat, just paste. They are copied.' : 'Shared.'); }
-    catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy text.'); }
+    const size = now.reduce((n, f) => n + f.size, 0), why = size > 50 * 1024 * 1024 ? 'These files are over 50 MB together. Take one off and try again.' : now.length && navigator.canShare && !navigator.canShare({ files: now }) ? 'This browser cannot share these files.' : '';
+    try {
+      if (why) throw new Error(why);
+      await navigator.share({ text: text.value, ...(now.length ? { files: now } : {}) });
+      if (on.photos && !logged) for (const l of ls) { const mine = (l.photos || []).filter(p => chosen.has(p.id)).map(p => p.id); if (mine.length && mine.length < l.photos.length) await Data.save({ id: l.id, chosen: mine }); }
+      await done(now.length ? 'If the words are missing in the chat, just paste. They are copied.' : 'Shared.');
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      const reason = why || (e.name === 'NotAllowedError' ? 'Your phone did not accept the share (' + e.message.replace(/^Failed to execute 'share' on 'Navigator': /, '').replace(/\.$/, '') + ').' : 'Sharing stopped: ' + e.message.replace(/\.$/, '') + '.');
+      toast(reason + ' The words are copied.', now.length ? 'Send words only' : 'Try again', async () => { try { await navigator.share({ text: text.value }); } catch {} });
+    }
   }, 'main', 'send');
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(text.value); await done('Copied. Paste it in any chat.'); } catch { text.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
   const ejsOnes = ls.filter(l => l.ejs && EJS_LINES.some(k => payOf(l, k) !== 'seller'));
   const netOnes = ls.filter(l => l.basis === 'net' && l.price);
-  if (navigator.share) load();
+  if (navigator.share) load(); else drawPicks();
   draw(); pickStyle(); pickPlace();
   return [bar(ls.length > 1 ? `Send ${ls.length} listings` : 'Send listing'), h('h2', { class: 'big' }, 'What should they see?'),
     h('div', { class: 'ticks' }, has.map(([k, n, d]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on[k], id: 'part-' + k, disabled: ['each', 'who'].includes(k) && !on.price, onchange: async e => { on[k] = e.target.checked; edited = false; draw(); if (k === 'price') for (const x of ['each', 'who']) if ($('part-' + x)) $('part-' + x).disabled = !on.price; if ((k === 'photos' || k.startsWith('doc-')) && navigator.share) load(); if (d) { kept[k] = on[k]; await Store.set('parts', kept); } } }), (FIELDS[k] && ls.length === 1 ? nameOf(k, ls[0]) : n) + (k === 'photos' ? ` (${count})` : '')))),
+    shots.length > 1 && pickBox,
     levels.length > 0 && [h('h2', {}, 'Location'), places],
     netOnes.length > 0 && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `${netOnes.map(Data.title).join(', ')}: net price` : 'This price is net to owner'), h('span', { class: 'odd' }, (ls.length === 1 ? whoText(ls[0]) + '. ' : '') + 'Most buyers prefer to know the gross price.'))),
     ejsOnes.length > 0 && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `${ejsOnes.map(Data.title).join(', ')}: EJS` : 'This is an EJS listing'), ejsOnes.map(l => { const buyer = EJS_LINES.filter(k => payOf(l, k) === 'buyer').map(k => PAYS[k]), open = EJS_LINES.filter(k => !payOf(l, k)).map(k => PAYS[k]); return h('span', { class: 'odd' }, [buyer.length && `The buyer pays ${and(buyer)}.`, open.length && `Not stated who pays ${and(open)}.`].filter(Boolean).join(' ')); }), h('span', { class: 'odd' }, 'EJS stays out of the message unless you tick it above.'))),
@@ -624,7 +657,7 @@ async function viewSend(ids) {
 }
 
 // ---- People ----
-const wantText = (w = {}) => [w.types?.join(' or '), w.areas && 'in ' + w.areas, w.minLot && `${w.minLot} sqm and up`, w.max && 'up to ' + short(w.max), w.text].filter(Boolean).join(', ');
+const wantText = (w = {}) => [w.types?.map(t => tag({ type: t })).join(' or '), w.areas && 'in ' + w.areas, w.minLot && `${w.minLot} sqm and up`, w.max && 'up to ' + short(w.max), w.text].filter(Boolean).join(', ');
 let role = 'Buyer';
 function viewPeople() {
   const all = Data.list('person').sort((a, b) => a.name.localeCompare(b.name)), show = all.filter(p => role === 'All' || p.role === role);
@@ -633,16 +666,16 @@ function viewPeople() {
     h('div', {}, show.map(p => {
       const fit = p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [];
       return h('section', { class: 'person' }, h('button', { type: 'button', class: 'body', onclick: () => go('p-' + p.id) }, h('b', {}, p.name), h('small', {}, wantText(p.wants) || (role === 'All' ? p.role : p.phone || 'Last contact ' + when(p.last || p.created)))),
-        fit.length > 0 && h('div', { class: 'fit' }, fit.slice(0, 3).map(l => h('button', { type: 'button', 'aria-label': Data.title(l), onclick: () => go('l-' + l.id) }, picture(l))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'link')));
+        fit.length > 0 && h('div', { class: 'fit' }, fit.slice(0, 3).map(l => h('button', { type: 'button', 'aria-label': titled(l), onclick: () => go('l-' + l.id) }, picture(l))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'link')));
     }))];
 }
 function viewPerson(id) {
   const p = Data.get(id);
   if (!p) return [bar('Person'), h('p', { class: 'mut' }, 'This person is not here any more.')];
-  const mine = tasks().filter(t => t.person === id), sent = listings().flatMap(l => (l.sent || []).filter(s => Parse.flat(s.to) === Parse.flat(p.name)).map(s => [Data.title(l), when(s.at), s.at])).sort((a, b) => b[2] - a[2]);
+  const mine = tasks().filter(t => t.person === id), sent = listings().flatMap(l => (l.sent || []).filter(s => Parse.flat(s.to) === Parse.flat(p.name)).map(s => [titled(l), when(s.at), s.at])).sort((a, b) => b[2] - a[2]);
   const fit = p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [], tel = (p.phone || '').replace(/[^\d+]/g, '');
   return [bar('', btn('Edit', () => go('pe-' + id), 'small')), h('h1', {}, p.name), h('p', { class: 'lead' }, p.role), facts([['Wants', wantText(p.wants)], ['Phone', tel && h('a', { href: 'tel:' + tel }, p.phone)], ['Where you talk', p.via], ['Last contact', when(p.last || p.created)]]),
-    fit.length > 0 && [h('h2', {}, 'Listings that fit'), h('div', { class: 'grid cards' }, fit.map(l => h('button', { type: 'button', class: 'card', onclick: () => go('l-' + l.id) }, picture(l), h('b', {}, short(l.price)), h('span', {}, Data.title(l))))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'soft', 'send')],
+    fit.length > 0 && [h('h2', {}, 'Listings that fit'), h('div', { class: 'grid cards' }, fit.map(l => h('button', { type: 'button', class: 'card', onclick: () => go('l-' + l.id) }, picture(l), h('b', {}, short(l.price)), h('span', {}, titled(l))))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'soft', 'send')],
     mine.length > 0 && [h('h2', {}, 'Next'), h('ul', { class: 'rows' }, mine.map(taskRow))], sent.length > 0 && [h('h2', {}, 'You sent'), facts(sent.slice(0, 10))],
     p.log?.length > 0 && [h('h2', {}, 'Notes'), h('ul', { class: 'log' }, [...p.log].reverse().slice(0, 30).map(x => h('li', {}, h('small', {}, when(x.at)), x.text)))],
     h('div', { class: 'foot two' }, btn('Viewing', () => editTask({ type: 'viewing', person: id }), 'soft', 'plus'), btn('Follow-up', () => editTask({ type: 'followup', person: id }), 'main', 'plus'))];
@@ -651,7 +684,7 @@ function viewEditPerson(id) {
   const p = id === 'new' ? { role: role === 'All' ? 'Buyer' : role } : Data.get(id); if (!p) return viewPerson(id);
   const w = p.wants || {}, t = (v, o = {}) => h('input', { type: 'text', autocomplete: 'off', value: v ?? '', ...o });
   const name = t(p.name), r = choose(ROLES, p.role), phone = t(p.phone, { inputmode: 'tel' }), via = choose(VIAS, p.via, 'Choose'), areas = t(w.areas, { placeholder: 'San Juan, Addition Hills' }), max = t(w.max?.toLocaleString('en-US'), { placeholder: '90M' }), min = t(w.minLot, { inputmode: 'decimal' }), other = t(w.text, { placeholder: 'Bigger garden' }), types = TYPES.map(x => [x, h('input', { type: 'checkbox', checked: w.types?.includes(x) })]);
-  const wants = h('div', {}, h('h2', {}, 'What they want'), h('div', { class: 'ticks' }, types.map(([x, i]) => h('label', { class: 'check' }, i, kind({ type: x })))), field('Areas', areas, 'Use commas for more than one.'), h('div', { class: 'pair' }, field('Highest price', max), field('Smallest lot, sqm', min)), field('Other wishes', other));
+  const wants = h('div', {}, h('h2', {}, 'What they want'), h('div', { class: 'ticks' }, types.map(([x, i]) => h('label', { class: 'check' }, i, tag({ type: x })))), field('Areas', areas, 'Use commas for more than one.'), h('div', { class: 'pair' }, field('Highest price', max), field('Smallest lot, sqm', min)), field('Other wishes', other));
   const show = () => { wants.hidden = r.value !== 'Buyer'; }; r.onchange = show; show();
   return [bar(id === 'new' ? 'New person' : 'Edit person'), field('Name', name), h('div', { class: 'pair' }, field('They are a', r), field('Where you talk', via)), field('Phone (optional)', phone), wants,
     id !== 'new' && btn('Delete this person', () => sheet(h('h2', {}, `Delete ${p.name}?`), btn('Delete', async () => { closeSheet(); await Data.remove(id); history.replaceState(null, '', '#buyers'); render(); }), btn('Cancel', closeSheet, 'plain')), 'plain'),
@@ -669,10 +702,10 @@ let noteText = '';
 function describe(u) {
   const l = u.listing && Data.get(u.listing);
   if (u.do === 'followup') return [u.who ? 'Follow up: ' + u.who : 'Follow up', [u.what, dayText(u.date)].filter(Boolean).join(' ')];
-  if (u.do === 'viewing') return ['Viewing' + (u.who ? ' with ' + u.who : ''), [l && Data.title(l), u.what, dayText(u.date) + ' ' + clock(u.time)].filter(Boolean).join('. ')];
+  if (u.do === 'viewing') return ['Viewing' + (u.who ? ' with ' + u.who : ''), [l && titled(l), u.what, dayText(u.date) + ' ' + clock(u.time)].filter(Boolean).join('. ')];
   if (u.do === 'wants') return ['Update what ' + u.who + ' wants', wantText(u)];
   if (u.do === 'log') return ['Add to ' + u.who + '’s notes', u.text];
-  return [{ price: 'Change the price', lastPrice: 'Save the lowest price', status: 'Change the status', remarks: 'Add a private note' }[u.field], `${Data.title(l)}: ${/rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.value}`];
+  return [{ price: 'Change the price', lastPrice: 'Save the lowest price', status: 'Change the status', remarks: 'Add a private note' }[u.field], `${titled(l)}: ${/rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.value}`];
 }
 async function apply(u) {
   if (u.do === 'listing') return Data.save({ id: u.listing }, o => ({ [u.field]: u.field === 'remarks' && o.remarks ? o.remarks + '. ' + u.value : u.value }));
