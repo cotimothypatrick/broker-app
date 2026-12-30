@@ -35,7 +35,7 @@ const AI = (() => {
 Today is ${now.toLocaleDateString('en-US', { weekday: 'long' })}, ${day(now)}.
 Answer with JSON only: {"updates":[...]}. Each update is one of:
 {"do":"followup","who":"name","what":"short task","date":"YYYY-MM-DD"}
-{"do":"viewing","who":"name","listing":"listing id or empty","what":"short text","date":"YYYY-MM-DD","time":"HH:MM"}
+{"do":"viewing","meet":true only if it is a meeting and nobody is looking at a property,"who":"name","listing":"listing id or empty","what":"short text","date":"YYYY-MM-DD","time":"HH:MM"}
 {"do":"wants","who":"name","areas":"comma separated","types":["Lot","House and lot","Townhouse","Condo","Commercial"],"rent":true only if they want to rent and not buy,"max":highest price or monthly rent,"minLot":number,"text":"other wishes"}
 {"do":"log","who":"name","text":"what happened or was said"}
 {"do":"listing","listing":"listing id","field":"price|rent|lastPrice|status|remarks","value":"text or number"}
@@ -54,7 +54,7 @@ Note: ${JSON.stringify(note)}`;
       if (!u || typeof u !== 'object') continue;
       const who = str(u.who, 80), l = Data.get(u.listing), listing = l?.kind === 'listing' ? l.id : '';
       if (u.do === 'followup' && (who || str(u.what))) out.push({ do: 'followup', who, what: str(u.what), date: date(u.date) || day(new Date(Date.now() + 864e5)) });
-      else if (u.do === 'viewing' && date(u.date)) out.push({ do: 'viewing', who, listing, what: str(u.what), date: u.date, time: /^\d\d:\d\d$/.test(u.time) ? u.time : '' });
+      else if (u.do === 'viewing' && date(u.date)) out.push({ do: 'viewing', meet: u.meet === true, who, listing, what: str(u.what), date: u.date, time: /^\d\d:\d\d$/.test(u.time) ? u.time : '' });
       else if (u.do === 'wants' && who) out.push({ do: 'wants', who, areas: str(u.areas), types: (Array.isArray(u.types) ? u.types : []).filter(t => TYPES.includes(t)), rent: u.rent === true || undefined, max: num(u.max), minLot: num(u.minLot), text: str(u.text) });
       else if (u.do === 'log' && who && str(u.text)) out.push({ do: 'log', who, text: str(u.text, 1000) });
       else if (u.do === 'listing' && listing) {
@@ -131,6 +131,7 @@ Rules:
 - village is a village or subdivision. brgy is a barangay or district such as Addition Hills, Kapitolyo, Little Baguio or New Manila. Write cities in full, so QC is Quezon City, SJ is San Juan, Manda is Mandaluyong and Maynila is Manila.
 - In pays, fill in a line only if the message says or clearly means it, and always fill it in then, also when the same fact is in private. "The rest" or "everything else" covers every line that was not named, except vat, estate and ejsFees. If a tax or fee is split, leave its line out and say so in taxes. "All taxes and fees" does not cover vat, estate or ejsFees unless the message names them. For "gross" or "net" alone, leave pays empty.
 - "taxes" is only for what pays cannot say, such as a split. basis is only for the main price.
+- city is where the property is. A city named only as a border, or as near, is not its city.
 - "other" is facts a buyer may see that have no field above, such as a pool, the view, which floor the bedrooms are on, what the garage can become, what is near, or what is included. "private" is what only the broker should know: direct to the owner or seller, the commission and its percent, why they sell, contact people and phone numbers, viewing arrangements with the owner, and anything not final yet.
 - In "say", write one short, complete English sentence or phrase for each fact. It must be clear to someone who never saw the message, so name what it is about. In "from", copy the exact words of the message it comes from. Never repeat what a field already says. Leave out greetings, small talk, and requests such as "let me know if you have a buyer".
 - Never judge the state of the property yourself. Its age, condition, whether it is livable, renovated, sound, or to be torn down may only go in condition or other if the message says so in words. If it is only implied, leave it out, or put it in private and say that it was not stated.

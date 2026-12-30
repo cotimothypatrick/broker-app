@@ -98,14 +98,14 @@ const ICON = {
   size: 'M5.500 5.500l13 13M5 10V5h5M19 14v5h-5', bed: 'M4 5v14M4 16h16v3M20 16v-3a3 3 0 0 0-3-3h-6v6M7.500 12h.01', bath: 'M3 12h18v1.500a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM6 12V6a2 2 0 0 1 4 0M7 18.500L6 21M17 18.500l1 2.500', car: 'M4 13l2-6.500h12l2 6.500v5H4zM4 13h16M6 18v2.500M18 18v2.500',
   tag: 'M4 4h8l8.500 8.500-7.500 7.500L4 12zM8 8h.01', pin: 'M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', list: 'M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01', next: 'M9 5l7 7-7 7',
   today: 'M4 6h16M4 12h16M4 18h10', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
-  plus: 'M12 5v14M5 12h14', floor: 'M4 4h16v16H4zM4 11h7M11 4v4M11 14v6M14 13h6', front: 'M3 8v8M21 8v8M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3', up: 'M12 19V5M6 11l6-6 6 6', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
+  plus: 'M12 5v14M5 12h14', floor: 'M4 4h16v16H4zM4 11h7M11 4v4M11 14v6M14 13h6', front: 'M3 8v8M21 8v8M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3', go: 'M5 12h14M13 6l6 6-6 6', spark: 'M10 4.500C10.800 9 12.500 10.700 17 11.500 12.500 12.300 10.800 14 10 18.500 9.200 14 7.500 12.300 3 11.500 7.500 10.700 9.200 9 10 4.500zM18.500 15.500c.350 1.700 1 2.350 2.500 2.700-1.500.350-2.150 1-2.500 2.700-.350-1.700-1-2.350-2.500-2.700 1.500-.350 2.150-1 2.500-2.700z', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
   camera: 'M8.500 6l1.500-2h4l1.500 2H18a2.500 2.500 0 0 1 2.500 2.500v8A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500v-8A2.500 2.500 0 0 1 6 6zM12 15.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', image: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l4.500-5 9 9M15.500 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z', file: 'M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 18v-5M9.500 15L12 12.500l2.500 2.500',
   deal: 'M7 3h10a1.500 1.500 0 0 1 1.500 1.500V21l-3.200-2-3.300 2-3.300-2-3.200 2V4.500A1.500 1.500 0 0 1 7 3zM9 8h6M9 12h6',
   send: 'M12 15V4M7.500 8L12 3.500 16.500 8M5 13v7h14v-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', note: 'M5 20l1-4L17 5l3 3L9 19z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
 };
 function ic(name) {
   const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
-  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ic'); p.setAttribute('d', ICON[name]); s.append(p);
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', name === 'spark' ? 'ic spark' : 'ic'); p.setAttribute('d', ICON[name]); s.append(p);
   return s;
 }
 const go = to => { location.hash = to; };
@@ -323,13 +323,15 @@ function taskItem(t) {
   if (t.people) { const n = folks(t).length, g = (t.groups || []).length, late = t.date < inDays(0), who = [n && (n > 1 ? n + ' People' : folks(t)[0].name), g && plural(g, 'Group')].filter(Boolean).join(' and ');
     return { title: t.fill ? n > 1 ? `Complete Details of ${n} People` : `Complete ${who}’s Details` : 'Follow Up With ' + who, sub: t.fill ? folks(t).slice(0, 3).map(p => p.name).join(', ') + (n > 3 ? ` and ${n - 3} more.` : '.') : t.what, late, day: late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date), tick: () => finish(t), open: () => groupSheet(t), act: 'See the Names', rank: t.fill ? 8 : 3, at: t.date }; }
   const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0), asking = t.ask && l, lead = t.lead && Data.get(t.lead);
-  const title = lead ? 'Follow Up With ' + (p?.name || leadName(lead)) : t.fill ? `Complete ${p.name}’s Details` : asking ? 'Resolve ' + titled(l) : t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.hold && l ? 'Still On Hold? ' + titled(l) : t.what;
-  const sub = lead ? [titled(l), lead.broker && leadName(lead), lead.stage, lead.note].filter(Boolean).join('. ') + '.' : t.fill ? 'Add ' + lacks(p) + '.' : asking ? '' : t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what, t.hold ? l?.holdNote : t.type !== 'viewing' && t.listing && Data.any(t.listing) && !(t.what || '').includes(titled(Data.any(t.listing))) && 'About ' + titled(Data.any(t.listing)) + '.'].filter(Boolean).map(x => t.hold ? x : x.replace(/[^.?!]$/, '$&.')).join(' ');
+  const title = lead ? 'Follow Up With ' + (p?.name || leadName(lead)) : t.fill ? `Complete ${p.name}’s Details` : asking ? 'Resolve ' + titled(l) : t.meet ? p ? 'Meeting With ' + p.name : t.what || (t.listing && Data.any(t.listing) ? 'Meeting About ' + titled(Data.any(t.listing)) : 'Meeting') : t.type === 'viewing' ? (l || t.listing && Data.any(t.listing) ? titled(l || Data.any(t.listing)) : t.what || 'Viewing') : p ? p.name : t.hold && l ? 'Still On Hold? ' + titled(l) : t.what;
+  const sub = lead ? [titled(l), lead.broker && leadName(lead), lead.stage, lead.note].filter(Boolean).join('. ') + '.' : t.fill ? 'Add ' + lacks(p) + '.' : asking ? '' : t.meet ? [p && t.what, (p || t.what) && t.listing && Data.any(t.listing) && 'About ' + titled(Data.any(t.listing))].filter(Boolean).join('. ') : t.type === 'viewing' ? [p && 'With ' + p.name, t.listing && Data.any(t.listing) && t.what].filter(Boolean).join('. ') : [p && p.role !== 'Other' && p.role + '.', p && t.what, t.hold ? l?.holdNote : t.type !== 'viewing' && t.listing && Data.any(t.listing) && !(t.what || '').includes(titled(Data.any(t.listing))) && 'About ' + titled(Data.any(t.listing)) + '.'].filter(Boolean).map(x => t.hold ? x : x.replace(/[^.?!]$/, '$&.')).join(' ');
   const talk = p && !t.hold && !t.fill, day = t.type === 'viewing' && t.date === inDays(0) ? clock(t.time) || 'Today' : late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date);
   if (asking) return askItem(l, t.date > inDays(0) ? dayText(t.date) : '');
   return { title, sub: [sub, t.told && t.type === 'viewing' && 'Message sent.'].filter(Boolean).join(' '), day, late, tick: () => finish(t), open: () => talk ? writeTo(p, t) : lead ? editLead(lead) : t.hold && l ? go('l-' + l.id) : t.fill ? go('pe-' + t.person) : editTask(t), act: talk ? t.told && t.type === 'viewing' ? '' : 'See the Message' : t.fill ? 'Add the Details' : t.hold ? 'Open the Listing' : '',
     rank: t.type === 'viewing' ? (t.told ? 4 : late ? 1 : 0) : lead?.stage === 'Offered' ? 2 : t.fill ? 8 : t.hold ? 5 : 3, at: t.date + (t.time || '') };
 }
+// An appointment is a viewing or a meeting. Both are saved as a viewing, so everything saved before still works.
+const visit = t => t.meet ? 'Meeting' : 'Viewing';
 // ---- A message for each to-do ----
 // Written from what the app already knows. The place is the village or barangay, never the exact address.
 const first = n => { const w = (n || '').trim().split(/\s+/); return /^(?:tito|tita|sir|ma['’]?am|mam|kuya|ate|atty|engr|arch|dr|mr|mrs|ms|boss|bro|sis)\.?$/i.test(w[0]) ? w.slice(0, 2).join(' ') : w[0]; };
@@ -337,11 +339,13 @@ const spot = l => { const at = l.village || l.brgy || l.city; return `the ${l.ty
 function draftFor(p, t) {
   const l = t?.listing && Data.any(t.listing), lead = t?.lead && Data.get(t.lead), broker = lead ? !!lead.broker : p.role === 'Cobroker', it = l ? spot(l) : '';
   const say = () => {
-    if (t?.type === 'viewing' && t.date >= inDays(0)) return `Just confirming our viewing${it && ' of ' + it} ${/^(?:Today|Tomorrow)$/.test(dayText(t.date)) ? low(dayText(t.date)) : 'on ' + dayText(t.date)}${t.time ? ' at ' + clock(t.time) : ''}. See you there!`;
+    if (t?.type === 'viewing' && t.date >= inDays(0)) return `Just confirming our ${t.meet ? 'meeting' : 'viewing'}${it && (t.meet ? ' about ' : ' of ') + it} ${/^(?:Today|Tomorrow)$/.test(dayText(t.date)) ? low(dayText(t.date)) : 'on ' + dayText(t.date)}${t.time ? ' at ' + clock(t.time) : ''}. See you there!`;
+    if (t?.meet) return 'Thank you for your time at our meeting. If you have any questions, just message me.';
     if (t?.type === 'viewing' || /how the viewing went/i.test(t?.what || '')) return broker ? `Thank you for the viewing${it && ' of ' + it}. How did your buyer find it?` : `Thank you for viewing ${it || 'the property'}. How did you find it?`;
     if (lead?.stage === 'Offered') return `I am following up on ${broker ? 'your buyer’s' : 'your'} offer for ${it}. Is there any update?`;
     if (lead && broker) return `I am following up on ${it}. Is your ${l && !sells(l) ? 'client' : 'buyer'} still interested, or is there anything I can check for them?`;
     if (lead) return `I am following up on ${it}. Are you still interested? ${lead.stage === 'Viewing' ? 'If you have any questions, I can check them for you.' : 'I can answer questions or arrange a viewing.'}`;
+    if (/on our meeting/i.test(t?.what || '')) return `I am following up on our meeting${it && ' about ' + it}.`;
     if (t) return it ? `I am following up on ${it}.` : 'I am just following up.';
     const w = p.wants || {};
     if (p.role === 'Buyer') return `Are you still looking for ${w.types?.length === 1 ? 'a ' + kind({ type: w.types[0] }).toLowerCase().replace('&', 'and') : 'a property'}${w.areas ? ' in ' + w.areas : ''}? I can send you options that fit.`;
@@ -352,7 +356,7 @@ function draftFor(p, t) {
 }
 // Opens a to-do that needs a message. You read it, change it if you like, and send it yourself.
 function writeTo(p, t) {
-  const box = h('textarea', { rows: 4, class: 'note-msg', 'aria-label': 'Message' }), viewing = t?.type === 'viewing', lead = t?.lead && Data.get(t.lead), name = viewing ? 'Viewing' : 'Reminder'; box.value = draftFor(p, t);
+  const box = h('textarea', { rows: 4, class: 'note-msg', 'aria-label': 'Message' }), viewing = t?.type === 'viewing', lead = t?.lead && Data.get(t.lead), name = viewing ? 'Appointment' : 'Reminder'; box.value = draftFor(p, t);
   const fit = !t && p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [], then = f => () => { closeSheet(); f(); };
   const sent = async () => { closeSheet(); if (t?.part) return doneOne(t.part, p.id); if (viewing && t.date >= inDays(0)) { await Data.save({ id: t.id, told: true }); await Data.save({ id: p.id, last: Date.now() }); return; } if (t) return finish(Data.get(t.id)); await Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: 'Checked in.' }] })); };
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); } catch { box.select(); return toast('Press and hold the message to copy it.'); } await sent(); toast('Copied. Paste it in your chat.'); }, navigator.share ? 'soft' : 'main', 'copy');
@@ -465,7 +469,7 @@ async function readPapers(id) {
 }
 // Offered only while a title detail is missing, and never started by the app.
 const readable = l => !!aiKey && active(l) && sells(l) && !!papersKey(l) && l.papers?.key !== papersKey(l) && !found(l) && !readingNow.has(l.id) && vital(l).some(g => /^title/.test(g[0]));
-const readButton = (l, again) => readable(l) && btn('Read Documents With AI', () => { readError.delete(l.id); readPapers(l.id); again(); }, 'soft');
+const readButton = (l, again) => readable(l) && btn('Read Documents With AI', () => { readError.delete(l.id); readPapers(l.id); again(); }, 'soft', 'spark');
 // One card, in place of the questions the papers answer.
 function papersCard(id, after) {
   const box = h('div', { role: 'status' }), row = (name, text, act, f) => h('button', { type: 'button', class: 'missing', onclick: f }, h('span', {}, h('b', {}, name), h('small', {}, text)), h('span', { class: 'day' }, act));
@@ -502,8 +506,8 @@ function viewAsk(id) {
   // Everything can also be typed or pasted at once.
   const reply = h('textarea', { rows: 2, class: 'line', 'aria-label': 'Type or paste the answers', placeholder: 'Or type it all here, like: individual, 3% broker’s fee', value: answers.text, oninput: () => { answers.text = reply.value; tell(); } }), state = h('p', { class: 'state', role: 'status', hidden: true }), found_ = h('div', { role: 'status' });
   const drawFound = () => { const f = answers.found; found_.replaceChildren(...(!f ? [] : [f.rows.length ? h('ul', { class: 'rows' }, f.rows.map(r => h('li', {}, h('label', { class: 'check tall' }, h('input', { type: 'checkbox', checked: r.on, onchange: e => { r.on = e.target.checked; } }), h('span', {}, h('b', {}, nameGot(r.k, l)), h('small', {}, showGot(r.k, r.said, l) + (l[r.k] && !['pays', 'other', 'remarks'].includes(r.k) ? `. It was ${showGot(r.k, l[r.k], l)}.` : ''))))))) : h('p', { class: 'mut' }, 'No new detail was found in those words.'), checkBox(f.check)].filter(Boolean))); ; tell(); }; let arrow = null, busy = '', trouble = '';
-  const tell = () => { if (!arrow) return; const said = reply.value.trim(), f = answers.found; arrow.disabled = !said || !!busy || (f?.ai && f.said === said); const say = busy ? `Reading with ${busy}…` : trouble || (f && f.said === said ? f.ai ? f.note : 'Read by the app. Tap the arrow to read with AI.' : ''); state.hidden = !say; state.replaceChildren(...(busy ? [h('i', { class: 'spin', 'aria-hidden': 'true' })] : []), say); };
-  const readIt = async () => { const said = reply.value.trim(); if (!said || busy) return; reply.blur(); busy = modelNow().name; trouble = ''; tell(); let got = null; try { got = await readAnswers(l, said, true); } catch (e) { trouble = e.message + '. Tap the arrow to try again.'; } busy = ''; if (answers.id !== id) return; if (got) answers.found = { said, ...got }; if (!reply.isConnected) return; drawFound(); if (got) found_.scrollIntoView({ block: 'center' }); };
+  const tell = () => { if (!arrow) return; const said = reply.value.trim(), f = answers.found; arrow.disabled = !said || !!busy || (f?.ai && f.said === said); const say = busy ? `Reading with ${busy}…` : trouble || (f && f.said === said ? f.ai ? f.note : 'Read by the app.' : ''); state.hidden = !say; state.replaceChildren(...(busy ? [h('i', { class: 'spin', 'aria-hidden': 'true' })] : []), say); };
+  const readIt = async () => { const said = reply.value.trim(); if (!said || busy) return; reply.blur(); busy = modelNow().name; trouble = ''; tell(); let got = null; try { got = await readAnswers(l, said, true); } catch (e) { trouble = e.message + '. Please try again.'; } busy = ''; if (answers.id !== id) return; if (got) answers.found = { said, ...got }; if (!reply.isConnected) return; drawFound(); if (got) found_.scrollIntoView({ block: 'center' }); };
   const composer = aiKey ? h('div', { class: 'composer' }, reply, state, h('div', { class: 'tools' }, modelPicker(tell), arrow = arrowButton(readIt))) : reply; drawFound();
   const known = covered(l), rows = all.filter(g => !known.has(g[0])).map(g => [g, answerFor(l, g, answers.v)]).filter(x => x[1]), block = ([g, el]) => h('div', { class: 'answer', 'data-answer': g[0] }, g[0] === 'check' ? h('h3', {}, g[2]) : h('h3', {}, missingName(g)), el), must = rows.filter(x => x[0][3]), more = rows.filter(x => !x[0][3]);
   const done = btn('Resolve', async () => {
@@ -562,7 +566,7 @@ function saveAnswer(l, key, v, so = {}) {
   if (key === 'check') { const list = [...(l.check || [])], i = list.findIndex(x => /\?/.test(x) && !/^(?:please check|the message|is [₱\d])/i.test(x)), q = i >= 0 ? list.splice(i, 1)[0] : ''; return { remarks: [base.remarks?.replace(/\.$/, ''), `${q.match(/^[^?]*\?/)?.[0] || ''} ${v}`.trim()].filter(Boolean).join('. '), check: list.length ? list : undefined }; }
   return { [key]: v };
 }
-// Short answers are understood right here. For anything longer you check what was found before it is saved. Google AI reads only when you tap the arrow.
+// Short answers are understood right here. For anything longer you check what was found before it is saved. Google AI reads only when you tap the sparkle.
 function quickAnswers(l, said) {
   const left = [], o = {}, notes = [], need = gaps(l).map(g => g[0]); 
   for (const x of said.split(/[,;\n]+|\.\s+|\.$|\s+(?:and|at|tapos|then|saka)\s+/i).map(x => x.trim()).filter(Boolean)) { const t = x.toLowerCase().replace(/[’']/g, '').replace(/\b(?:po|yes|opo|the|its|it is|yung|ang)\b/g, ' ').replace(/\s+/g, ' ').trim(), fee = 'brokers? ?(?:fee|commission|comm)|brokerage|commission|comm|pf|professional fee'; let m; if (!t) continue;
@@ -606,33 +610,39 @@ async function finish(t) {
   if (t.fill) { await Data.save({ id: t.id, done: Date.now() }); return toast('Done. I will not ask again.', 'Undo', () => Data.save({ id: t.id, done: 0 })); }
   await Data.save({ id: t.id, done: Date.now() }); if (t.ask && Data.get(t.listing)) await Data.save({ id: t.listing, noAsk: true });
   const p = t.person && Data.get(t.person);
-  for (const x of p ? [p] : folks(t)) await Data.save({ id: x.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: (t.type === 'viewing' ? 'Viewing: ' : 'Followed up: ') + (t.what || 'done') }] }));
-  const lead = t.lead && Data.get(t.lead), next = n => async () => { closeSheet(); await Data.make('task', { type: 'followup', ...(lead ? { lead: lead.id } : {}), ask: t.ask, person: t.person, ...(t.people ? { people: folks(t).map(x => x.id), groups: t.groups } : {}), listing: t.listing, what: t.type === 'viewing' ? 'Ask how the viewing went.' : t.what, date: inDays(n) }); toast(remindText(inDays(n))); };
-  sheet(h('h2', {}, t.type === 'viewing' ? 'Viewing Done. Remind You to Follow Up?' : 'Done. Remind You Again?'), p && h('p', { class: 'mut' }, lead ? [p.name, titled(Data.get(lead.listing))].join('. ') : p.name),
+  for (const x of p ? [p] : folks(t)) await Data.save({ id: x.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: (t.type === 'viewing' ? visit(t) + ': ' : 'Followed up: ') + (t.what || 'done') }] }));
+  const lead = t.lead && Data.get(t.lead), next = n => async () => { closeSheet(); await Data.make('task', { type: 'followup', ...(lead ? { lead: lead.id } : {}), ask: t.ask, person: t.person, ...(t.people ? { people: folks(t).map(x => x.id), groups: t.groups } : {}), listing: t.listing, what: t.meet ? 'Follow up on our meeting.' : t.type === 'viewing' ? 'Ask how the viewing went.' : t.what, date: inDays(n) }); toast(remindText(inDays(n))); };
+  sheet(h('h2', {}, t.type === 'viewing' ? visit(t) + ' Done. Remind You to Follow Up?' : 'Done. Remind You Again?'), p && h('p', { class: 'mut' }, lead ? [p.name, titled(Data.get(lead.listing))].join('. ') : p.name),
     lead && [h('h3', {}, 'Stage'), stageChips(lead), h('h3', {}, 'Remind Me Again')],
     h('div', { class: 'choices' }, [['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7], ['Next month', 30]].map(([n, d]) => btn(n, next(d), 'soft'))),
     btn('No, All Done', closeSheet, 'plain'),
     btn('Undo', async () => { closeSheet(); await Data.save({ id: t.id, done: 0 }); }, 'plain'));
 }
-// One form for a reminder to yourself, and one for a viewing.
+// One form for a reminder to yourself, and one for an appointment, which is a viewing or a meeting.
 function editTask(t = {}) {
-  const viewing = t.type === 'viewing', name = viewing ? 'Viewing' : 'Reminder';
+  const viewing = t.type === 'viewing', name = viewing ? 'Appointment' : 'Reminder'; let meet = !!t.meet;
   const what = h('input', { type: 'text', value: t.what || '', autocomplete: 'off', placeholder: viewing ? 'Caretaker has the key' : 'Ask if the price is final' });
   const who = h('input', { type: 'text', value: t.person ? Data.get(t.person)?.name || '' : '', 'data-people': 'on', autocomplete: 'off', placeholder: 'Name' });
   const date = h('input', { type: 'date', value: t.date || inDays(0) }), time = h('input', { type: 'time', value: t.time || '' }); let on = t.date || inDays(1);
   const l = choose(listings().filter(x => listed(x) || x.id === t.listing).map(x => [x.id, titled(x) + ', ' + cost(x)]), t.listing, viewing ? 'Choose' : 'None');
+  const part = h('div', {}), kinds = h('div', { class: 'chips wrap' }), draw = () => {
+    kinds.replaceChildren(...['Viewing', 'Meeting'].map((n, i) => h('button', { type: 'button', 'aria-pressed': String(meet === !!i), onclick: () => { meet = !!i; draw(); } }, n)));
+    l.options[0].textContent = meet ? 'None' : 'Choose'; what.placeholder = meet ? 'Go over the offer' : 'Caretaker has the key';
+    const place = field(meet ? 'Listing (Optional)' : 'Which Listing', l), name = field(meet ? 'Who You Are Meeting' : 'Who Is Viewing', who), when = h('div', { class: 'pair' }, field('Date', date), field('Time', time)), note = field(meet ? 'What It Is About (Optional)' : 'Note (Optional)', what);
+    part.replaceChildren(...(meet ? [name, when, note, place] : [place, name, when, note])); };
+  if (viewing) draw();
   sheet(h('h2', { tabindex: -1, autofocus: true }, (t.id ? 'Edit ' : 'New ') + name),
-    viewing ? [field('Which Listing', l), field('Who Is Viewing', who), h('div', { class: 'pair' }, field('Date', date), field('Time', time)), field('Note (Optional)', what)]
+    viewing ? [kinds, part]
       : [field('What to Remember', what), h('h3', {}, 'When'), dayChips(on, v => { on = v; }, [['Today', 0], ['Tomorrow', 1], ['In 3 Days', 3], ['Next Week', 7]]).el, field('Person (Optional)', who), field('Listing (Optional)', l)],
     btn('Save ' + name, async () => {
       const day = viewing ? date.value : on; if (!day) return toast('Pick a date first.');
-      if (!(who.value.trim() || what.value.trim() || l.value)) return toast(viewing ? 'Pick a listing or add a name first.' : 'Type what to remember first.');
-      const p = await personFor(who.value, 'Buyer');
-      const o = { type: t.type || 'followup', person: p?.id || '', what: what.value.trim(), date: day, time: viewing ? time.value : '', listing: l.value };
+      if (!(who.value.trim() || what.value.trim() || l.value)) return toast(viewing ? meet ? 'Add who you are meeting first.' : 'Pick a listing or add a name first.' : 'Type what to remember first.');
+      const p = await personFor(who.value, meet ? 'Other' : 'Buyer');
+      const o = { type: t.type || 'followup', ...(viewing ? { meet } : {}), person: p?.id || '', what: what.value.trim(), date: day, time: viewing ? time.value : '', listing: l.value };
       closeSheet(); if (t.id) await Data.save({ id: t.id, ...o }); else await Data.make('task', o);
       // A viewing moves an interested buyer of that listing one stage up.
-      if (viewing && p && l.value) { const of = leadsOf(x => x.listing === l.value && (x.person === p.id || x.broker === p.id)); if (of.length === 1 && of[0].stage === 'Interested') await setStage(of[0].id, 'Viewing'); }
-      toast(viewing ? `Viewing saved for ${low(dayText(day))}${o.time ? ' at ' + clock(o.time) : ''}. It is in Today.` : remindText(day));
+      if (viewing && !meet && p && l.value) { const of = leadsOf(x => x.listing === l.value && (x.person === p.id || x.broker === p.id)); if (of.length === 1 && of[0].stage === 'Interested') await setStage(of[0].id, 'Viewing'); }
+      toast(viewing ? `${name} saved for ${low(dayText(day))}${o.time ? ' at ' + clock(o.time) : ''}. It is in Today.` : remindText(day));
     }),
     t.id && btn('Delete', async () => { closeSheet(); await Data.remove(t.id); toast('Deleted.', 'Undo', () => Data.restore(t.id)); }, 'plain'), btn('Cancel', closeSheet, 'plain'));
 }
@@ -769,7 +779,7 @@ function viewListing(id) {
   stripOf = n ? { key: same, el: strip } : null;
   if (n) l.photos.forEach((p, i) => { const [star, hush] = strip.children[i].children; star.setAttribute('aria-pressed', String(!!p.star)); star.textContent = p.star ? '★' : '☆'; hush.setAttribute('aria-pressed', String(isPrivate(p))); hush.textContent = isPrivate(p) ? '✓ Private' : 'Private'; });
   const pays = whoLines(l), then = f => () => { closeSheet(); f(); };
-  const more = () => sheet(h('h2', {}, titled(l)), btn('Set a reminder', then(() => editTask({ type: 'followup', listing: id })), 'soft'), btn('Set a viewing', then(() => editTask({ type: 'viewing', listing: id })), 'soft'),
+  const more = () => sheet(h('h2', {}, titled(l)), btn('Set a reminder', then(() => editTask({ type: 'followup', listing: id })), 'soft'), btn('Set an Appointment', then(() => editTask({ type: 'viewing', listing: id })), 'soft'),
     listed(l) && gaps(l).length > 0 && btn('Resolve Missing Details', then(() => go('ask-' + id)), 'soft'),
     ...(listed(l) ? [held(l) ? btn('Make active again', then(() => setStatus(id, 'active')), 'soft') : btn('Put on hold', () => holdSheet(id), 'soft'), sells(l) && btn('Mark sold', then(() => setStatus(id, 'sold')), 'soft'), rents(l) && btn('Mark rented', then(() => setStatus(id, 'rented')), 'soft'), btn('Off the market', then(() => setStatus(id, 'off')), 'soft')] : [btn('Put back on the market', then(() => setStatus(id, 'active')), 'soft')]),
     btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
@@ -834,11 +844,12 @@ let aiPick = '';
 const modelNow = () => { const all = AI.models(); return all.find(m => m.id === aiPick) || all[0]; }, modelName = id => AI.models().find(m => m.id === id)?.name || id;
 function modelPicker(after) {
   const name = h('span', {}), items = h('div', { class: 'menu models', role: 'menu', hidden: true }), button = h('button', { type: 'button', class: 'model', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, name), box = h('div', { class: 'adder picker' }, button, items);
-  const draw = () => { const now = modelNow(); name.textContent = now.name; button.setAttribute('aria-label', 'AI model: ' + now.name);
+  const draw = () => { const now = modelNow(); name.textContent = now.name.replace(/^Gemini (\S+) (.+)$/, '$2 $1'); button.setAttribute('aria-label', 'AI model: ' + now.name);
     items.replaceChildren(...AI.models().map(m => h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(m.id === now.id), onclick: async () => { aiPick = m.id; pop.close(); draw(); await Store.set('aipick', m.id); after?.(); } }, h('span', {}, m.name, h('small', {}, m.out ? `Used up until ${resetText()}` : `${m.about}. About ${m.max} a day`)), m.id === now.id && ic('check')))); };
   const pop = popUp(box, button, items); button.onclick = () => { draw(); pop.toggle(); }; draw(); return box;
 }
-const arrowButton = act => h('button', { type: 'button', class: 'round go', 'aria-label': 'Read with AI', onclick: act }, ic('up'));
+// The sparkle means Google AI, everywhere in the app.
+const arrowButton = act => h('button', { type: 'button', class: 'round go', 'aria-label': 'Read with AI', onclick: act }, ic('spark'));
 // Reads with the model you picked, and says which one answered.
 async function readWithAI(text, extra = 0) { const want = modelNow(), got = await AI.listing(text, aiKey, want.id), by = AI.model(); return { got, note: `${by === want.id ? 'Read by ' + want.name : `${want.name} was not available, so ${modelName(by)} read it`}. ${plural(AI.tries() + extra, 'reading')} used.` }; }
 // A small menu above or below its button.
@@ -920,7 +931,7 @@ function form(id, d, waiting, first) {
   const nameSave = t => { saver.lastChild.textContent = t; };
   let saver = null; const mapNote = h('div'), reader = h('div', { class: 'reader', role: 'status', hidden: true });
   const keep = async p => { if (!gone && waiting.includes(p)) await Store.putPhoto(p); };
-  // Screenshots are read first, on this phone, and the fields fill in as soon as one is read. Google AI reads them only when you tap the arrow.
+  // Screenshots are read first, on this phone, and the fields fill in as soon as one is read. Google AI reads them only when you tap the sparkle.
   let trouble = '', anyway = false, filled = false, gone = false;
   const typed = () => (F.raw?.value || '').replace(d.seen || '\n\n', '').trim(), unsorted = () => waiting.filter(p => !p.sort);
   const reading = () => !id && !anyway && !!job && ((!typed() && unsorted().some(p => p.tall)) || (!F.raw?.value.trim() && unsorted().length > 0));
@@ -955,7 +966,7 @@ function form(id, d, waiting, first) {
       if (failed) toast('Some pictures could not be sorted, so they are under Documents. Tap one to change it.');
       if (!id) {
         const shots = waiting.filter(p => p.sort.kind === 'Screenshot' && !typed()), asked = takeDetails(), v = read();
-        if (shots.length && !asked && !(v.type || v.price || v.lot || v.floor || v.village || v.brgy || v.city || v.address)) trouble = 'I could not find a listing in the ' + (shots.length > 1 ? 'screenshots' : 'screenshot') + (aiKey ? '. Tap the arrow to read with AI, or paste the message.' : '. Paste the message below, or fill in the details yourself.');
+        if (shots.length && !asked && !(v.type || v.price || v.lot || v.floor || v.village || v.brgy || v.city || v.address)) trouble = 'I could not find a listing in the ' + (shots.length > 1 ? 'screenshots' : 'screenshot') + (aiKey ? '. Read it with AI, or paste the message.' : '. Paste the message below, or fill in the details yourself.');
         if (filled && !asked && !trouble) toast('Filled in from the screenshot. Please check the details before saving.');
       }
       progress();
@@ -1045,7 +1056,7 @@ function form(id, d, waiting, first) {
   const negoRow = h('label', { class: 'check low' }, F.nego, 'Negotiable'), basisRow = h('div', {}, negoRow), priceRow = h('div', { class: 'pair' }, field('Price', money('price')), field('Price is', F.basis)), rentRow = h('div', { class: 'pair' }, field('Monthly rent', money('rent')));
   F.rent.placeholder = '90K';
   const titleRow = h('div', {}, field('Whose name is the TCT under?', F.titleHolder), field('What is the status of the land title?', F.titleNote, 'Hidden unless you tick it when sending.'), field('What is the lowest price the owner will take?', money('lastPrice'), 'Private. The app never sends this.'));
-  // The app's own rules fill the form at once. Google AI reads the message only when you tap the arrow, and what it finds waits in a card of its own.
+  // The app's own rules fill the form at once. Google AI reads the message only when you tap the sparkle, and what it finds waits in a card of its own.
   const smart = !id && !!aiKey, state = h('p', { class: 'state', role: 'status', hidden: true }), kept = d.kept ||= {}; let arrow = null, ready_ = false;
   const none = x => x === undefined || x === null || x === '' || x === false || (typeof x === 'object' && !Object.keys(x).length), alike = (a, b) => none(a) ? none(b) : JSON.stringify(a) === JSON.stringify(b) || (typeof a === 'string' && typeof b === 'string' && Parse.flat(a) === Parse.flat(b));
   const said = (k, x, m) => none(x) ? k === 'deal' ? 'For Sale' : 'Blank' : k === 'pays' ? ['seller', 'buyer'].map(w => [w, Object.keys(PAYS).filter(p => x[p] === w).map(p => PAYS[p])]).filter(p => p[1].length).map(([w, p]) => `${caps(w)} Pays ${and(p)}`).join('; ') || 'Not Stated' : k === 'type' ? fullType({ type: x }) : ['lot', 'floor'].includes(k) && m ? `${x} to ${m} sqm` : typeof x === 'number' && !['price', 'rent', 'lastPrice', 'dues'].includes(k) ? x.toLocaleString('en-US') + ({ lot: ' sqm', floor: ' sqm', front: ' m' }[k] || '') : showGot(k, x, { ...d, ...d.ai?.got });
@@ -1107,12 +1118,12 @@ function form(id, d, waiting, first) {
       c.picks.length > 0 && [h('h4', {}, 'Which is right?'), c.picks.map(pickCard)], c.asks.length > 0 && [h('h4', {}, 'The AI Is Asking'), c.asks.map(askCard)], c.adds.length > 0 && [h('h4', {}, 'Added by AI'), h('div', { class: 'addrows' }, c.adds.map(addRow))],
       c.same.length > 0 && h('details', { class: 'samebox' }, h('summary', {}, ic('list'), h('span', {}, h('b', {}, 'Same in Both'), h('small', {}, plural(c.same.length, 'detail'))), ic('next')), facts(c.same))].flat(3).filter(Boolean));
   };
-  // The line in the box says who filled in the form, and points to the arrow when something important is missing.
+  // The line in the box says what is missing, and who read the message.
   const tell = () => {
     if (!smart || !arrow || !ready_) return; const text = F.raw.value.trim(), v = read(), open = !pending.hidden, shots = unread().length, can = !d.reading && (shots > 0 || (!!text && d.aiText !== text));
     const miss = [!v.price && !v.rent && 'price', !v.lot && !v.floor && 'size', !(v.village || v.brgy || v.city || v.address || v.block) && 'location'].filter(Boolean);
-    arrow.disabled = !can; const lead = can && !open; arrow.classList.toggle('dark', lead); next.classList.toggle('main', !lead); next.classList.toggle('soft', lead);
-    const say = d.reading ? `Reading with ${d.reading}…` : shots && d.noteFor !== text ? `${text ? 'Your phone read' : 'Your phone could not read'} the screenshot. Tap the arrow to read it with AI.` : !text ? '' : d.aiText === text || d.noteFor === text ? d.note : oddNow ? 'Some numbers look odd. Tap the arrow to read with AI.' : miss.length ? `No ${and(miss)} found. Tap the arrow to read with AI.` : Parse.isTagalog(text) ? 'Some of it is in Tagalog. Tap the arrow to read with AI.' : 'Filled in by the app. Tap the arrow to read with AI.';
+    arrow.disabled = !can;
+    const say = d.reading ? `Reading with ${d.reading}…` : shots && d.noteFor !== text ? `${text ? 'Your phone read' : 'Your phone could not read'} the screenshot.` : !text ? '' : d.aiText === text || d.noteFor === text ? d.note : oddNow ? 'Some numbers look odd.' : miss.length ? `No ${and(miss)} found.` : Parse.isTagalog(text) ? 'Some of it is in Tagalog. AI may read it better.' : '';
     state.hidden = !say; if (state.textContent !== say) state.replaceChildren(...(d.reading ? [h('i', { class: 'spin', 'aria-hidden': 'true' }), say] : [say || '']));
   };
   const readAI = async () => {
@@ -1120,7 +1131,7 @@ function form(id, d, waiting, first) {
     try {
       // Screenshots first, then the whole message, all from this one tap.
       if (shots.length) { for (const p of shots) extra += await chat(p); if (!here()) { d.reading = ''; return toast('AI has read your screenshot.', 'Look', () => go('add')); } drawThumbs(); if (takeDetails()) { d.reading = ''; return tell(); } text = F.raw.value.trim(); if (!text) throw new Error('No listing was found in the screenshot'); d.reading = modelNow().name; tell(); if (d.aiText === text) { d.reading = ''; return tell(); } }
-      const { got, note } = await readWithAI(text, extra); const has = Parse.flat(text), words = Object.fromEntries(Object.entries(got.words && typeof got.words === 'object' ? got.words : {}).filter(([, w]) => typeof w === 'string' && w.trim() && has.includes(Parse.flat(w))).map(([k, w]) => [k, w.trim()])); d.ai = { got: Parse.stored(Parse.merge(text, got), text), on: {}, words, text }; d.aiText = text; d.note = note; ok = true; } catch (e) { d.note = e.message + '. Tap the arrow to try again.'; d.noteFor = text; if (!text) { trouble = d.note; progress(); } } d.reading = '';
+      const { got, note } = await readWithAI(text, extra); const has = Parse.flat(text), words = Object.fromEntries(Object.entries(got.words && typeof got.words === 'object' ? got.words : {}).filter(([, w]) => typeof w === 'string' && w.trim() && has.includes(Parse.flat(w))).map(([k, w]) => [k, w.trim()])); d.ai = { got: Parse.stored(Parse.merge(text, got), text), on: {}, words, text }; d.aiText = text; d.note = note; ok = true; } catch (e) { d.note = e.message + '. Please try again.'; d.noteFor = text; if (!text) { trouble = d.note; progress(); } } d.reading = '';
     if (draft !== d) return; draftSoon(); if (shownForm?.gotAI) shownForm.gotAI(ok); else if (ok) toast('AI has read your unfinished listing.', 'Look', () => go('add'));
   };
   mine.gotAI = ok => { drawCheck(); if (ok && pending.hidden) { d.ai = null; d.note = 'The AI agrees with the app.'; } tell(); if (!ok || pending.hidden) return; if (at === 'write' && !document.activeElement?.matches('input,textarea,select')) open('check'); else toast('The AI has read the message.', 'Look', () => open('check')); };
@@ -1218,8 +1229,8 @@ function form(id, d, waiting, first) {
   Object.assign(F, { house: inp('house', { placeholder: '123' }), unit: inp('unit', { placeholder: 'D' }), address: inp('address', { placeholder: 'Sample St.' }), village: inp('village'), brgy: inp('brgy'), city: inp('city'), block: inp('block', { placeholder: 'Block 1, Lot 2' }), pin: inp('pin', { inputmode: 'url' }), source: inp('source', { 'data-people': 'on', onchange: () => { knowGiver(); look(); } }), remarks: id ? inp('remarks') : F.remarks = h('textarea', { rows: 2, class: 'line', placeholder: ' ', value: d.remarks ?? '', oninput: () => { d.remarks = F.remarks.value; look(); } }) });
   const typeRow = h('div', { class: 'pair' }, field('Type', F.type), field('Listed', F.deal)), whereRows = [h('div', { class: 'pair' }, field('House number', F.house), field('Unit', F.unit)), field('Street', F.address), h('div', { class: 'pair' }, field('Village', F.village), field('Barangay', F.brgy)), h('div', { class: 'pair' }, field('City', F.city), field('Block and lot', F.block)), field('Google Maps link', F.pin), mapNote], giverRows = [h('div', { class: 'pair' }, field('Name', F.source), field('Broker or client', F.giver)), field('Where you talk', F.via)];
   const inGroup = id ? {} : { price: [h('div', { class: 'pair' }, field('Listed', F.deal)), priceRow, rentRow, basisRow, payBox, boxes.price, landRow], place: [whereRows, boxes.place], size: [field('Type', F.type), boxes.size], state: boxes.state, more: boxes.more, from: giverRows, notes: [field('Private notes', F.remarks), titleRow] };
-  const next = btn('Next', () => open(pending.hidden ? 'look' : 'check'), 'main save');
-  const composer = h('div', { class: 'dock' }, h('div', { class: 'composer' }, thumbs, F.raw, sorting, state, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), smart && modelPicker(tell), id ? saver : next, smart && (arrow = arrowButton(readAI)))));
+  const next = h('button', { type: 'button', class: 'round go dark', 'aria-label': 'Next', onclick: () => open(pending.hidden ? 'look' : 'check') }, ic('go'));
+  const composer = h('div', { class: 'dock' }, h('div', { class: 'composer' }, thumbs, F.raw, sorting, state, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), smart && modelPicker(tell), h('i', { class: 'gap' }), smart && (arrow = arrowButton(readAI)), id ? saver : next)));
   const out = id ? [bar('Edit listing', h('button', { type: 'button', class: 'clear', onclick: back }, 'Cancel')), reader, source, asks, ask, numbers, placeAsk, warn,
     h('h2', {}, 'Details'), typeRow, priceRow, rentRow, basisRow, payBox, whereRows, details, landRow, h('h2', {}, 'Who gave it to you?'), giverRows,
     h('details', { open: !!(d.titleNote || d.titleHolder || d.lastPrice || d.remarks) }, h('summary', {}, 'Land title and private details'), titleRow, field('Private notes', F.remarks)), groups, old, composer]
@@ -1445,7 +1456,7 @@ function viewPerson(id) {
     fit.length > 0 && [h('h2', {}, 'Listings that fit'), h('div', { class: 'grid cards' }, fit.map(l => h('button', { type: 'button', class: 'card', onclick: () => go('l-' + l.id) }, picture(l), h('b', {}, cost(l)), h('span', {}, titled(l))))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'soft', 'send')],
     mine.length > 0 && [h('h2', {}, 'Next'), h('ul', { class: 'rows' }, mine.map(taskRow))], sent.length > 0 && [h('h2', {}, 'You sent'), facts(sent.slice(0, 10))],
     p.log?.length > 0 && [h('h2', {}, 'Notes'), h('ul', { class: 'log' }, [...p.log].reverse().slice(0, 30).map(x => h('li', {}, h('small', {}, when(x.at)), x.text)))],
-    h('div', { class: 'foot two' }, btn('Viewing', () => editTask({ type: 'viewing', person: id }), 'soft', 'plus'), btn('Reminder', () => editTask({ type: 'followup', person: id }), 'main', 'plus'))];
+    h('div', { class: 'foot two' }, btn('Appointment', () => editTask({ type: 'viewing', person: id }), 'soft', 'plus'), btn('Reminder', () => editTask({ type: 'followup', person: id }), 'main', 'plus'))];
 }
 function viewEditPerson(id) {
   const p = id === 'new' ? { role: role === 'All' ? 'Buyer' : role } : Data.get(id); if (!p) return viewPerson(id);
@@ -1471,7 +1482,7 @@ let noteText = '';
 function describe(u) {
   const l = u.listing && Data.get(u.listing);
   if (u.do === 'followup') return [u.who ? 'Follow up: ' + u.who : 'Follow up', [u.what, dayText(u.date)].filter(Boolean).join(' ')];
-  if (u.do === 'viewing') return ['Viewing' + (u.who ? ' with ' + u.who : ''), [l && titled(l), u.what, dayText(u.date) + ' ' + clock(u.time)].filter(Boolean).join('. ')];
+  if (u.do === 'viewing') return [visit(u) + (u.who ? ' with ' + u.who : ''), [l && titled(l), u.what, dayText(u.date) + ' ' + clock(u.time)].filter(Boolean).join('. ')];
   if (u.do === 'wants') return ['Update what ' + u.who + ' wants', wantText(u)];
   if (u.do === 'log') return ['Add to ' + u.who + '’s notes', u.text];
   return [{ price: 'Change the price', rent: 'Change the monthly rent', lastPrice: 'Save the lowest price', status: 'Change the status', remarks: 'Add a private note' }[u.field], `${titled(l)}: ${u.field === 'rent' ? monthly(u.value) : /rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.field === 'status' ? ({ active: 'Active', hold: 'On Hold', off: 'Off the Market' })[u.value] || caps(u.value) : u.value}`];
@@ -1482,7 +1493,7 @@ async function apply(u) {
   const p = await personFor(u.who, 'Buyer');
   if (u.do === 'log') return Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: u.text }] }));
   if (u.do === 'wants') return Data.save({ id: p.id }, o => ({ wants: { ...o.wants, ...Object.fromEntries(Object.entries({ types: u.types.length ? u.types : undefined, rent: u.rent, areas: u.areas, max: u.max, minLot: u.minLot, text: u.text }).filter(x => x[1])) } }));
-  return Data.make('task', { type: u.do, person: p?.id || '', listing: u.listing || '', what: u.what, date: u.date, time: u.time || '' });
+  return Data.make('task', { type: u.do, ...(u.do === 'viewing' ? { meet: !!u.meet } : {}), person: p?.id || '', listing: u.listing || '', what: u.what, date: u.date, time: u.time || '' });
 }
 // The note box lives in Today. It is built once, so what you typed and the suggestions stay while the rest of the page changes.
 let noteBox = null;
@@ -1502,13 +1513,13 @@ function noteCard() {
     run.disabled = true; out.replaceChildren(h('p', { class: 'mut' }, 'Reading your note…'));
     try { suggest(await AI.ask(noteText, aiKey)); } catch (e) { out.replaceChildren(h('p', { class: 'bad' }, e.message + '. Your note is still here. You can use Claude below instead.')); }
     run.disabled = false;
-  });
+  }, 'main', 'spark');
   const answer = h('textarea', { rows: 3, 'aria-label': 'Claude’s answer', placeholder: 'Paste Claude’s answer here' });
   tools.append(run, btn('Save as a Reminder for Tomorrow', async () => { if (!noteText.trim()) return toast('Type a note first.'); await Data.make('task', { type: 'followup', person: '', what: noteText.trim(), date: inDays(1) }); clear(); toast('Saved for tomorrow.'); render(); }, 'plain'),
     h('details', {}, h('summary', {}, 'Use Claude instead'), h('p', { class: 'mut' }, 'Copy, paste into Claude, then paste its answer back here. The copy includes the names of your people and listings.'),
       btn('Copy for Claude', async () => { if (!noteText.trim()) return toast('Type a note first.'); try { await navigator.clipboard.writeText(AI.prompt(noteText)); toast('Copied. Paste it into Claude.'); } catch { toast('Copying was blocked here.'); } }, 'soft', 'copy'), answer, btn('Read the answer', () => { try { suggest(AI.read(answer.value)); } catch (e) { toast(e.message + '.'); } }, 'soft')));
   // The whole bar is kept, not only the box, so building the page again never takes the box off the screen.
-  return noteBox = h('div', { class: 'dock' }, h('div', { class: 'composer note' }, out, h('div', { class: 'noterow' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Add a reminder or viewing', onclick: () => sheet(h('h2', {}, 'Add to Today'), btn('Reminder', () => editTask({ type: 'followup' }), 'soft'), btn('Viewing', () => editTask({ type: 'viewing' }), 'soft'), btn('Cancel', closeSheet, 'plain')) }, ic('plus')), box), tools));
+  return noteBox = h('div', { class: 'dock' }, h('div', { class: 'composer note' }, out, h('div', { class: 'noterow' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Add a reminder or appointment', onclick: () => sheet(h('h2', {}, 'Add to Today'), btn('Reminder', () => editTask({ type: 'followup' }), 'soft'), btn('Appointment', () => editTask({ type: 'viewing' }), 'soft'), btn('Cancel', closeSheet, 'plain')) }, ic('plus')), box), tools));
 }
 
 // ---- Settings and connection ----
@@ -1587,7 +1598,7 @@ async function viewTest() {
 }
 function viewAI() {
   const key = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: '' });
-  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads only when you tap. The arrow reads messages and chat screenshots, and Read Documents With AI reads titles and lot plans. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, and the titles and lot plans you ask it to read.'),
+  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads only when you tap. Look for the sparkle: it reads messages, chat screenshots, titles and lot plans. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, and the titles and lot plans you ask it to read.'),
     h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'Get a Key'), h('p', {}, 'Sign in and accept the terms. If a key is already there, copy it. If not, tap Create API key, then copy it.'), h('a', { class: 'button', href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Open Google AI Studio')), h('li', {}, h('b', {}, 'Paste It Here'), key,
       btn('Save the key', async () => { const k = key.value.trim(); if (!/^[\w.-]{20,500}$/.test(k)) return toast('That does not look like a full key.'); aiKey = k; await Store.set('ai', k); toast('Saved.'); go(draft?.seen ? 'add' : 'aitest'); }))), aiKey && btn('Test how well it reads', () => go('aitest'), 'soft'), aiKey && btn('Remove the key', async () => { aiKey = ''; await Store.set('ai', undefined); toast('Removed.'); render(); }, 'plain')];
 }

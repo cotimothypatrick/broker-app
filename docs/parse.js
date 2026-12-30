@@ -3,7 +3,13 @@ const Parse = (() => {
   const place = typeof require === 'function' ? require('./places.js') : Places, flat = place.flat;
   const BRGYS = ['Addition Hills', 'Little Baguio', 'Greenhills', 'Wack-Wack Greenhills', 'Corazon de Jesus', 'Balong-Bato', 'Santa Lucia', 'San Perfecto', 'Pasadeña', 'Maytunas', 'Ermitaño', 'Kabayanan', 'Salapan', 'Isabelita', 'Progreso', 'Rivera', 'Tibagan', 'West Crame', 'St. Joseph', 'Onse', 'Batis', 'Highway Hills', 'Plainview', 'Barangka', 'Hulo', 'Mauway', 'Malamig', 'New Zañiga', 'Old Zañiga', 'Pag-asa', 'Vergara', 'Hagdang Bato', 'Buayang Bato', 'Namayan', 'Mabini-J. Rizal', 'Kapitolyo', 'Oranbo', 'Bagong Ilog', 'Ugong Norte', 'Ugong', 'Loyola Heights', 'Matandang Balara', 'Batasan Hills'];
   const isVillage = a => !!place.find(a, true) || /village|subd/i.test(a);
+  // "Border of San Juan & Mandaluyong" and "San Juan and Mandaluyong border" say what it is next to, not the city it is in.
+  const TOWN = '(?:san\\s*juan|mandaluyong|quezon|q\\.?c\\.?|makati|pasig|taguig|manila|marikina|pasay|para[nñ]aque|cainta|antipolo)(?:[ \\t]+city)?', BORDER = new RegExp(`\\b(?:border(?:s|ing|line)?|boundary|boundaries)\\b(?!\\s*wall)[^,.\\n]*|\\b${TOWN}(?:[ \\t]*(?:&|/|-|–|and|at)[ \\t]*${TOWN})*[ \\t]+(?:border|boundary)\\b[^,.\\n]*`, 'gi');
   const CITIES = [['San Juan', /san\s*juan|\bsjc\b/i], ['Mandaluyong', /mandaluyong|\bmanda\b/i], ['Quezon City', /quezon\s*city|\bq\.?c\.?\b/i], ['Makati', /makati/i], ['Pasig', /pasig/i], ['Taguig', /taguig/i], ['Manila', /(?<!metro |new )manila/i], ['Marikina', /marikina/i], ['Parañaque', /para[nñ]aque/i], ['Muntinlupa', /muntinlupa/i], ['Las Piñas', /las\s*pi[nñ]as/i], ['Pasay', /pasay/i]];
+  // With more than one city in the message, the one on the line with the address wins.
+  const cityIn = t => { const named = x => CITIES.filter(([, re]) => re.test(x)).map(c => c[0]), all = named(t); if (all.length < 2) return all[0];
+    for (const line of t.split('\n')) if (new RegExp(STREET, 'i').test(line) || place.find(line) || /addition hills/i.test(line)) { const on = named(line.replace(new RegExp("\\b(?:san[ \\t]+)?\\w+[ \\t]+" + STREET, 'gi'), ' ')); if (on.length) return on[0]; }
+    return all[0]; };
   const num = s => Number(String(s).replace(/,/g, ''));
   const N = '(\\d[\\d,]*(?:\\.\\d+)?)', SQM = '(?:\\s*(?:sq\\.?\\s*m(?:trs?|eters?)?\\b\\.?|sqms?\\b|m2\\b|m²|square meters?))';
 
@@ -240,13 +246,13 @@ const Parse = (() => {
     if (o.type !== 'Condo') { const yes = re => [...t.matchAll(re)].some(m => !/\b(?:no|not|without|never|isn['’]?t)\b[^\n.;,]*$/i.test(t.slice(0, m.index))), own = yes(OWN), inside = yes(INSIDE); o.gate = own && inside ? GATES[2] : own ? GATES[0] : inside ? GATES[1] : undefined;
       const guard = [...t.matchAll(GUARD)].map(m => m[0]); if (guard.length) o.guard = guard.some(x => /^(?:no|without)\b|unguard/i.test(x)) ? GUARDS[1] : GUARDS[0]; }
     // Places it is only near to, and street names, are not where it is.
-    const here = t.replace(/\b(?:near|beside|behind|walking distance (?:to|from)|minutes? (?:to|from)|close to)\b[^,\n]*/gi, ' ');
+    const here = t.replace(/\b(?:near|beside|behind|walking distance (?:to|from)|minutes? (?:to|from)|close to)\b[^,\n]*/gi, ' ').replace(BORDER, ' ');
     const f = ' ' + flat(here.replace(new RegExp("[A-ZÑ][\\w.'’ñ-]*(?:[ \\t]+[A-ZÑ][\\w.'’ñ-]*){0,3}[ \\t]+" + STREET, 'g'), ' | ').replace(new RegExp("\\b(\\w+)[ \\t]+" + STREET, 'gi'), ' ')) + ' ';
     const known = list => list.find(a => f.includes(' ' + flat(a) + ' '));
     const bm = here.match(/\b(?:brgy|barangay|bgy)\b\.?[ \t]*([A-ZÑ][\w.ñ'’-]*(?:[ \t]+[A-ZÑ][\w.ñ'’-]*){0,3})/i), vm = here.match(/((?:[A-ZÑ][\wñ'’-]*[ \t]+){1,3}(?:Village|Subdivision|Subd))\b/);
     // "Valle Verde 1" and "Valle Verde 5" are different villages.
     const numbered = v => { const m = v && here.match(new RegExp(v.replace(/ /g, '\\s+') + '[ \\t]+(?:(?:phase|ph\\.?)[ \\t]*)?(\\d{1,2}|[IVX]{1,4})\\b(?![ \\t]*(?:sq|br|bed|car|m\\b|storey|t&b|%|[-.,/]?\\d))', 'i')); return m ? v + ' ' + m[1].toUpperCase() : v; };
-    o.city = (CITIES.find(([, re]) => re.test(here)) || [])[0];
+    o.city = cityIn(here);
     const at = place.find(here);
     o.village = at?.village || place.smaller(f.trim(), o.city) || numbered(vm && vm[1].trim()) || undefined;
     o.brgy = (/(?:^| )addition hills?(?= |$)/.test(flat(here)) ? 'Addition Hills' : known(BRGYS.filter(b => !o.village || !flat(o.village).includes(flat(b))))) || (bm && !CITIES.some(([, re]) => re.test(bm[1])) ? bm[1].trim() : undefined);
