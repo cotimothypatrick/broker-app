@@ -95,6 +95,8 @@ function h(tag, o = {}, ...kids) {
   return el;
 }
 const ICON = {
+  size: 'M5.500 5.500l13 13M5 10V5h5M19 14v5h-5', bed: 'M4 5v14M4 16h16v3M20 16v-3a3 3 0 0 0-3-3h-6v6M7.500 12h.01', bath: 'M3 12h18v1.500a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM6 12V6a2 2 0 0 1 4 0M7 18.500L6 21M17 18.500l1 2.500', car: 'M4 13l2-6.500h12l2 6.500v5H4zM4 13h16M6 18v2.500M18 18v2.500',
+  tag: 'M4 4h8l8.500 8.500-7.500 7.500L4 12zM8 8h.01', pin: 'M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', list: 'M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01', next: 'M9 5l7 7-7 7',
   today: 'M4 6h16M4 12h16M4 18h10', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
   plus: 'M12 5v14M5 12h14', up: 'M12 19V5M6 11l6-6 6 6', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
   camera: 'M8.500 6l1.500-2h4l1.500 2H18a2.500 2.500 0 0 1 2.500 2.500v8A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500v-8A2.500 2.500 0 0 1 6 6zM12 15.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', image: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l4.500-5 9 9M15.500 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z', file: 'M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 18v-5M9.500 15L12 12.500l2.500 2.500',
@@ -806,11 +808,12 @@ const oldDraft = pics => new Promise(ok => {
   let start = false; s.addEventListener('close', async () => { if (start) await fresh(); ok(); }, { once: true });
   sheet(h('h2', { tabindex: -1, autofocus: true }, 'You Have an Unfinished Listing'), h('p', { class: 'mut' }, [draft.type && fullType(draft), where(draft)].filter(Boolean).join(', ') || (draft.raw || '').slice(0, 60) || 'Not saved yet.'), btn('Add the Pictures to It', closeSheet), btn('Discard It and Start New', () => { start = true; closeSheet(); }, 'soft bad'));
 });
-async function viewAdd() {
+const GROUPS = [['price', 'tag', 'Price and Taxes'], ['place', 'pin', 'Location'], ['size', 'size', 'Size and Rooms'], ['state', 'home', 'Condition and Occupancy'], ['more', 'note', 'Other Details'], ['from', 'buyer', 'Who Gave It to You'], ['notes', 'lock', 'Private Notes']], STEPS = ['write', 'look', 'check', 'all', ...GROUPS.map(g => g[0])];
+async function viewAdd(step) {
   const waiting = (await Store.photos()).filter(p => !p.listing && !p.edit);
-  return form(null, draft ||= {}, waiting);
+  return form(null, draft ||= {}, waiting, step);
 }
-function form(id, d, waiting) {
+function form(id, d, waiting, first) {
   const F = {}, inp = (k, o = {}) => F[k] = h('input', { type: 'text', autocomplete: 'off', placeholder: ' ', value: d[k] ?? '', ...o, oninput: () => { d[k] = F[k].value; look(); } });
   const numb = k => inp(k, { inputmode: 'decimal' });
   const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
@@ -834,7 +837,7 @@ function form(id, d, waiting) {
     const odd = Parse.doubts(v, F.raw ? F.raw.value : d.raw || '');
     numbers.replaceChildren(...(odd.length ? [h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, 'Please check the numbers'), odd.map(x => h('span', { class: 'odd' }, x))))] : [])); oddNow = odd.join();
     asks.replaceChildren(...[checkBox(d.check, () => { d.check = []; look(); })].filter(Boolean));
-    drawPays(v); ask.hidden = !!v.type || !(id || F.raw?.value.trim()); if (ready_) { drawCard(); tell(); draftSoon(); }
+    drawPays(v); ask.hidden = !!v.type || !(id || F.raw?.value.trim()); if (ready_) { drawCheck(); drawLook(v); tell(); draftSoon(); }
   };
   const asks = h('div'), numbers = h('div'), placeAsk = h('div'), ask = h('div', { hidden: true }, h('h2', {}, 'What type is it? The message doesn’t say.'), h('div', { class: 'chips wrap' }, TYPES.map(t => h('button', { type: 'button', onclick: () => { F.type.value = t; F.type.onchange(); } }, fullType({ type: t })))));
   // Everything can be added at once. The app sorts it on this device: property photos, documents and screenshots.
@@ -842,8 +845,7 @@ function form(id, d, waiting) {
   const source = h('div', {}), sorting = h('p', { class: 'state', role: 'status', hidden: true }), groups = h('p', { class: 'mut', hidden: true }), isPhoto = p => p.sort?.kind === 'photo', isPdf = p => p.type === 'application/pdf';
   const mine = shownForm = {}, here = () => shownForm === mine, blobOf = p => new Blob([p.data], { type: p.type });
   let job = null; const used = d.used ||= [], tried = new Set(), toRead = p => p.sort?.kind === 'Screenshot' && !p.sort.ai && !tried.has(p.id);
-  // Next to the model and the arrow there is only room for a short word.
-  const nameSave = t => { const long = t === 'Save Listing'; saver.lastChild.textContent = smart && long ? 'Save' : t; if (smart && long) saver.setAttribute('aria-label', t); else saver.removeAttribute('aria-label'); };
+  const nameSave = t => { saver.lastChild.textContent = t; };
   let saver = null; const mapNote = h('div'), reader = h('div', { class: 'reader', role: 'status', hidden: true });
   const keep = async p => { if (!gone && waiting.includes(p)) await Store.putPhoto(p); };
   // Screenshots are read first, and the fields fill in as soon as the phone has read one. Google AI then reads it better, while the other pictures are sorted.
@@ -931,7 +933,7 @@ function form(id, d, waiting) {
   const drop = async p => { waiting = waiting.filter(x => x !== p); await Store.removePhoto(p.id); drawThumbs(); };
   const thumb = p => { const u = isPdf(p) ? '' : URL.createObjectURL(blobOf(p)); if (u) urls.push(u); return h('div', { class: 'thumb' + (p.sort ? '' : ' wait') }, h('button', { type: 'button', class: 'what', 'aria-label': 'Change what this is: ' + p.name, onclick: () => p.sort && choice(p) }, u ? h('img', { src: u, alt: p.name }) : 'PDF'), h('button', { type: 'button', class: 'x', 'aria-label': 'Remove ' + p.name, onclick: () => drop(p) }, h('i', {}, '×')), p.sort && !isPhoto(p) && h('small', {}, p.sort.sure || isPdf(p) ? p.sort.kind === 'Other' ? 'Document' : p.sort.kind : 'Check This')); };
   const drawThumbs = () => {
-    urls.splice(0).forEach(u => URL.revokeObjectURL(u)); if (!id) { d.pics = waiting.map(p => p.id); draftSoon(); }
+    urls.splice(0).forEach(u => URL.revokeObjectURL(u)); if (!id) { d.pics = waiting.map(p => p.id); draftSoon(); drawHero(); }
     // What needs a look comes first, then the private papers, then the property photos.
     const rank = p => !p.sort ? 3 : isPhoto(p) ? 2 : p.sort.sure ? 1 : 0, papers = waiting.filter(p => p.sort && !isPhoto(p)), n = waiting.filter(isPhoto).length;
     thumbs.replaceChildren(...[...waiting].sort((a, b) => rank(a) - rank(b)).map(thumb)); thumbs.hidden = !waiting.length; progress();
@@ -955,7 +957,7 @@ function form(id, d, waiting) {
   // Empties this form only. Saved listings, Drive and the Gallery are not touched.
   async function clearAll() {
     const was = d, pics = waiting; if (!pics.length && !begun(d)) return toast('There is nothing to clear.');
-    waiting = []; draft = null; keepDraft(); for (const p of pics) await Store.removePhoto(p.id); await render(); scrollTo(0, 0);
+    waiting = []; draft = null; keepDraft(); for (const p of pics) await Store.removePhoto(p.id); if (location.hash !== '#add') history.replaceState(history.state, '', '#add'); await render(); scrollTo(0, 0);
     toast('Cleared.', 'Undo', async () => {
       for (const p of pics) await Store.putPhoto(p);
       draft = was; keepDraft(); if (location.hash === '#add') await render(); else go('add');
@@ -965,12 +967,12 @@ function form(id, d, waiting) {
     const finish = l => async () => { closeSheet(); anyway = true; skip?.(); progress(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; keepDraft(); toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
     sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(listed).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [cost(l), sizesOf(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
   }, 'plain'));
-  F.type = choose(TYPES.map(t => [t, fullType({ type: t })]), d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
+  F.type = choose(TYPES.map(t => [t, fullType({ type: t })]), d.type, 'Choose'); F.type.setAttribute('aria-label', 'Type'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
   for (const [k, f] of Object.entries(FIELDS)) CHOICES[k] ? (F[k] = choose([...new Set([...CHOICES[k], ...(d[k] ? [d[k]] : [])])].map(x => [x, caps(x)]), d[k], 'Not stated'), F[k].setAttribute('aria-label', f[0]), F[k].onchange = () => { d[k] = F[k].value; look(); layout(); }) : f[1] && !['lot', 'floor'].includes(k) ? numb(k) : WIDE.includes(k) ? (F[k] = h('textarea', { rows: 1, class: 'line', placeholder: ' ', value: d[k] ?? '', oninput: () => { d[k] = F[k].value; look(); } })) : inp(k);
   const range = k => { F[k].value = d[k + 'Max'] && typeof d[k] === 'number' ? d[k] + '-' + d[k + 'Max'] : d[k] ?? ''; }; for (const k of ['lot', 'floor']) range(k);
-  const details = h('div', { class: 'pair' });
+  const details = h('div', { class: 'pair' }), boxes = Object.fromEntries(['price', 'place', 'size', 'state', 'more'].map(k => [k, h('div', { class: 'pair' })])), IN = { dues: 'price', taxes: 'price', upfront: 'price', term: 'price', building: 'place', level: 'place', other: 'more', ...Object.fromEntries(['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'front', 'shape', 'facing', 'class', 'zoning'].map(k => [k, 'size'])) };
   let laid = '';
-  const layout = () => { const ks = fieldsOf(d), key = d.type + (d.deal || '') + !!d.landOnly + ks; for (const [el, on] of [[basisRow, sells(d)], [rentRow, rents(d)], [payBox, sells(d)], [titleRow, sells(d)], [priceRow, sells(d)], [landRow, sells(d) && d.type === 'House and lot']]) el.hidden = !on; negoRow.parentElement !== (sells(d) ? basisRow : rentRow) && (sells(d) ? basisRow : rentRow).append(negoRow); if (key === laid) return; laid = key; F.furnish.setAttribute('aria-label', nameOf('furnish', d)); details.replaceChildren(...ks.map(k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
+  const layout = () => { const ks = fieldsOf(d), key = d.type + (d.deal || '') + !!d.landOnly + ks; for (const [el, on] of [[basisRow, sells(d)], [rentRow, rents(d)], [payBox, sells(d)], [titleRow, sells(d)], [priceRow, sells(d)], [landRow, sells(d) && d.type === 'House and lot']]) el.hidden = !on; negoRow.parentElement !== (sells(d) ? basisRow : rentRow) && (sells(d) ? basisRow : rentRow).append(negoRow); if (key === laid) return; laid = key; F.furnish.setAttribute('aria-label', nameOf('furnish', d)); const made = k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]); if (id) details.replaceChildren(...ks.map(made)); else for (const b in boxes) boxes[b].replaceChildren(...ks.filter(k => (IN[k] || 'state') === b).map(made)); };
   F.deal = choose(DEALS, d.deal || ''); F.deal.setAttribute('aria-label', 'Listed'); F.deal.onchange = () => { d.deal = F.deal.value; look(); layout(); };
   F.giver = choose(GIVERS, d.giver, 'Not stated'); F.giver.onchange = () => { d.giver = F.giver.value; };
   F.via = choose(VIAS, d.via, 'Choose'); F.via.onchange = () => { d.via = F.via.value; };
@@ -990,49 +992,81 @@ function form(id, d, waiting) {
   F.rent.placeholder = '90K';
   const titleRow = h('div', {}, field('Whose name is the TCT under?', F.titleHolder), field('What is the status of the land title?', F.titleNote, 'Hidden unless you tick it when sending.'), field('What is the lowest price the owner will take?', money('lastPrice'), 'Private. The app never sends this.'));
   // The app's own rules fill the form at once. Google AI reads the message only when you tap the arrow, and what it finds waits in a card of its own.
-  const smart = !id && !!aiKey, state = h('p', { class: 'state', role: 'status', hidden: true }), card = h('div'), kept = d.kept ||= {}; let arrow = null, ready_ = false;
+  const smart = !id && !!aiKey, state = h('p', { class: 'state', role: 'status', hidden: true }), kept = d.kept ||= {}; let arrow = null, ready_ = false;
   const none = x => x === undefined || x === null || x === '' || x === false || (typeof x === 'object' && !Object.keys(x).length), alike = (a, b) => none(a) ? none(b) : JSON.stringify(a) === JSON.stringify(b) || (typeof a === 'string' && typeof b === 'string' && Parse.flat(a) === Parse.flat(b));
-  // Only what is new or different from the form. What you typed yourself is not ticked.
-  const news = () => {
-    const a = d.ai; if (!a) return []; const v = read(), rows = [];
-    for (const k of new Set([...Object.keys(a.got), ...Object.keys(auto)])) {
-      if (['lotMax', 'floorMax', 'raw', 'v', 'priceNote', 'taxKind', 'cityOk'].includes(k)) continue;
-      const to = a.got[k], now = k === 'check' ? d.check : v[k], max = k + 'Max', wide = ['lot', 'floor'].includes(k); if (alike(to, now) && !(wide && !alike(a.got[max], v[max]))) continue;
-      const byApp = alike(d[k], auto[k]), byAI = k in kept && alike(d[k], kept[k]); if (none(to) && !byApp) continue;
-      const say = (x, m) => none(x) ? 'Blank' : k === 'check' ? x.join(' ') : k === 'pays' ? ['seller', 'buyer'].map(w => [w, Object.keys(PAYS).filter(p => x[p] === w).map(p => PAYS[p])]).filter(p => p[1].length).map(([w, p]) => `${caps(w)} Pays ${and(p)}`).join('; ') || 'Not stated' : k === 'type' ? fullType({ type: x }) : wide && m ? `${x} to ${m} sqm` : typeof x === 'number' && !['price', 'rent', 'lastPrice', 'dues'].includes(k) ? x.toLocaleString('en-US') + ({ lot: ' sqm', floor: ' sqm', front: ' m' }[k] || '') : showGot(k, x, { ...v, ...a.got });
-      rows.push({ k, to, max: wide ? a.got[max] : undefined, on: a.on[k] ?? (none(now) || byApp || byAI), name: k === 'check' ? 'Please Check' : nameGot(k, v), text: say(to, a.got[max]) || 'Blank', was: none(now) ? 'Was blank' : `${byAI ? 'Now' : byApp ? 'The app read' : 'You typed'} ${say(now, v[max])}` });
-    }
-    const order = ['check', 'type', 'deal', 'price', 'rent', 'basis', 'nego', 'lot', 'floor', 'house', 'unit', 'block', 'address', 'village', 'brgy', 'city'], at = r => { const i = order.indexOf(r.k); return i < 0 ? 99 : i; };
-    return rows.sort((a, b) => at(a) - at(b));
+  const said = (k, x, m) => none(x) ? k === 'deal' ? 'For Sale' : 'Blank' : k === 'pays' ? ['seller', 'buyer'].map(w => [w, Object.keys(PAYS).filter(p => x[p] === w).map(p => PAYS[p])]).filter(p => p[1].length).map(([w, p]) => `${caps(w)} Pays ${and(p)}`).join('; ') || 'Not Stated' : k === 'type' ? fullType({ type: x }) : ['lot', 'floor'].includes(k) && m ? `${x} to ${m} sqm` : typeof x === 'number' && !['price', 'rent', 'lastPrice', 'dues'].includes(k) ? x.toLocaleString('en-US') + ({ lot: ' sqm', floor: ' sqm', front: ' m' }[k] || '') : showGot(k, x, { ...d, ...d.ai?.got });
+  // The words of the message a detail was read from: the ones Google AI copied, or the line where the app reads the same thing.
+  const quote = (k, values) => {
+    const a = d.ai, cut = t => t.length > 160 ? t.slice(0, 157).trim() + '…' : t; if (a.words?.[k]) return cut(a.words[k]);
+    const parts = (a.text || '').split(/\n+|(?<=\D)[.;]\s+/).map(x => x.trim().replace(/^[\s*•\-–]+|[\s.]+$/g, '')).filter(Boolean);
+    if (['basis', 'pays', 'taxes'].includes(k)) return cut(parts.filter(x => /\bgross\b|\bnett?\b|commission|\bcomm\b|\bp\.?f\b|\btax|\bcgt\b|\bcwt\b|\bewt\b|\bfees?\b/i.test(x)).slice(0, 2).join('. '));
+    const hit = parts.find(x => { const got = Parse.stored(Parse.read(x))[k]; return !none(got) && values.some(y => alike(got, y)); }) || parts.find(x => values.some(y => typeof y === 'string' && y.length > 3 && Parse.flat(x).includes(Parse.flat(y)))); return hit ? cut(hit) : '';
   };
-  const waitingRows = () => news().filter(r => r.on);
-  // Undo puts the form and the card back.
+  // What the app has beside what the AI read: different answers, blanks the AI can fill, its questions, and what is the same.
+  const LOOSE = ['address', 'condition', 'age', 'until', 'tenants', 'repairs', 'upfront', 'term', 'movein', 'taxes'];
+  const compare = () => {
+    const a = d.ai, out = { picks: [], adds: [], asks: [], same: [] }; if (!a) return out; const v = read(), tl = Parse.isTagalog(a.text || ''), byApp = k => alike(d[k], auto[k]);
+    const who = k => k in kept && alike(d[k], kept[k]) || byApp(k) ? 'App' : 'You', pick = (k, to, now, more = {}) => out.picks.push({ id: k, k, to, name: nameGot(k, v), who: who(k), app: said(k, now, v[k + 'Max']), ai: said(k, to, a.got[k + 'Max']), max: a.got[k + 'Max'], quote: quote(k, [now, to]), on: a.on[k] ?? false, ...more });
+    const add = (k, to, more = {}) => out.adds.push({ id: k, k, to, name: nameGot(k, v), text: said(k, to, a.got[k + 'Max']), max: a.got[k + 'Max'], on: a.on[more.id || k] ?? true, ...more });
+    for (const k of Object.keys(a.got)) {
+      if (['lotMax', 'floorMax', 'raw', 'v', 'priceNote', 'taxKind', 'cityOk', 'check', 'other', 'remarks', 'pays'].includes(k) || none(a.got[k])) continue;
+      const to = a.got[k], now = v[k], loose = LOOSE.includes(k) && typeof now === 'string' && typeof to === 'string' && (Parse.sameFact(now, to) || Parse.flat(now).startsWith(Parse.flat(to)));
+      if (none(now)) k === 'deal' ? pick(k, to, now) : add(k, to);
+      else if ((alike(now, to) || loose) && (!['lot', 'floor'].includes(k) || alike(v[k + 'Max'], a.got[k + 'Max']))) out.same.push([nameGot(k, v), said(k, now, v[k + 'Max'])]); else pick(k, to, now);
+    }
+    // Who pays is compared line by line, and only the lines the message really states.
+    if (sells({ ...v, deal: a.got.deal ?? v.deal })) { const lines = Object.entries(a.got.pays || {}).filter(x => x[1] !== 'unknown'), now = Object.fromEntries(lines.map(([k]) => [k, payOf(v, k)]).filter(x => x[1])), clash = lines.some(([k, w]) => now[k] && now[k] !== w), fresh = Object.fromEntries(lines.filter(([k]) => !now[k]));
+      if (clash) pick('pays', Object.fromEntries(lines), now); else if (Object.keys(fresh).length) add('pays', fresh); else if (lines.length) out.same.push(['Who Pays', said('pays', now)]);
+      if (tl && v.taxes && byApp('taxes') && none(a.got.taxes) && lines.length) pick('taxes', undefined, v.taxes, { on: a.on.taxes ?? true }); }
+    // Long notes stay as they are, and only a new fact is added. The app's own words from a Tagalog message are offered beside the English ones.
+    const cut = { other: Parse.cutUp(v.other), remarks: Parse.cutUp(v.remarks) };
+    for (const k of ['other', 'remarks']) { const facts = Parse.cutUp(a.got[k]), bare = x => x.replace(/₱?\d[\d,.]*\s*(?:m|mil|million)\b[\s,]*/gi, ''), has = (list, f) => list.some(x => Parse.sameFact(x, f) || Parse.sameFact(bare(x), bare(f))); if (!facts.length) continue;
+      if (tl && cut[k].length && byApp(k) && facts.some(f => !cut[k].some(x => Parse.flat(x) === Parse.flat(f)))) { pick(k, a.got[k], v[k], { on: a.on[k] ?? true, quote: '' }); continue; }
+      for (const f of facts) { const id = k + ':' + Parse.flat(f); if (has(cut[k], f) || (k === 'other' && has(cut.remarks, f))) out.same.push([nameGot(k, v), f]); else add(k, f, { id, text: f, fact: true, move: k === 'remarks' && has(cut.other, f), on: a.on[id] ?? !(k === 'remarks' && has(cut.other, f) && !byApp('other')) }); } }
+    for (const q of a.got.check || []) if (!(d.check || []).some(x => Parse.flat(x) === Parse.flat(q))) out.asks.push(q);
+    const order = ['type', 'deal', 'price', 'rent', 'basis', 'pays', 'nego', 'lot', 'floor', 'beds', 'baths', 'cars', 'house', 'unit', 'block', 'address', 'village', 'brgy', 'city'], at = r => { const i = order.indexOf(r.k); return i < 0 ? ({ other: 101, remarks: 102 }[r.k] || 99) : i; }; out.picks.sort((x, y) => at(x) - at(y)); out.adds.sort((x, y) => at(x) - at(y));
+    return out;
+  };
+  const open_ = c => c.picks.length + c.adds.length + c.asks.length > 0, sum_ = c => [c.picks.length && plural(c.picks.length, 'difference'), c.adds.length && plural(c.adds.length, 'new detail'), c.asks.length && plural(c.asks.length, 'question')].filter(Boolean);
+  // Undo puts the form and the AI's answer back.
   const undoable = (text, act) => { const was = structuredClone({ ...d, reading: undefined }); act(); put(); draftSoon(); toast(text, 'Undo', () => { if (!here()) return; for (const k of Object.keys(d)) delete d[k]; Object.assign(d, was, { raw: F.raw.value }); auto = d.auto || {}; for (const k of Object.keys(kept)) delete kept[k]; Object.assign(kept, d.kept); d.kept = kept; put(); draftSoon(); }); };
-  const useThese = () => { const rows = waitingRows(), a = d.ai, n = rows.length; undoable(`${plural(n, 'detail')} added to the listing.`, () => {
-    for (const r of rows) { const set = (k, v) => { if (none(v)) delete d[k]; else d[k] = v; kept[k] = v ?? null; }; set(r.k, r.to); if (['lot', 'floor'].includes(r.k)) set(r.k + 'Max', r.max); if (r.k === 'pays') set('taxKind', a.got.taxKind); }
-    d.ai = null; d.note = `${plural(n, 'detail')} added to the listing.`; }); scrollTo({ top: 0, behavior: 'smooth' }); };
-  let drawn = '';
-  const drawCard = () => {
-    const rows = smart ? news() : [], now = JSON.stringify(rows); if (now === drawn) return; drawn = now; if (!rows.length) return card.replaceChildren();
-    const use = btn('Use These', useThese); use.disabled = !rows.some(r => r.on);
-    card.replaceChildren(h('section', { class: 'found', 'aria-label': 'AI Found' }, h('div', { class: 'head' }, h('h2', {}, 'AI Found'), h('small', {}, 'Saved on this device')),
-      rows.map(r => h('label', { class: 'check tall' }, h('input', { type: 'checkbox', checked: r.on, onchange: e => { d.ai.on[r.k] = e.target.checked; drawn = JSON.stringify(news()); use.disabled = !waitingRows().length; } }), h('span', {}, h('b', {}, `${r.name}: ${r.text}`), h('small', {}, r.was)))),
-      use, btn('Dismiss', () => undoable('Dismissed. The listing was not changed.', () => { d.ai = null; d.note = 'Dismissed. The listing was not changed.'; }), 'plain')));
+  const change = (k, x) => { if (none(x)) delete d[k]; else d[k] = x; kept[k] = x ?? null; };
+  const useThese = () => { const c = compare(), a = d.ai, rows = [...c.picks, ...c.adds].filter(r => r.on), n = rows.length;
+    undoable(n ? `${plural(n, 'detail')} added from the AI.` : 'Kept as it was.', () => {
+      for (const r of rows) {
+        if (r.fact) { if (r.move) change('other', Parse.cutUp(d.other).filter(x => !Parse.sameFact(x, r.to)).join('. ')); change(r.k, [d[r.k]?.replace(/\.$/, ''), r.to].filter(Boolean).join('. ')); }
+        else if (r.k === 'pays') { change('pays', { ...d.pays, ...r.to }); if (a.got.taxKind) change('taxKind', a.got.taxKind); }
+        else { change(r.k, r.to); if (['lot', 'floor'].includes(r.k)) change(r.k + 'Max', r.max); }
+      }
+      // A question you answered goes to the private notes. The others stay with the listing.
+      for (const q of c.asks) { const x = a.say?.[q]?.trim(); if (x) change('remarks', [d.remarks?.replace(/\.$/, ''), `${q.match(/^[^?]*\?/)?.[0] || q} ${x}`].filter(Boolean).join('. ')); else { change('check', [...(d.check || []), q]); (d.skip ||= {})['check:' + q] = 1; } }
+      d.ai = null; d.note = 'You checked what the AI read.'; });
+    open('look', true); };
+  const checkPage = h('div', { class: 'compare', role: 'region', 'aria-label': 'Check the Details' }); let drawn = '';
+  const drawCheck = () => {
+    const c = smart ? compare() : { picks: [], adds: [], asks: [], same: [] }, has = open_(c), now = JSON.stringify([c, d.ai?.on]); pending.hidden = !has; if (has) pending.querySelector('small').textContent = sum_(c).join(', '); if (now === drawn) return; drawn = now; if (!has) return checkPage.replaceChildren();
+    const set = (r, on, el) => { d.ai.on[r.id] = on; drawn = JSON.stringify([compare(), d.ai.on]); draftSoon(); el(); };
+    const pickCard = r => { const two = h('div', { class: 'versus', role: 'group', 'aria-label': r.name }), draw = () => two.replaceChildren(...[[r.who, r.app, false], ['AI', r.ai, true]].map(([n, t, on]) => h('button', { type: 'button', 'aria-pressed': String((d.ai.on[r.id] ?? r.on) === on), onclick: () => set(r, on, draw) }, h('small', {}, n), h('b', {}, t)))); draw(); return h('section', { class: 'pickcard' + (r.app.length > 40 || r.ai.length > 40 ? ' long' : '') }, h('h3', {}, r.name), r.quote && h('p', { class: 'quote' }, `“${r.quote}”`), two); };
+    const addRow = r => h('label', { class: 'addrow' + (r.text.length > 24 ? ' long' : '') }, h('span', {}, h('small', {}, r.name), h('b', {}, r.text), r.move && h('small', {}, 'Moves out of Other Details')), h('input', { type: 'checkbox', class: 'dot', checked: r.on, onchange: e => set(r, e.target.checked, () => {}) }));
+    const askCard = q => { d.ai.say ||= {}; return h('section', { class: 'pickcard' }, h('h3', {}, q), /\?/.test(q) && h('input', { type: 'text', autocomplete: 'off', 'aria-label': 'Answer: ' + q, placeholder: 'Answer now, or leave it for later', value: d.ai.say[q] || '', oninput: e => { d.ai.say[q] = e.target.value; } })); };
+    checkPage.replaceChildren(...[h('h1', {}, sum_(c)[0]), c.same.length > 0 && h('p', { class: 'sub' }, `The app and the AI agree on ${plural(c.same.length, 'detail')}.`),
+      c.picks.length > 0 && [h('h4', {}, 'Which is right?'), c.picks.map(pickCard)], c.asks.length > 0 && [h('h4', {}, 'The AI Is Asking'), c.asks.map(askCard)], c.adds.length > 0 && [h('h4', {}, 'Added by AI'), h('div', { class: 'addrows' }, c.adds.map(addRow))],
+      c.same.length > 0 && h('details', { class: 'samebox' }, h('summary', {}, ic('list'), h('span', {}, h('b', {}, 'Same in Both'), h('small', {}, plural(c.same.length, 'detail'))), ic('next')), facts(c.same))].flat(3).filter(Boolean));
   };
   // The line in the box says who filled in the form, and points to the arrow when something important is missing.
   const tell = () => {
-    if (!smart || !arrow || !ready_) return; const text = F.raw.value.trim(), v = read(), open = !!card.firstChild, can = !!text && !d.reading && d.aiText !== text;
+    if (!smart || !arrow || !ready_) return; const text = F.raw.value.trim(), v = read(), open = !pending.hidden, can = !!text && !d.reading && d.aiText !== text;
     const miss = [!v.price && !v.rent && 'price', !v.lot && !v.floor && 'size', !(v.village || v.brgy || v.city || v.address || v.block) && 'location'].filter(Boolean);
-    arrow.disabled = !can; const lead = can && !open; arrow.classList.toggle('dark', lead); saver.classList.toggle('main', !lead && !open); saver.classList.toggle('soft', lead || open);
+    arrow.disabled = !can; const lead = can && !open; arrow.classList.toggle('dark', lead); next.classList.toggle('main', !lead); next.classList.toggle('soft', lead);
     const say = d.reading ? `Reading with ${d.reading}…` : !text ? '' : d.aiText === text || d.noteFor === text ? d.note : oddNow ? 'Some numbers look odd. Tap the arrow to read with AI.' : miss.length ? `No ${and(miss)} found. Tap the arrow to read with AI.` : Parse.isTagalog(text) ? 'Some of it is in Tagalog. Tap the arrow to read with AI.' : 'Filled in by the app. Tap the arrow to read with AI.';
     state.hidden = !say; if (state.textContent !== say) state.replaceChildren(...(d.reading ? [h('i', { class: 'spin', 'aria-hidden': 'true' }), say] : [say || '']));
   };
   const readAI = async () => {
     const text = F.raw.value.trim(); if (!text || d.reading || d.aiText === text) return; F.raw.blur(); d.reading = modelNow().name; d.noteFor = ''; tell(); let ok = false;
-    try { const { got, note } = await readWithAI(text); d.ai = { got: Parse.stored(Parse.merge(text, got), text), on: {} }; d.aiText = text; d.note = note; ok = true; } catch (e) { d.note = e.message + '. Tap the arrow to try again.'; d.noteFor = text; } d.reading = '';
+    try { const { got, note } = await readWithAI(text); const has = Parse.flat(text), words = Object.fromEntries(Object.entries(got.words && typeof got.words === 'object' ? got.words : {}).filter(([, w]) => typeof w === 'string' && w.trim() && has.includes(Parse.flat(w))).map(([k, w]) => [k, w.trim()])); d.ai = { got: Parse.stored(Parse.merge(text, got), text), on: {}, words, text }; d.aiText = text; d.note = note; ok = true; } catch (e) { d.note = e.message + '. Tap the arrow to try again.'; d.noteFor = text; } d.reading = '';
     if (draft !== d) return; draftSoon(); if (shownForm?.gotAI) shownForm.gotAI(ok); else if (ok) toast('AI has read your unfinished listing.', 'Look', () => go('add'));
   };
-  mine.gotAI = ok => { drawCard(); if (ok && !news().length) { d.ai = null; d.note = d.note.replace(/\. .*$/, '. Nothing new was found.'); } tell(); if (!ok || !card.firstChild) return; if (document.activeElement?.matches('input,textarea,select')) toast('AI Found is ready.', 'Look', () => scrollTo({ top: 0, behavior: 'smooth' })); else scrollTo({ top: 0, behavior: 'smooth' }); };
+  mine.gotAI = ok => { drawCheck(); if (ok && pending.hidden) { d.ai = null; d.note = 'The AI agrees with the app.'; } tell(); if (!ok || pending.hidden) return; if (at === 'write' && !document.activeElement?.matches('input,textarea,select')) open('check'); else toast('The AI has read the message.', 'Look', () => open('check')); };
   // Shows the details in the fields.
   const put = () => {
     for (const k of Object.keys(F)) { if (k === 'raw') continue; if (['nego', 'ejs', 'landOnly'].includes(k)) F[k].checked = !!d[k]; else F[k].value = typeof d[k] === 'number' && /rice|^rent$/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
@@ -1058,18 +1092,48 @@ function form(id, d, waiting) {
   const known = {}, knowGiver = () => { const p = person(F.source.value); for (const [k, v] of [['via', p?.via], ['giver', giverOf(p)]]) if (!F[k].value || F[k].value === known[k]) { if (v || known[k]) F[k].value = d[k] = known[k] = v || ''; } };
   let auto = d.auto || {}, typeAsked = false, hurry = false, aiSeen = false;
   if (!id) F.raw = h('textarea', { rows: 1, 'aria-label': 'Message', value: d.raw || '', placeholder: 'Paste a message or add photos', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; grow(); progress(); } });
+  // ---- The steps of a new listing. All of them share this one form, so nothing is lost between them. ----
+  const steps = [], part = (names, ...kids) => { const el = h('div', { 'data-step': names }, kids); steps.push(el); return el; }, seenAt = {}; let at = 'write';
+  const show = step => { seenAt[at] = scrollY; if (step === 'check' && (drawCheck(), pending.hidden)) step = 'look'; at = step; for (const el of steps) el.hidden = !el.dataset.step.split(' ').includes(step); document.body.toggleAttribute('data-solo', step !== 'write'); look(); scrollTo(0, step === 'all' ? seenAt.all || 0 : 0); };
+  // The phone's Back button goes one step back.
+  const open = (step, instead) => { const to = '#add' + (step === 'write' ? '' : '-' + step); if (location.hash === to) return show(step); history[instead ? 'replaceState' : 'pushState']({ n: (history.state?.n || 0) + (instead ? 0 : 1) }, '', to); shown = to.slice(1); show(step); };
+  if (!id) mine.step = step => { if (!mine.done) show(STEPS.includes(step) ? step : 'write'); };
+  const rowTo = (icon, name, step, tint) => h('button', { type: 'button', class: 'rowto' + (tint ? ' tinted' : ''), 'data-to': step, onclick: () => open(step) }, ic(icon), h('span', {}, h('b', {}, name), h('small', {})), h('i', { class: 'todo', hidden: true, role: 'img', 'aria-label': 'Something to check' }), ic('next'));
+  const hero = h('div', { class: 'hero', hidden: true }), brief = h('div', { class: 'brief' }), question = h('div'), pending = rowTo('check', 'Check the Details', 'check', true); pending.hidden = true;
+  const drawHero = () => { const pics = waiting.filter(isPhoto), n = h('span', { class: 'n' }, `1 of ${pics.length}`), reel = h('div', { class: 'reel', tabindex: 0, 'aria-label': plural(pics.length, 'photo'), onscroll: () => { n.textContent = `${Math.min(pics.length, Math.round(reel.scrollLeft / (reel.clientWidth || 1)) + 1)} of ${pics.length}`; } }, pics.map(p => { const u = URL.createObjectURL(blobOf(p)); urls.push(u); return h('img', { src: u, alt: p.name }); })); hero.hidden = !pics.length; hero.replaceChildren(...(pics.length ? [reel, n] : [])); };
+  const keyFacts = v => [['lot', 'size', 'sqm lot'], ['beds', 'bed', 'bedroom'], ['baths', 'bath', 'bath'], ['cars', 'car', v.type === 'Condo' || v.type === 'Commercial' ? 'slot' : 'car'], ['floor', 'size', 'sqm floor'], ['front', 'size', 'm front']].filter(([k]) => v[k]).slice(0, 4).map(([k, i, n]) => [i, k === 'baths' ? bathsOf(v) : size(k, v), /sqm|front/.test(n) || v[k] === 1 ? n : n + 's']);
+  // One question at a time. What only the broker or the owner can answer is asked later, from the saved listing.
+  const setNow = o => { for (const [k, x] of Object.entries(o)) change(k, x); d.asked = (d.asked || 0) + 1; put(); settle(); };
+  const later = k => { (d.skip ||= {})[k] = 1; d.asked = (d.asked || 0) + 1; look(); };
+  const questions = v => {
+    const g = Object.fromEntries(gaps(v).map(x => [x[0], x])), list = [], add = (k, group, q, ...kids) => { if (!d.skip?.[k]) list.push({ k, group, q, kids: () => kids.map(x => typeof x === 'function' ? x() : x) }); };
+    const chips = (options, act) => () => h('div', { class: 'answers' }, options.map(([x, n]) => h('button', { type: 'button', onclick: () => act(x) }, n)));
+    const typed = (key, placeholder, act, o = {}) => () => { const i = h('input', { type: 'text', autocomplete: 'off', 'aria-label': 'Your Answer', placeholder, ...o }), go_ = () => { const x = i.value.trim(); if (!x) return toast('Type the answer first.'); const got = act ? act(x) : saveAnswer(v, key, x); if (typeof got === 'string') toast(got); else if (got) setNow(got); }; i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go_(); } }; return h('div', { class: 'typed' }, i, h('button', { type: 'button', onclick: go_ }, 'Add')); };
+    if (!v.type) add('type', 'size', 'What type of property is it?', chips(TYPES.map(t => [t, fullType({ type: t })]), x => setNow({ type: x })));
+    if (oddNow) add('odd:' + oddNow, 'size', 'Please check the numbers', () => h('p', {}, oddNow), chips([[1, 'Change It'], [0, 'It’s Right']], x => { if (x) return open(/sqm/.test(oddNow) ? 'size' : 'price'); oddSeen = oddNow; later('odd:' + oddNow); }));
+    const q = v.city && v.city === d.cityOk ? null : Places.doubt(v); if (q) add('city', 'place', q.text, chips(q.cities.map(c => [c, c]), c => { d.cityOk = c; setNow({ city: c }); }));
+    if (g.price) add('price', 'price', 'What is the asking price?', typed('price', '85M')); if (g.rent) add('rent', 'price', 'How much is the monthly rent?', typed('rent', '90K'));
+    if (g.place) add('place', 'place', 'Where is it?', typed('place', 'Village or barangay')); if (g.lot) add('lot', 'size', 'What is the lot area?', typed('lot', '300', null, { inputmode: 'decimal' }));
+    for (const x of d.check || []) { const rest = () => { const c = (d.check || []).filter(y => y !== x); return c.length ? c : undefined; }; add('check:' + x, 'notes', x, /\?/.test(x) ? typed('check', 'Your answer', t => ({ remarks: [v.remarks?.replace(/\.$/, ''), `${x.match(/^[^?]*\?/)[0]} ${t}`].filter(Boolean).join('. '), check: rest() })) : chips([[1, 'I Checked It']], () => setNow({ check: rest() }))); }
+    if (g.pays) { const need = ['sellerTax', 'broker'].filter(k => !payOf(v, k)); add('pays', 'price', need.length > 1 ? 'Is the price gross or net?' : need[0] === 'broker' ? 'Who pays the broker’s fee?' : 'Who pays the CGT or EWT?', need.length > 1 ? chips([['gross', 'Gross'], ['net', 'Net']], x => setNow({ basis: x })) : chips([['seller', 'Seller'], ['buyer', 'Buyer']], x => setNow({ pays: { ...v.pays, [need[0]]: x } }))); }
+    if (g.tenants) add('tenants', 'state', 'Is the property tenanted?', chips(CHOICES.tenants.map(x => [x, caps(x)]), x => setNow({ tenants: x })));
+    if (!v.source) add('source', 'from', 'Who gave it to you?', typed('source', 'Name', x => { d.source = F.source.value = x; knowGiver(); return { source: x }; }, { 'data-people': 'on' }));
+    return list;
+  };
+  let asked = '', briefed = '';
+  const drawLook = v => {
+    if (id) return; const any = begun(d) || waiting.length > 0, area = [v.village || v.brgy, v.city].filter(Boolean).join(', '), keys = keyFacts(v), line = any && JSON.stringify([cost(v), kind(v), area, keys]); next.disabled = !any;
+    if (line !== briefed) { briefed = line; brief.replaceChildren(...(!any ? [h('p', { class: 'mut' }, 'Paste a message, add photos, or fill in All Details.')] : [h('p', { class: 'cost' + (v.price || v.rent ? '' : ' none') }, sells(v) && v.price ? full(v.price) : cost(v)), h('p', { class: 'at' }, kind(v) + (area ? ' in ' + area : '')), keys.length > 0 && h('div', { class: 'keys' }, keys.map(([i, n, t]) => h('div', {}, ic(i), h('b', {}, n), h('small', {}, t))))].filter(Boolean))); }
+    const qs = any ? questions(v) : [], q = qs[0], mark = q ? JSON.stringify([qs.map(x => x.k), d.asked, q.k === 'pays' && v.pays]) : '';
+    if (mark !== asked) { asked = mark; question.replaceChildren(...(q ? [h('section', { class: 'question', 'aria-label': 'To check' }, h('div', { class: 'of' }, h('small', {}, `${(d.asked || 0) + 1} of ${(d.asked || 0) + qs.length} to check`), h('button', { type: 'button', onclick: () => later(q.k) }, 'Skip')), h('p', { class: 'q' }, q.q), q.kids())] : [])); }
+    const lines = { price: whoText(v) || (v.price || v.rent ? cost(v) + (BASIS[v.basis] ? ' ' + BASIS[v.basis] : '') : ''), place: [Parse.whole(v) || v.block, v.village || v.brgy, v.city].filter(Boolean).join(', '), size: [v.type && kind(v), ...keys.map(x => x[1] + ' ' + x[2])].filter(Boolean).join(', '), state: [v.condition, v.age, v.tenants, v.furnish].filter(Boolean).map(caps).join('. '), more: v.other, from: [v.source, v.giver].filter(Boolean).join(', '), notes: [v.remarks, v.titleNote, v.titleHolder].filter(Boolean).join('. ') };
+    for (const [k] of GROUPS) { const el = rows_[k] ||= steps.map(x => x.querySelector(`.rowto[data-to=${k}]`)).find(Boolean); if (!el) continue; const mineQ = qs.find(x => x.group === k); el.querySelector('span small').textContent = lines[k] || (mineQ ? mineQ.q : 'Nothing yet'); el.querySelector('.todo').hidden = !mineQ; }
+  }, rows_ = {};
   // For browsers that do not size a text box by themselves.
   const grow = () => { if (F.raw && !CSS.supports('field-sizing', 'content')) { F.raw.style.height = 'auto'; F.raw.style.height = F.raw.scrollHeight + 'px'; } };
   // The filled-in details are shown from the top after a paste.
   if (F.raw) F.raw.onpaste = e => { setTimeout(() => here() && scrollTo({ top: 0, behavior: 'smooth' }), 60); const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
-  const out = [bar(id ? 'Edit listing' : 'New listing', id ? h('button', { type: 'button', class: 'clear', onclick: back }, 'Cancel') : h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), card, reader, source, asks, ask, numbers, placeAsk, warn,
-    h('h2', {}, id ? 'Details' : 'Filled In for You'), h('div', { class: 'pair' }, field('Type', F.type), field('Listed', F.deal)), priceRow, rentRow, basisRow, payBox,
-    h('div', { class: 'pair' }, field('House number', inp('house', { placeholder: '123' })), field('Unit', inp('unit', { placeholder: 'D' }))), field('Street', inp('address', { placeholder: 'Sample St.' })), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Block and lot', inp('block', { placeholder: 'Block 1, Lot 2' }))), field('Google Maps link', inp('pin', { inputmode: 'url' })), mapNote,
-    details, landRow,
-    h('h2', {}, 'Who gave it to you?'), h('div', { class: 'pair' }, field('Name', inp('source', { 'data-people': 'on', onchange: () => { knowGiver(); } })), field('Broker or client', F.giver)), field('Where you talk', F.via),
-    h('details', { open: !!(id && (d.titleNote || d.titleHolder || d.lastPrice || d.remarks)) }, h('summary', {}, 'Land title and private details'), titleRow, field('Private notes', inp('remarks'))), groups, old,
-    // The message box stays at the bottom, above the keyboard, with everything you need inside it.
-    h('div', { class: 'dock' }, h('div', { class: 'composer' }, thumbs, F.raw, sorting, state, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), smart && modelPicker(tell), saver = btn(id ? 'Save changes' : 'Save listing', async e => {
+  saver = btn(id ? 'Save changes' : 'Save listing', async e => {
       if (reading()) return toast('Still reading. The details will fill in soon.', 'Save anyway', () => { anyway = true; skip?.(); progress(); saver.click(); });
       const b = saver, v = read();
       if (F.price.value.trim() && !v.price) return toast('Check the price. Try 85M or 85,000,000.');
@@ -1077,9 +1141,9 @@ function form(id, d, waiting) {
       if (F.lastPrice.value.trim() && !v.lastPrice) return toast('Check the lowest price. Try 82M or 82,000,000.');
       if (!id && !v.type && !v.village && !v.brgy && !v.city && !v.lot && !v.price && !v.rent && !v.address && !v.house && !waiting.length && !v.raw) return toast('Paste a message or fill in something first.');
       if (d.reading && !hurry) return toast('AI is still reading. Wait a moment, or save without it.', 'Save Now', () => { hurry = true; saver.click(); });
-      if (smart && !aiSeen && waitingRows().length) { aiSeen = true; scrollTo({ top: 0, behavior: 'smooth' }); return toast('AI Found has details you have not used. Tap Save again to leave them out.'); }
-      if (!v.type && !typeAsked) { typeAsked = true; ask.hidden = false; ask.scrollIntoView({ block: 'start' }); return toast('What type of property is it? Tap one, or tap Save again to skip.'); }
-      if (oddNow && oddSeen !== oddNow) { oddSeen = oddNow; numbers.scrollIntoView({ block: 'start' }); return toast('Please check the numbers first. If they are right, tap Save again.'); }
+      if (smart && !aiSeen && !pending.hidden) { aiSeen = true; open('check'); return toast('Check what the AI read first.'); }
+      if (!v.type && !typeAsked && !d.skip?.type) { typeAsked = true; if (id) { ask.hidden = false; ask.scrollIntoView({ block: 'start' }); } else { delete d.skip?.type; look(); if (at !== 'look') open('look'); } return toast('What type of property is it? Tap one, or tap Save again to skip.'); }
+      if (oddNow && oddSeen !== oddNow) { oddSeen = oddNow; if (id) numbers.scrollIntoView({ block: 'start' }); else if (at !== 'look') open('look'); return toast('Please check the numbers first. If they are right, tap Save again.'); }
       b.disabled = true;
       while (waiting.some(p => !p.sort)) { nameSave('Sorting the pictures…'); await sortAll(); if (!here()) return; }
       const before = F.raw?.value; if (before !== v.raw && !id && (before || '').trim() !== (v.raw || '')) { b.disabled = false; nameSave('Save Listing'); return toast('Details were just filled in from a screenshot. Check them, then save.'); }
@@ -1091,12 +1155,29 @@ function form(id, d, waiting) {
       const undo = async () => { for (const x of made) await Data.remove(x); for (const x of added) await Store.removePhoto(x); await Data.save({ id, ...Object.fromEntries(Object.keys(v).map(k => [k, old_[k]])) }, now => ({ photos: (now.photos || []).filter(p => !added.includes(p.id)), ...(now.docs ? { docs: now.docs.filter(p => !added.includes(p.id)) } : {}) })); toast('Your changes were undone.'); render(); };
       const say = text => id ? toast(text, 'Undo', undo) : toast(text);
       if (!id) { draft = null; keepDraft(); } say(n ? `Saved. ${plural(n, 'file')} going to Drive. You can use your phone.` : 'Saved.');
+      // Back goes to where you were before, not to an empty form.
+      const deep = !id && history.state?.n; if (deep) { mine.done = true; await new Promise(ok => { addEventListener('hashchange', ok, { once: true }); setTimeout(ok, 600); history.go(-deep); }); }
       history.replaceState(null, '', '#l-' + l.id); await render(); await addGiver(l.id, say, made);
-    }, 'main save'), smart && (arrow = arrowButton(readAI)))))];
-  ready_ = true; if (smart) nameSave('Save Listing');
+    }, id ? 'main save' : 'main finish');
+  Object.assign(F, { house: inp('house', { placeholder: '123' }), unit: inp('unit', { placeholder: 'D' }), address: inp('address', { placeholder: 'Sample St.' }), village: inp('village'), brgy: inp('brgy'), city: inp('city'), block: inp('block', { placeholder: 'Block 1, Lot 2' }), pin: inp('pin', { inputmode: 'url' }), source: inp('source', { 'data-people': 'on', onchange: () => { knowGiver(); look(); } }), remarks: id ? inp('remarks') : F.remarks = h('textarea', { rows: 2, class: 'line', placeholder: ' ', value: d.remarks ?? '', oninput: () => { d.remarks = F.remarks.value; look(); } }) });
+  const typeRow = h('div', { class: 'pair' }, field('Type', F.type), field('Listed', F.deal)), whereRows = [h('div', { class: 'pair' }, field('House number', F.house), field('Unit', F.unit)), field('Street', F.address), h('div', { class: 'pair' }, field('Village', F.village), field('Barangay', F.brgy)), h('div', { class: 'pair' }, field('City', F.city), field('Block and lot', F.block)), field('Google Maps link', F.pin), mapNote], giverRows = [h('div', { class: 'pair' }, field('Name', F.source), field('Broker or client', F.giver)), field('Where you talk', F.via)];
+  const inGroup = id ? {} : { price: [h('div', { class: 'pair' }, field('Listed', F.deal)), priceRow, rentRow, basisRow, payBox, boxes.price, landRow], place: [whereRows, boxes.place], size: [field('Type', F.type), boxes.size], state: boxes.state, more: boxes.more, from: giverRows, notes: [field('Private notes', F.remarks), titleRow] };
+  const next = btn('Next', () => open(pending.hidden ? 'look' : 'check'), 'main save');
+  const composer = h('div', { class: 'dock' }, h('div', { class: 'composer' }, thumbs, F.raw, sorting, state, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), smart && modelPicker(tell), id ? saver : next, smart && (arrow = arrowButton(readAI)))));
+  const out = id ? [bar('Edit listing', h('button', { type: 'button', class: 'clear', onclick: back }, 'Cancel')), reader, source, asks, ask, numbers, placeAsk, warn,
+    h('h2', {}, 'Details'), typeRow, priceRow, rentRow, basisRow, payBox, whereRows, details, landRow, h('h2', {}, 'Who gave it to you?'), giverRows,
+    h('details', { open: !!(d.titleNote || d.titleHolder || d.lastPrice || d.remarks) }, h('summary', {}, 'Land title and private details'), titleRow, field('Private notes', F.remarks)), groups, old, composer]
+    // A new listing in small steps: the message, then a look at the result, and the details in groups behind it.
+    : [part('write look all', bar('New listing', h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear'))), part('check', bar('Check the Details')),
+      part('look', hero), part('write look all', brief), part('write look', reader), part('write look', warn, pending), part('look', question), part('write look', rowTo('list', 'All Details', 'all')), part('write', source, groups, old),
+      part('check', checkPage, h('div', { class: 'foot' }, btn('Use These Details', useThese))),
+      part('all', h('div', { class: 'grouped' }, GROUPS.map(([k, i, n]) => rowTo(i, n, k)))),
+      ...GROUPS.map(([k, , n]) => part(k, bar(n), h('div', { class: 'groupform' }, inGroup[k]), h('div', { class: 'foot' }, btn('Done', back)))),
+      part('look all', h('div', { class: 'foot' }, saver)), part('write', composer)];
+  ready_ = true;
   if (id && F.type) for (const k of ['price', 'rent', 'lastPrice']) if (d[k]) F[k].value = Number(d[k]).toLocaleString('en-US');
   for (const k of ['village', 'brgy', 'address', 'house']) F[k].onchange = settle;
-  setTimeout(grow, 0); drawThumbs(); if (id) settle(); else look(); layout(); if (waiting.some(p => !p.sort || (aiKey && !id && toRead(p)))) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
+  setTimeout(grow, 0); drawThumbs(); if (id) settle(); else look(); layout(); if (!id) show(STEPS.includes(first) && (begun(d) || waiting.length) ? first : 'write'); if (waiting.some(p => !p.sort || (aiKey && !id && toRead(p)))) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
   // Nothing of an edit is kept until Save is tapped.
   if (id) { const state = () => JSON.stringify([read(), Object.values(F).map(x => x.type === 'checkbox' ? x.checked : x.value)]), first = state();
     leave = { hash: '#edit-' + id, dirty: () => here() && (waiting.length > 0 || state() !== first), ask: () => sheet(h('h2', { tabindex: -1, autofocus: true }, 'Save Your Changes?'), h('p', { class: 'mut' }, 'You changed something in this listing.'), btn('Save Changes', () => { closeSheet(); saver.click(); }), btn('Discard Changes', async () => { closeSheet(); leave = null; for (const p of waiting) await Store.removePhoto(p.id); history.back(); }, 'soft bad'), btn('Keep Editing', closeSheet, 'plain')) }; }
@@ -1491,7 +1572,7 @@ async function render(quiet) {
   const y = scrollY, same = shown === hash, was = main.querySelector('.strip'), x = was?.scrollLeft, all = kids.flat(9).filter(Boolean), now = print(all), open = same ? [...main.querySelectorAll('details')].map(d => d.open) : []; shown = hash;
   // A save or a sync in the background that changes nothing you can see leaves the screen alone.
   if (quiet && same && now === printed) return badge(); printed = now;
-  place(all); [...main.querySelectorAll('details')].forEach((d, i) => { if (open[i]) d.open = true; }); main.className = link ? route : 'connect'; frame(route); badge(); scrollTo(0, same ? y : 0);
+  if (route !== 'add') document.body.removeAttribute('data-solo'); place(all); [...main.querySelectorAll('details')].forEach((d, i) => { if (open[i]) d.open = true; }); main.className = link ? route : 'connect'; frame(route); badge(); scrollTo(0, same ? y : 0);
   const strip = main.querySelector('.strip'); if (strip && !(same && strip === was)) strip.scrollLeft = same && x || 0;
 }
 let soon = 0, touching = false, moved = 0, touched = 0;
@@ -1520,6 +1601,7 @@ let ready = false; // The first screen is drawn once, after everything is loaded
 addEventListener('hashchange', () => { if (!ready) return; if ($('sheet').open) closeSheet();
   // An older message does not cover the buttons on top of a form.
   if (/^#(?:edit|add|send|ask|pe)\b/.test(location.hash) && touched > toastAt) $('toast').className = '';
+  if (/^#add\b/.test(location.hash) && /^add\b/.test(shown || '') && shownForm?.step) { shown = location.hash.slice(1); return shownForm.step(shown.slice(4)); }
   if (leave && location.hash !== leave.hash && leave.dirty()) { history.pushState(null, '', leave.hash); return leave.ask(); }
   render(); });
 addEventListener('beforeunload', e => { if (leave?.dirty()) e.preventDefault(); });

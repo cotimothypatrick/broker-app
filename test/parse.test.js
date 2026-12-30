@@ -25,6 +25,8 @@ assert.deepEqual(P.skipped("Valle Verde 9\nP100k /sqm\nBuyer also pays seller's 
 is('Hi Ana, I have direct to seller Valle Verde 9 for sale. With house and occupant till Mid 2031. Pls let me know if you have a buyer? Only 100k psm', { village: 'Valle Verde 9', tenants: 'Occupant till Mid 2031', remarks: 'Direct to seller', source: undefined });
 is('Valle Verde\n3 bedrooms house 40M', { village: 'Valle Verde', beds: 3 }); is('Valle Verde 350 sqm lot', { village: 'Valle Verde' });
 is('Lot BGC 300-320 sqm lot area, CGT for buyer', { lot: 300, lotMax: 320, taxes: 'CGT for buyer' });
+is('448 sqm lot, 250 to 300 sqm floor area', { lot: 448, floor: 250, floorMax: 300 });
+is('Lot area: 250 to 300 sqm, floor 200 sqm', { lot: 250, lotMax: 300, floor: 200 });
 is('Lot Pasig 300 sqm 60M, TCT under a corporation', { titleHolder: 'Corporation' }); is('Lot Pasig 300 sqm 60M, title under individual', { titleHolder: 'Individual/s' }); is('Lot Pasig 300 sqm, clean title', { titleHolder: undefined });
 const a = { brgy: 'Addition Hills', city: 'San Juan', lot: 412, price: 98e6 };
 assert(P.same(a, { ...a, price: 95e6 })); assert(!P.same(a, { ...a, lot: 300 })); assert(!P.same(a, { ...a, city: 'Mandaluyong' })); assert(P.same({ address: '1 Sample St.' }, { address: '1 sample street' }));

@@ -213,7 +213,7 @@ const Parse = (() => {
     o.floor = pick(t, [new RegExp(`(?:(?<!(?:st|nd|rd|th)[ \\t]*)floor[ \\t]*(?:area|size)?|\\bf\\.?[al]\\b\\.?|\\bgfa\\b)[ \\t]*[:=\\-–]?[ \\t]*${N}`, 'i'), new RegExp(`${N}${SQM}[ \\t]*(?:floor|fa\\b)`, 'i')]);
     // "250-300 sqm" is kept as a range.
     for (const [k, w] of [['lot', '\\blot[ \\t]*(?:area|size)?|\\bla\\b|land[ \\t]*area'], ['floor', 'floor[ \\t]*(?:area|size)?|\\bf\\.?[al]\\b\\.?|\\bgfa\\b']]) {
-      const m = t.match(new RegExp(`(?:${w})[^\\d\\n]{0,12}${N}\\s*(?:-|–|to)\\s*${N}${SQM}`, 'i')) || t.match(new RegExp(`${N}\\s*(?:-|–|to)\\s*${N}${SQM}[ \\t]*(?:${w})`, 'i'));
+      const m = t.match(new RegExp(`(?:${w})[^\\d\\n,;]{0,12}${N}\\s*(?:-|–|to)\\s*${N}${SQM}`, 'i')) || t.match(new RegExp(`${N}\\s*(?:-|–|to)\\s*${N}${SQM}[ \\t]*(?:${w})`, 'i'));
       if (m && num(m[2]) > num(m[1])) { o[k] = num(m[1]); o[k + 'Max'] = num(m[2]); }
     }
     o.beds = pick(t, [/(\d+)\s*(?:\+\s*1\s*)?(?:br\b|bed)/i, /(?:br|bedrooms?)\s*[:=\-–]\s*(\d+)/i]);
@@ -390,6 +390,8 @@ const Parse = (() => {
   const cutUp = s => (s || '').split(/(?<=\D)\.\s+|\n+|(?<=\?)\s+/).map(x => x.trim().replace(/[.\s]+$/, '')).filter(Boolean);
   const heavy = x => flat(x.replace(new RegExp(`\\b(?:${FEE})`, 'gi'), 'commission')).split(' ').filter(w => (w.length > 2 || /\d/.test(w)) && !EVERYDAY.has(w) && !['price', 'listing', 'yet', 'not'].includes(w)).map(w => w.slice(0, 5));
   const alike = (a, b) => { const x = [...new Set(heavy(a))], y = [...new Set(heavy(b))], [s, l] = x.length < y.length ? [x, y] : [y, x]; return !s.length || (s.filter(w => l.includes(w)).length / s.length >= .6 && x.concat(y).filter(w => /\d/.test(w)).every(w => !/\d/.test(s.join()) || (x.includes(w) && y.includes(w)))); };
+  // The same fact, also in other words.
+  const sameFact = (a, b) => flat(a) === flat(b) || (heavy(a).length > 0 && heavy(b).length > 0 && alike(a, b));
   const together = list => list.reduce((out, x) => out.some(y => alike(x, y)) ? out : [...out, x], []);
   function neat(o) {
     // 3.5 T&B is 3 T&B and a powder room.
@@ -562,6 +564,6 @@ const Parse = (() => {
   }
 
   const monthly = s => { const v = amount(s); return v && /^\D*\d{1,3}(?:\.\d+)?\s*$/.test(String(s)) ? v / 1000 : v; };
-  return { isTagalog, apart, whole, numbered: numbered_, resettle, giver, PICKS, picked, stored, occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
+  return { sameFact, isTagalog, apart, whole, numbered: numbered_, resettle, giver, PICKS, picked, stored, occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;

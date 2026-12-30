@@ -1,0 +1,28 @@
+// Checks New Listing the way a phone shows it: one step at a time. All names and addresses are made up.
+const { chromium } = require(process.env.PW || 'playwright'), assert = require('assert'), google = require('./fake.js');
+(async () => {
+  const PORT = 8131, HOME = `http://localhost:${PORT}/broker/`, shots = process.env.SHOTS, W = +process.env.W || 390, H = +process.env.H || 844; await google.serve(PORT); const G = google(), key = 'k'.repeat(64); G.load(G.source.replace('PASTE-KEY', key));
+  const b = await chromium.launch(), c = await b.newContext({ viewport: { width: W, height: H }, colorScheme: process.env.DARK ? 'dark' : 'light' }); c.setDefaultTimeout(8000); await c.route(/script\.google\.com|googleapis\.com/, G.route); const p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message)); global.P = p;
+  const tap = n => p.getByRole('button', { name: n }).first().click(), val = async l => p.getByLabel(l, { exact: true }).first().inputValue(), at = s => p.waitForFunction(s => location.hash === s, s), msg = p.getByLabel('Message', { exact: true }), fits = async n => { await p.waitForTimeout(250); assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'too wide: ' + n); if (shots) await p.screenshot({ path: `${shots}/st-${n}.png` }); };
+  const group = async (name, f) => { await tap(new RegExp('^' + name)); const x = await f(); await tap('Done'); await p.locator('.grouped').waitFor(); return x; };
+  await p.goto(HOME); await p.fill('#code', Buffer.from(JSON.stringify({ url: 'https://script.google.com/macros/s/T/exec', key })).toString('base64')); await p.click('#connect-btn'); await p.locator('h1', { hasText: 'Today' }).waitFor(); await p.evaluate(async () => { aiKey = 'AIzaTEST-key-1234567890'; await Store.set('ai', aiKey); });
+
+  // The app fills in what it can, you change one thing, then the AI reads
+  await p.goto(HOME + '#add'); await msg.fill('House and lot in Kapitolyo, Pasig\n605 sqm lot, 300 sqm floor, 320 with the balcony\n4 bedrooms, 3 T&B\nPresyo 95M, pakiusap lang ang may-ari, bukas pa sa tawad\nMay swimming pool, may kaunting gamit'); assert(await p.locator('#tabs').isVisible()); await tap('Next'); await at('#add-look'); assert(!await msg.isVisible()); await fits('look1');
+  await tap(/^All Details/); await group('Size and Rooms', async () => { await p.getByLabel('Lot Area, sqm').fill('610'); }); await fits('all'); await p.goBack(); await at('#add-look'); await p.goBack(); await msg.waitFor(); assert.equal(await val('Message'), await msg.inputValue());
+  G.listing = () => ({ type: 'House and lot', price: 95e6, lot: 605, floor: 320, beds: 4, baths: 3, furnish: 'Semi-furnished', city: 'Pasig', brgy: 'Kapitolyo', nego: true, other: [{ say: 'With a swimming pool', from: 'May swimming pool' }], words: { lot: '605 sqm lot', floor: '320 sqm floor area', furnish: 'may kaunting gamit' }, private: [], ask: ['Is the pool shared?'] });
+  await tap('Read with AI'); await at('#add-check'); const found = p.getByRole('region', { name: 'Check the Details' }); await fits('check');
+  const pick = (n, who) => found.getByRole('group', { name: n }).getByRole('button', { name: new RegExp('^' + who) }), on = async l => await l.getAttribute('aria-pressed') === 'true';
+  assert(await on(pick('Lot Area', 'You')), 'your own answer stays'); assert(await pick('Floor Area', 'App').isVisible()); assert(await found.getByText('“605 sqm lot”').isVisible()); assert(!(await found.innerText()).includes('320 sqm floor area'), 'words that are not in the message are never quoted');
+  // Leaving, or closing the app, on this screen loses nothing
+  await p.waitForTimeout(500); await p.reload(); await found.waitFor(); assert(await on(pick('Lot Area', 'You'))); await pick('Floor Area', 'AI').click(); assert(await on(pick('Floor Area', 'AI')) && !await on(pick('Floor Area', 'App')));
+  await found.locator('.addrow', { hasText: 'Furnishing' }).locator('input').uncheck(); await found.locator('.samebox summary').click(); assert(/Bedrooms/.test(await found.locator('.samebox').innerText())); await found.locator('.samebox summary').click(); await tap('Use These Details'); await at('#add-look');
+  await tap(/^All Details/); assert.deepEqual(await group('Size and Rooms', async () => [await val('Lot Area, sqm'), await val('Floor Area, sqm')]), ['610', '320']); await p.goBack();
+  // One question at a time, and each can be skipped
+  const q = p.locator('.question'); let n = 0; for (; await q.count() && n < 12; n++) { assert.equal(await q.count(), 1); if (!n) await fits('question'); const was = await q.innerText(); await q.getByRole('button', { name: 'Skip' }).click(); await p.waitForFunction(w => document.querySelector('.question')?.innerText !== w, was); } assert(n > 0 && n < 12, 'questions end');
+  await tap('Save Listing'); await p.locator('h1.price').waitFor(); const l = await p.evaluate(() => Data.get(location.hash.slice(3))); assert.deepEqual([l.lot, l.floor, l.furnish ?? null, l.beds, l.price], [610, 320, null, 4, 95e6]); assert(await p.locator('#tabs').isVisible());
+  await p.goBack(); await p.waitForTimeout(400); assert(!/#add/.test(p.url()), 'Back does not reopen the saved form: ' + p.url());
+  // The next one starts empty
+  await p.goto(HOME + '#add'); await msg.waitFor(); assert.equal(await msg.inputValue(), '');
+  assert.deepEqual(errs, []); await b.close(); console.log('ok  a new listing goes step by step, and nothing you typed is replaced\nall passed'); process.exit();
+})().catch(async e => { console.error('FAILED', e.stack.slice(0, 900)); if (process.env.SHOTS) await global.P?.screenshot({ path: process.env.SHOTS + '/st-err.png' }); process.exit(1); });

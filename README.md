@@ -6,6 +6,6 @@ A small personal web app for one real estate broker: listings, sending, people, 
 - `docs/places.js` knows Metro Manila villages, their short names, barangays and cities, and the streets of Addition Hills. Map data © OpenStreetMap contributors (ODbL), through Overture Maps.
 - `docs/ocr/` reads the words in screenshots on the device itself. Nothing is uploaded for that.
 - `docs/script/` is the Google Apps Script that does the saving. `docs/setup.html` walks through installing it.
-- `test/test.js` and `test/listing.test.js` run the app against a pretend Google (`test/fake.js`). It needs Playwright. `test/read.test.js` reads made-up chat screenshots. `test/parse.test.js` checks how messy messages are read.
+- `test/test.js` and `test/listing.test.js` run the app against a pretend Google (`test/fake.js`). It needs Playwright. `test/steps.test.js` goes through New Listing one step at a time. `test/read.test.js` reads made-up chat screenshots. `test/parse.test.js` checks how messy messages are read.
 
 This repository is public. Never add listings, client details, photos, web app addresses or connection codes.
