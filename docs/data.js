@@ -216,9 +216,11 @@ const Data = (() => {
   };
   const gist = x => { const line = (x || '').trim().split('\n')[0]; return line.length > 60 ? line.slice(0, 60).replace(/\s+\S*$/, '') + '…' : line; };
   const whereIs = l => { const at = []; for (const x of [Parse.numbered(l) ? '' : l.block, Parse.whole(l), l.village || l.brgy, l.city]) if (x && !Parse.flat(at.join(' ')).includes(Parse.flat(x))) at.push(x); return at.join(', '); };
+  // In the calendar the time comes first: "10AM Meeting with Ana", "10:30AM Viewing at 12 Sample St."
+  const calName = t => { const [a, b] = (t.time || '').split(':'), name = visitName(t).replace(/^(Meeting|Viewing) (With|About)\b/, x => x[0] + x.slice(1).toLowerCase()); return t.time ? `${a % 12 || 12}${+b ? ':' + b : ''}${a < 12 ? 'AM' : 'PM'} ${name}` : name; };
   function eventOf(t) {
     const l = t.listing && recs.get(t.listing), p = t.person && recs.get(t.person), stops = (t.listings || []).length > 1 ? t.listings.map(id => recs.get(id)).filter(Boolean) : [];
-    return { title: visitName(t), date: t.date, time: t.time || '', place: l && !t.meet ? whereIs(l) : '', notes: [p && [p.name, p.phone].filter(Boolean).join(', '), ...(stops.length ? stops.map((x, i) => [`${i + 1}. ${whereIs(x) || title(x)}`, x.pin].filter(Boolean).join('\n')) : [l && t.meet && title(l), l?.pin]), t.what].filter(Boolean).join('\n') };
+    return { title: calName(t), date: t.date, time: t.time || '', place: l && !t.meet ? whereIs(l) : '', notes: [p && [p.name, p.phone].filter(Boolean).join(', '), ...(stops.length ? stops.map((x, i) => [`${i + 1}. ${whereIs(x) || title(x)}`, x.pin].filter(Boolean).join('\n')) : [l && t.meet && title(l), l?.pin]), t.what].filter(Boolean).join('\n') };
   }
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   // What the calendar should show, or empty when it should show nothing. The last one that got there is kept in t.inCal.
