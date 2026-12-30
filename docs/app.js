@@ -9,13 +9,13 @@ const nice = v => typeof v === 'string' && v.split(/\s+/).length > 3 ? v[0].toUp
 // A size can be a range, such as 250-300.
 const size = (k, l) => l[k] && Number(l[k]).toLocaleString('en-US') + (l[k + 'Max'] ? '-' + Number(l[k + 'Max']).toLocaleString('en-US') : '');
 const kind = l => l.type === 'House and lot' ? 'House and Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property';
-// T's shorthand, for these screens only. Messages to other people always use the full words, from kind() and nameOf().
+// T's shorthand, for the cards on the Listings page only. Every other screen and message uses the full words.
 const tag = l => l.type === 'House and lot' ? 'H&L' : l.type === 'Townhouse' ? 'TH' + ({ [Parse.GATES[0]]: '-G', [Parse.GATES[1]]: '-C', [Parse.GATES[2]]: '-C/G' }[l.gate] || '') : kind(l);
-const titled = l => Data.title(l, tag(l));
+const fullType = l => kind(l).replace('House and Lot', 'House & Lot'), titled = l => Data.title(l, fullType(l));
 // A powder room counts as half a T&B.
 const bathsOf = l => (l.baths || 0) + (l.powder && !(l.baths % 1) ? l.powder / 2 : 0);
-const carWord = l => l.type === 'Condo' ? 'PS' : 'CG', briefOf = (k, l) => ({ lot: 'LA', floor: 'FA', beds: 'BR', baths: 'T&B', cars: l.type === 'Commercial' ? '' : carWord(l) })[k] || nameOf(k, l);
-const rooms = l => [l.beds && l.beds + 'BR', l.baths && bathsOf(l) + ' T&B', l.cars && l.type !== 'Commercial' && l.cars + ' ' + carWord(l)].filter(Boolean).join(', ');
+const carWord = l => l.type === 'Condo' ? 'PS' : 'CG';
+const rooms = l => [l.beds && l.beds + ' BR', l.baths && bathsOf(l) + ' T&B', l.cars && l.type !== 'Commercial' && l.cars + ' ' + carWord(l)].filter(Boolean).join(', ');
 const VIAS = ['Viber', 'WhatsApp', 'Telegram', 'Messenger', 'Instagram', 'WeChat', 'Mobile', 'Email', 'In Person', 'Other'];
 const HOLDERS = ['Individual/s', 'Corporation'], DOC_KINDS = ['TCT', 'CCT', 'Tax Declaration', 'Tax Receipt', 'Lot Plan', 'Screenshot', 'Other'];
 const titleOf = l => [caps(l.titleNote), l.titleHolder && 'under ' + (l.titleHolder === 'Corporation' ? 'a corporation' : 'individual/s')].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase());
@@ -24,7 +24,7 @@ const LAND_TITLES = ['Clean title', 'Mortgaged', 'Being transferred', 'Estate or
 const atHouse = l => /\d/.test((l.address || '').replace(/\b\d{1,3}(?:st|nd|rd|th)\b/gi, '')), fullAddress = l => [l.unit, !atHouse(l) && l.block, l.address].filter(Boolean).join(', '), where = l => [l.village, l.brgy, l.city].filter(Boolean).join(', ');
 // Every detail a listing can have: its name, whether it is a number, and how it reads in a short message.
 const FIELDS = {
-  lot: ['Lot Area', 1, v => v + ' sqm lot', ' sqm'], floor: ['Floor Area', 1, v => v + ' sqm floor', ' sqm'], beds: ['Bedrooms', 1, v => v + 'BR'], baths: ['Toilet & Bath', 1, v => v + 'T&B'], powder: ['Powder Room', 1, v => plural(v, 'Powder Room')], maid: ['Maid’s Room', 1, v => plural(v, 'Maid’s Room')], cars: ['Parking', 1, v => v + '-Car Parking', ' cars'],
+  lot: ['Lot Area', 1, v => v + ' sqm lot', ' sqm'], floor: ['Floor Area', 1, v => v + ' sqm floor', ' sqm'], beds: ['Bedrooms', 1, v => v + ' BR'], baths: ['Toilet & Bath', 1, v => v + ' T&B'], powder: ['Powder Room', 1, v => plural(v, 'Powder Room')], maid: ['Maid’s Room', 1, v => plural(v, 'Maid’s Room')], cars: ['Parking', 1, v => v + '-Car Parking', ' cars'],
   floors: ['Number of Floors', 1, v => plural(v, 'Storey')], class: ['Classification', 0], gate: ['Gate or Compound', 0], guard: ['Guard', 0], condition: ['Condition', 0], furnish: ['Furnishing', 0], building: ['Building', 0], level: ['Floor Level', 0], dues: ['Monthly Dues', 1, v => 'Dues ' + full(v)],
   repairs: ['Repairs & Renovation', 0], upfront: ['Advance & Deposit', 0], term: ['Minimum Lease', 0], movein: ['Move-In', 0],
   front: ['Frontage', 1, v => v + ' m Frontage', ' m'], shape: ['Shape', 0], facing: ['Facing', 0, v => 'Facing ' + v], zoning: ['Zoning', 0], tenants: ['Occupancy', 0], taxes: ['Taxes', 0], other: ['Other Details', 0],
@@ -124,7 +124,7 @@ async function personFor(name, role = 'Other') { name = (name || '').trim(); if 
 const listings = () => Data.list('listing').sort((a, b) => b.created - a.created);
 const gone = l => ({ sold: 'Sold', rented: 'Rented' })[l.status] || 'Off the market';
 const active = l => (l.status || 'active') === 'active';
-const sizes = l => { const s = [l.lot && 'LA ' + size('lot', l), l.floor && 'FA ' + size('floor', l)].filter(Boolean).join(', '); return s ? s + ' sqm' : rooms(l); };
+const sizes = l => { const s = [l.lot && 'LA ' + size('lot', l), l.floor && 'FA ' + size('floor', l)].filter(Boolean).join(', '); return s ? s + ' sqm' : rooms(l); }, sizesOf = l => [l.lot && `Lot ${size('lot', l)} sqm`, l.floor && `Floor ${size('floor', l)} sqm`].filter(Boolean).join(', ');
 
 // ---- pictures ----
 function picture(l, cls = '') {
@@ -219,10 +219,10 @@ function viewAsk(id) {
   const first = n => { const w = (n || '').trim().split(/\s+/); return /^(?:tito|tita|sir|ma['’]?am|mam|kuya|ate|atty|engr|arch|dr|mr|mrs|ms|boss|bro|sis)\.?$/i.test(w[0]) ? w.slice(0, 2).join(' ') : w[0]; };
   const words = () => { const qs = all.filter((_, i) => ticked.has(i)).map(g => g[2]), at = l.village || l.brgy || l.city, what = l.type ? kind(l).toLowerCase() : 'property'; return `Hi${who.value.trim() ? ' ' + first(who.value) : ''}, thank you for sharing the ${what}${at ? ' in ' + at : ''}. I would like to offer it to my ${rents(l) ? 'clients' : 'buyers'}. May I ask ${qs.length > 1 ? 'a few things' : 'one thing'}?\n\n${qs.length > 1 ? qs.map((q, i) => `${i + 1}. ${q}`).join('\n') : qs[0] || ''}\n\nThank you!`; };
   const box = h('textarea', { rows: 14, class: 'msg', 'aria-label': 'Message', oninput: () => { edited = true; } }), draw = () => { if (!edited) box.value = words(); }; draw();
-  const sent = async () => { const d = inDays(2); date.value = d; const now = askTask(id); if (now) await Data.save({ id: now.id, date: d }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: d }); await Data.save({ id, askedAt: Date.now() }); } const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
+  const sent = async () => { const d = inDays(2); date.value = d; const now = askTask(id); if (now) await Data.save({ id: now.id, date: d, wait: true }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: d, wait: true }); await Data.save({ id, askedAt: Date.now() }); } const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); await sent(); toast('Copied. I will remind you in 2 days if something is still missing.'); } catch { box.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
   const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); await sent(); toast('Shared. I will remind you in 2 days if something is still missing.'); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); } }, 'main', 'send');
-  const date = h('input', { type: 'date', value: t?.date || inDays(1), onchange: async () => { if (!date.value) return; const now = askTask(id); if (now) await Data.save({ id: now.id, date: date.value }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: date.value }); await Data.save({ id, askedAt: Date.now() }); } toast('I will remind you on ' + low(dayText(date.value)) + '.'); } });
+  const date = h('input', { type: 'date', value: t?.date || inDays(1), onchange: async () => { if (!date.value) return; const now = askTask(id); if (now) await Data.save({ id: now.id, date: date.value, wait: true }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: date.value, wait: true }); await Data.save({ id, askedAt: Date.now() }); } toast('I will remind you on ' + low(dayText(date.value)) + '.'); } });
   // Their reply fills the gaps. Nothing changes until you save the ticked ones.
   const reply = h('textarea', { rows: 3, 'aria-label': 'Their reply', placeholder: 'Paste their reply here, like: individual po, kasama na 3%' }), found = h('div', { role: 'status' });
   const fillIn = btn('Fill in the listing', async () => {
@@ -244,7 +244,7 @@ function viewAsk(id) {
   return [bar('Follow up'), h('p', { class: 'lead' }, titled(l)), field(l.source ? 'Who gave it to you' : 'Who gave it to you? Add a name, or leave it blank', who), people(),
     all.length > 0 ? [h('h2', {}, 'Still Missing'), h('div', { class: 'ticks' }, all.map((g, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ticked.has(i), onchange: e => { e.target.checked ? ticked.add(i) : ticked.delete(i); edited = false; draw(); } }), g[0] === 'check' ? g[2] : caps(g[1].replace(/^the /, ''))))), h('h2', {}, 'Your message'), box, h('div', { class: 'two' }, copy, share)] : h('p', { class: 'mut' }, 'Nothing important is missing.'),
     h('details', { class: 'reply' }, h('summary', {}, 'They replied'), reply, fillIn, found), field('Remind me on', date),
-    btn('Something else to remember', () => editTask({ type: 'followup', listing: id, person: person(l.source || '')?.id }), 'plain'), t && btn('No need to ask', async () => { await Data.save({ id: t.id, done: Date.now() }); toast('Cleared.', 'Undo', () => Data.save({ id: t.id, done: 0 })); back(); }, 'plain')];
+    btn('Something else to remember', () => editTask({ type: 'followup', listing: id, person: person(l.source || '')?.id }), 'plain'), (t || (!l.askedAt && mustAsk(l))) && btn('No need to ask', async () => { const was = l.askedAt; await Data.save({ id, askedAt: was || Date.now() }); if (t) await Data.save({ id: t.id, done: Date.now() }); toast('Cleared.', 'Undo', async () => { await Data.save({ id, askedAt: was }); if (t) await Data.save({ id: t.id, done: 0 }); }); back(); }, 'plain')];
 }
 async function finish(t) {
   await Data.save({ id: t.id, done: Date.now() });
@@ -275,12 +275,24 @@ function quiet() {
   const busy = new Set(tasks().map(t => t.person));
   return Data.list('person').filter(p => !busy.has(p.id) && ['Buyer', 'Past client', 'Owner'].includes(p.role) && Date.now() - (p.last || p.created) > (p.role === 'Past client' ? 90 : 21) * DAY).sort((a, b) => (a.last || a.created) - (b.last || b.created)).slice(0, 3);
 }
+// Every active listing with something important missing, also the ones saved before follow-ups existed. A listing you already asked about waits until its date.
+function toAsk() {
+  return listings().filter(l => active(l) && mustAsk(l)).map(l => [l, askTask(l.id)]).filter(([l, t]) => t ? !t.wait || t.date <= inDays(0) : !l.askedAt).sort((a, b) => !!b[1]?.wait - !!a[1]?.wait);
+}
+let allAsks = false;
+function askCards() {
+  const list = toAsk(), show = allAsks || list.length < 5 ? list : list.slice(0, 3); if (!list.length) return [];
+  return [h('h2', {}, 'Still Missing', h('small', {}, plural(list.length, 'listing'))), h('div', { class: 'asks' }, show.map(([l, t]) => { const g = gaps(l).filter(x => x[3]).map(x => x[1]), what = g.length > 4 ? [...g.slice(0, 3), `${g.length - 3} more`] : g;
+    return h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + l.id) }, picture(l), h('span', {}, h('b', {}, titled(l)), h('small', {}, (l.source ? 'Ask ' + l.source + ': ' : 'Ask about ') + and(what)), t?.wait && h('small', { class: 'late' }, 'No reply saved yet'))); })),
+    show.length < list.length && btn(`Show all ${list.length}`, () => { allAsks = true; render(); }, 'plain')];
+}
 function viewToday() {
-  const all = tasks(), now = inDays(0), f = all.filter(t => t.type !== 'viewing'), due = f.filter(t => t.date <= now), soon = f.filter(t => t.date > now).slice(0, 5), v = all.filter(t => t.type === 'viewing').slice(0, 8), q = quiet();
+  const cards = new Set(toAsk().map(x => x[1]?.id)), all = tasks().filter(t => !cards.has(t.id)), now = inDays(0), f = all.filter(t => t.type !== 'viewing'), due = f.filter(t => t.date <= now), soon = f.filter(t => t.date > now).slice(0, 5), v = all.filter(t => t.type === 'viewing').slice(0, 8), q = quiet();
   const sec = (title, note, rows) => rows.length ? [h('h2', {}, title, h('small', {}, note)), h('ul', { class: 'rows' }, rows)] : [];
   return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head('Today', iconBtn('gear', 'Settings', () => go('settings'))), noteCard(),
     sec('Follow up', due.length ? due.length + ' left' : '', due.map(taskRow)),
-    !due.length && h('p', { class: 'mut' }, f.length ? 'No follow-ups left for today.' : 'No follow-ups yet. Add one below, or type a note above.'),
+    askCards(),
+    !due.length && !cards.size && h('p', { class: 'mut' }, f.length ? 'No follow-ups left for today.' : 'No follow-ups yet. Add one below, or type a note above.'),
     sec('Viewings', '', v.map(taskRow)), sec('Coming up', '', soon.map(taskRow)),
     sec('Going quiet', '', q.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => editTask({ type: 'followup', person: p.id, date: now }) }, h('b', {}, p.name), h('small', {}, `${p.role}. Last contact ${low(when(p.last || p.created))}.`)), h('span', { class: 'day' }, 'Remind Me')))),
     h('div', { class: 'two' }, btn('Follow-up', () => editTask({ type: 'followup' }), 'soft', 'plus'), btn('Viewing', () => editTask({ type: 'viewing' }), 'soft', 'plus'))];
@@ -297,8 +309,8 @@ function viewListings() {
     if (!chips.includes(filter)) filter = 'All';
     chipBar.replaceChildren(...chips.map(c => h('button', { type: 'button', 'aria-pressed': String(c === filter), onclick: () => { filter = c; draw(); } }, c)));
     const words = Parse.flat(query).split(' ').filter(Boolean);
-    const show = all.filter(l => (filter === 'Sold or off' ? !active(l) : active(l)) && (['All', 'Sold or off'].includes(filter) || (filter === 'For Rent' ? rents(l) : filter === 'Lots' ? l.type === 'Lot' : filter === 'Houses' ? ['House and lot', 'Townhouse'].includes(l.type) : (l.village || l.brgy) === filter)) && words.every(w => Parse.flat([titled(l), kind(l), tag(l), l.gate, l.guard, l.block, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, cost(l), rents(l) && 'rent lease', l.repairs, l.furnish, l.lot, l.remarks].join(' ')).includes(w)));
-    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, cost(l)), h('span', {}, titled(l)), h('small', {}, active(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : gone(l)), active(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)))));
+    const show = all.filter(l => (filter === 'Sold or off' ? !active(l) : active(l)) && (['All', 'Sold or off'].includes(filter) || (filter === 'For Rent' ? rents(l) : filter === 'Lots' ? l.type === 'Lot' : filter === 'Houses' ? ['House and lot', 'Townhouse'].includes(l.type) : (l.village || l.brgy) === filter)) && words.every(w => Parse.flat([titled(l), kind(l), l.city, tag(l), l.gate, l.guard, l.block, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, cost(l), rents(l) && 'rent lease', l.repairs, l.furnish, l.lot, l.remarks].join(' ')).includes(w)));
+    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, cost(l)), h('span', {}, Data.title(l, tag(l))), h('small', {}, active(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : gone(l)), active(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)))));
     if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap Add and paste one the way you received it.'));
     foot.replaceChildren(...(picked ? [btn(picked.size ? `Send ${plural(picked.size, 'listing')}` : 'Pick the listings to send', () => { if (picked.size) { const ids = [...picked]; picked = null; go('send-' + ids.join(',')); } }), btn('Cancel', () => { picked = null; draw(); }, 'plain')] : []));
     foot.hidden = !picked;
@@ -323,10 +335,10 @@ function viewListing(id) {
     btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
   const fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l));
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 0 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Star the ones to send first. Mark a facade or gate Private.'),
-    h('h1', { class: 'price' }, cost(l, full)), h('p', { class: 'lead' }, [tag(l), where(l)].filter(Boolean).join(', '), rents(l) && active(l) && ', ' + DEALS.find(x => x[0] === l.deal)[1], !active(l) && ` (${gone(l).toLowerCase()})`),
+    h('h1', { class: 'price' }, cost(l, full)), h('p', { class: 'lead' }, titled(l)), h('p', { class: 'mut under' }, [(l.address || l.block) && fullType(l), (l.village || l.brgy || l.address) && l.city, rents(l) && active(l) && DEALS.find(x => x[0] === l.deal)[1], !active(l) && gone(l)].filter(Boolean).join(', ')),
     checkBox(l.check, () => Data.save({ id, check: undefined })),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
-    facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [briefOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : k === 'cars' && l.type !== 'Commercial' ? l.cars && String(l.cars) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
+    facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [nameOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
       ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open Map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
     active(l) && mustAsk(l) && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, and(gaps(l).map(g => g[1])).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, l.source ? 'Ask ' + l.source.split(' ')[0] : 'Ask')),
     fit.length > 0 && [h('h2', {}, sells(l) ? 'Buyers this may fit' : 'Clients this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
@@ -433,7 +445,7 @@ function form(id, d, waiting) {
     asks.replaceChildren(...[checkBox(d.check, () => { d.check = []; look(); })].filter(Boolean));
     drawPays(v); ask.hidden = !!v.type || !(id || F.raw?.value.trim());
   };
-  const asks = h('div'), numbers = h('div'), placeAsk = h('div'), ask = h('div', { hidden: true }, h('h2', {}, 'What type is it? The message doesn’t say.'), h('div', { class: 'chips wrap' }, TYPES.map(t => h('button', { type: 'button', onclick: () => { F.type.value = t; F.type.onchange(); } }, tag({ type: t })))));
+  const asks = h('div'), numbers = h('div'), placeAsk = h('div'), ask = h('div', { hidden: true }, h('h2', {}, 'What type is it? The message doesn’t say.'), h('div', { class: 'chips wrap' }, TYPES.map(t => h('button', { type: 'button', onclick: () => { F.type.value = t; F.type.onchange(); } }, fullType({ type: t })))));
   // Everything can be added at once. The app sorts it on this device: property photos, documents and screenshots.
   // Only a sure property photo joins the photos. The rest stays private until someone says otherwise.
   const source = h('div', {}), sorting = h('span', { class: 'mut', role: 'status', hidden: true }), groups = h('p', { class: 'mut', hidden: true }), isPhoto = p => p.sort?.kind === 'photo', isPdf = p => p.type === 'application/pdf';
@@ -520,7 +532,7 @@ function form(id, d, waiting) {
     };
     if (list.length === 1) { use(list[0]); return; }
     if (early) return;
-    sheet(h('h2', {}, 'I see more than one listing. Which one?'), h('ul', { class: 'rows' }, list.map(t => { const p = Parse.listing(t); return h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { closeSheet(); use(t); } }, h('b', {}, [p.type && tag(p), where(p)].filter(Boolean).join(', ') || t.slice(0, 40)), h('small', {}, [(p.price || p.rent) && cost(p), sizes(p)].filter(Boolean).join(', ')))); })), btn('Cancel', closeSheet, 'plain'));
+    sheet(h('h2', {}, 'I see more than one listing. Which one?'), h('ul', { class: 'rows' }, list.map(t => { const p = Parse.listing(t); return h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { closeSheet(); use(t); } }, h('b', {}, [p.type && fullType(p), where(p)].filter(Boolean).join(', ') || t.slice(0, 40)), h('small', {}, [(p.price || p.rent) && cost(p), sizesOf(p)].filter(Boolean).join(', ')))); })), btn('Cancel', closeSheet, 'plain'));
     return true;
   }
   const choice = p => sheet(h('h2', {}, 'What is this?'), h('div', { class: 'choices' }, [['photo', 'Property photo'], ...DOC_KINDS.map(k => [k, k])].map(([k, n]) => btn(n, async () => { closeSheet(); p.sort = { ...p.sort, kind: k, sure: true }; await keep(p); drawThumbs(); if (!id) takeDetails(); }, p.sort?.kind === k ? 'main' : 'soft'))), btn('Remove it', async () => { closeSheet(); await drop(p); }, 'plain'), btn('Cancel', closeSheet, 'plain'));
@@ -559,14 +571,14 @@ function form(id, d, waiting) {
   }
   const old = h('div', { hidden: true }, id ? '' : btn('Add these to a listing I already have', () => {
     const finish = l => async () => { closeSheet(); anyway = true; skip?.(); progress(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
-    sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [cost(l), sizes(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
+    sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [cost(l), sizesOf(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
   }, 'plain'));
-  F.type = choose(TYPES.map(t => [t, tag({ type: t })]), d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
+  F.type = choose(TYPES.map(t => [t, fullType({ type: t })]), d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
   for (const [k, f] of Object.entries(FIELDS)) CHOICES[k] ? (F[k] = choose([...new Set([...CHOICES[k], ...(d[k] ? [d[k]] : [])])].map(x => [x, caps(x)]), d[k], 'Not stated'), F[k].setAttribute('aria-label', f[0]), F[k].onchange = () => { d[k] = F[k].value; look(); layout(); }) : f[1] && !['lot', 'floor'].includes(k) ? numb(k) : WIDE.includes(k) ? (F[k] = h('textarea', { rows: 1, class: 'line', placeholder: ' ', value: d[k] ?? '', oninput: () => { d[k] = F[k].value; look(); } })) : inp(k);
   const range = k => { F[k].value = d[k + 'Max'] && typeof d[k] === 'number' ? d[k] + '-' + d[k + 'Max'] : d[k] ?? ''; }; for (const k of ['lot', 'floor']) range(k);
   const details = h('div', { class: 'pair' });
   let laid = '';
-  const layout = () => { const ks = fieldsOf(d), key = d.type + (d.deal || '') + ks; for (const [el, on] of [[basisRow, sells(d)], [rentRow, rents(d)], [payBox, sells(d)], [titleRow, sells(d)], [priceRow, sells(d)]]) el.hidden = !on; negoRow.parentElement !== (sells(d) ? basisRow : rentRow) && (sells(d) ? basisRow : rentRow).append(negoRow); if (key === laid) return; laid = key; F.furnish.setAttribute('aria-label', nameOf('furnish', d)); details.replaceChildren(...ks.map(k => field(briefOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
+  const layout = () => { const ks = fieldsOf(d), key = d.type + (d.deal || '') + ks; for (const [el, on] of [[basisRow, sells(d)], [rentRow, rents(d)], [payBox, sells(d)], [titleRow, sells(d)], [priceRow, sells(d)]]) el.hidden = !on; negoRow.parentElement !== (sells(d) ? basisRow : rentRow) && (sells(d) ? basisRow : rentRow).append(negoRow); if (key === laid) return; laid = key; F.furnish.setAttribute('aria-label', nameOf('furnish', d)); details.replaceChildren(...ks.map(k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
   F.deal = choose(DEALS, d.deal || ''); F.deal.setAttribute('aria-label', 'Listed'); F.deal.onchange = () => { d.deal = F.deal.value; look(); layout(); };
   F.via = choose(VIAS, d.via, 'Choose'); F.via.onchange = () => { d.via = F.via.value; };
   F.titleHolder = choose(HOLDERS, d.titleHolder, 'Not sure'); F.titleHolder.onchange = () => { d.titleHolder = F.titleHolder.value; };
@@ -793,7 +805,7 @@ async function viewSend(ids) {
 }
 
 // ---- People ----
-const wantText = (w = {}) => [w.rent && 'To Rent', w.types?.map(t => tag({ type: t })).join(' or '), w.areas && 'in ' + w.areas, w.minLot && `${w.minLot} sqm and up`, w.max && 'up to ' + (w.rent ? monthly(w.max) : short(w.max)), w.text].filter(Boolean).join(', ');
+const wantText = (w = {}) => [w.rent && 'To Rent', w.types?.map(t => fullType({ type: t })).join(' or '), w.areas && 'in ' + w.areas, w.minLot && `${w.minLot} sqm and up`, w.max && 'up to ' + (w.rent ? monthly(w.max) : short(w.max)), w.text].filter(Boolean).join(', ');
 let role = 'Buyer';
 function viewPeople() {
   const all = Data.list('person').sort((a, b) => a.name.localeCompare(b.name)), show = all.filter(p => role === 'All' || p.role === role);
@@ -821,7 +833,7 @@ function viewEditPerson(id) {
   const w = p.wants || {}, t = (v, o = {}) => h('input', { type: 'text', autocomplete: 'off', value: v ?? '', ...o });
   const name = t(p.name), r = choose(ROLES, p.role), phone = t(p.phone, { inputmode: 'tel' }), via = choose(VIAS, p.via, 'Choose'), areas = t(w.areas, { placeholder: 'San Juan, Addition Hills' }), max = t(w.max?.toLocaleString('en-US'), { placeholder: '90M' }), min = t(w.minLot, { inputmode: 'decimal' }), other = t(w.text, { placeholder: 'Bigger garden' }), types = TYPES.map(x => [x, h('input', { type: 'checkbox', checked: w.types?.includes(x) })]);
   const lease = h('input', { type: 'checkbox', checked: !!w.rent, onchange: () => { most.firstChild.textContent = lease.checked ? 'Highest Monthly Rent' : 'Highest Price'; max.placeholder = lease.checked ? '90K' : '90M'; } }), most = field(w.rent ? 'Highest monthly rent' : 'Highest price', max); if (w.rent) max.placeholder = '90K';
-  const wants = h('div', {}, h('h2', {}, 'What they want'), h('label', { class: 'check' }, lease, 'Looking to rent, not buy'), h('div', { class: 'ticks' }, types.map(([x, i]) => h('label', { class: 'check' }, i, tag({ type: x })))), field('Areas', areas, 'Use commas for more than one.'), h('div', { class: 'pair' }, most, field('Smallest lot, sqm', min)), field('Other wishes', other));
+  const wants = h('div', {}, h('h2', {}, 'What they want'), h('label', { class: 'check' }, lease, 'Looking to rent, not buy'), h('div', { class: 'ticks' }, types.map(([x, i]) => h('label', { class: 'check' }, i, fullType({ type: x })))), field('Areas', areas, 'Use commas for more than one.'), h('div', { class: 'pair' }, most, field('Smallest lot, sqm', min)), field('Other wishes', other));
   const show = () => { wants.hidden = r.value !== 'Buyer'; }; r.onchange = show; show();
   return [bar(id === 'new' ? 'New person' : 'Edit person'), field('Name', name), h('div', { class: 'pair' }, field('They are a', r), field('Where you talk', via)), field('Phone (optional)', phone), wants,
     id !== 'new' && btn('Delete this person', () => sheet(h('h2', {}, `Delete ${p.name}?`), btn('Delete', async () => { closeSheet(); await Data.remove(id); history.replaceState(null, '', '#buyers'); render(); }), btn('Cancel', closeSheet, 'plain')), 'plain'),

@@ -269,11 +269,12 @@ const Data = (() => {
   // Asks Android to finish sending even if the app is put away.
   function wake() { if (typeof document !== 'undefined') navigator.serviceWorker?.ready.then(r => r.sync?.register('send')).catch(() => {}); }
 
-  // The short name you see in the app: the address if there is one, or else the type and place.
+  // The short name you see in the app: "123 Sample St., Valle Verde 1" with a street, or else "Townhouse in Valle Verde 1". The barangay stands in when there is no village.
+  // It is never put in a message. What goes out always follows the Location choice.
   const title = (l, word) => {
-    const road = (l.address || '').split(',')[0].trim(), street = /\d/.test(road) ? road : [l.block, road].filter(Boolean).join(', '), unit = (l.unit || '').replace(/^unit\s*/i, '');
-    if (street) return !unit ? street : /^#?\d+\s/.test(street) && /^[a-z]$/i.test(unit) ? street.replace(/^(#?\d+)\s+/, `$1-${unit} `) : `Unit ${unit}, ${street}`;
-    return l.title || [word || (l.type === 'House and lot' ? 'House and Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property'), l.village || l.brgy || l.area || l.city].filter(Boolean).join(', ');
+    const road = (l.address || '').split(',')[0].trim(), street = /\d/.test(road) ? road : [l.block, road].filter(Boolean).join(', '), unit = (l.unit || '').replace(/^unit\s*/i, ''), area = l.village || l.brgy || l.area || l.city;
+    if (street) return [!unit ? street : /^#?\d+\s/.test(street) && /^[a-z]$/i.test(unit) ? street.replace(/^(#?\d+)\s+/, `$1-${unit} `) : `Unit ${unit}, ${street}`, area].filter(Boolean).join(', ');
+    return l.title || [word || (l.type === 'House and lot' ? 'House & Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property'), area].filter(Boolean).join(' in ');
   };
   return {
     status, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },

@@ -19,7 +19,7 @@ async function until(f, what) { for (let i = 0; i < 80; i++) { if (await f()) re
 
   // The old Google script still works until T updates it
   await p.locator('#sync', { hasText: 'One Google update needed' }).waitFor(); await p.click('#tabs .plus');
-  await p.getByLabel('Message').fill('FS H&L san juan lot 350 fl 420 4br 5tb 3car gar 85M nego direct to owner'); assert.equal(await p.getByLabel('Price', { exact: true }).inputValue(), '85,000,000'); assert.equal(await p.getByLabel('LA, sqm').inputValue(), '350');
+  await p.getByLabel('Message').fill('FS H&L san juan lot 350 fl 420 4br 5tb 3car gar 85M nego direct to owner'); assert.equal(await p.getByLabel('Price', { exact: true }).inputValue(), '85,000,000'); assert.equal(await p.getByLabel('Lot Area, sqm').inputValue(), '350');
   await pics(p).setInputFiles([1, 2, 3].map(pic)); await p.locator('.thumb img').nth(2).waitFor(); await shot('add'); await tap('Save listing'); await p.locator('h1.price', { hasText: '₱85,000,000' }).waitFor();
   await until(() => G.photos().length === 3, 'old way photos'); assert.equal(new Set(G.photos().map(f => f.parents[0])).size, 1); assert(!G.records()); step('listing from a messy message, photos saved with the old script');
   await p.click('#sync'); await tap('Copy the new code'); await until(async () => (await clip()).includes('getOAuthToken'), 'new code copied'); G.version = 2; G.load(await clip()); await tap('Check now'); await see('Everything is saved in Drive'); await until(() => G.records()?.filter(r => r.kind === 'listing').length === 1, 'records in Drive'); assert.equal(G.records().find(r => r.kind === 'listing').price, 85e6); step('update keeps the key, and records reach Drive');
