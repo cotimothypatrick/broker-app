@@ -294,6 +294,8 @@ const Parse = (() => {
     if (other) o.other = other; if (remarks) o.remarks = remarks; const two = twoPrices(raw, o.price); if (two) o.check = [two];
     return neat(o);
   }
+  // "Occupant till mid 2028" reads "Occupied until mid 2028".
+  const occupancy = t => (t || '').replace(/^(?:currently[ \t]+)?(?:(?:with|has)[ \t]+)?(?:an?[ \t]+)?(?:existing[ \t]+)?(occupants?|occupied|tenants?|tenanted|leased(?:[ \t]+out)?|rented(?:[ \t]+out)?)[\s,:-]*(?:until|till?|'til|up to|hanggang)[ \t]+/i, (m, w) => (/^occ/i.test(w) ? 'Occupied' : /^ten/i.test(w) ? 'Tenanted' : /^lea/i.test(w) ? 'Leased' : 'Rented') + ' until ');
   // Takes out what another field already says, and chat that is not a fact. The whole message is always kept with the listing.
   const EVERYDAY = new Set('the a an and with in on of to for is are was were it its this that has have by at all only but also being sold sale selling fs around about ago year years built constructed renovated house property unit sqm sq m psm per square meter meters price priced asking php p area size la fa located situated i we you'.split(' '));
   const ASK = /\?\s*$|^\W*which\b|^\W*(?:pls|please|kindly)\b|\blet (?:me|us) know\b|\bmessage me\b|\bif you have (?:a|any)\b|\bsen[dt]\b[^.]{0,20}\b(?:pics?|photos?|pictures?)\b/i;
@@ -305,6 +307,7 @@ const Parse = (() => {
     // 3.5 T&B is 3 T&B and a powder room.
     if (o.baths > 1 && o.baths % 1) { o.baths = Math.floor(o.baths); o.powder ??= 1; }
     for (const k of ['condition', 'tenants', 'other', 'remarks', 'taxes']) if (o[k]) o[k] = o[k].replace(/[ \t]+/g, ' ');
+    if (o.tenants) o.tenants = occupancy(o.tenants);
     const known = new Set(flat(['type', 'class', 'condition', 'tenants', 'village', 'brgy', 'city', 'address', 'unit', 'block', 'furnish', 'facing', 'shape', 'gate', 'guard', 'building', 'level', 'zoning', 'titleNote', 'titleHolder', 'upfront', 'term', 'movein', 'repairs'].map(k => o[k] || '').join(' ')).split(' ')), add = (on, words) => { if (on) for (const w of words.split(' ')) known.add(w); };
     for (const k of NUMS) if (o[k]) known.add(flat(String(o[k])));
     add(o.beds, 'br bedroom bedrooms'); add(o.baths, 't b tb bath baths bathroom bathrooms toilet toilets cr'); add(o.cars, 'cg ps car cars garage parking slot slots carport'); add(o.maid, 'maid maids room rooms'); add(o.powder, 'powder room'); add(o.floors, 'storey storeys story floors'); add(o.lot, 'lot'); add(o.floor, 'floor'); add(o.deal, 'rent rental lease monthly month'); add(o.upfront, 'adv dep mos months month security'); add(o.term, 'min minimum lease contract term yr yrs year');
@@ -471,6 +474,6 @@ const Parse = (() => {
   }
 
   const monthly = s => { const v = amount(s); return v && /^\D*\d{1,3}(?:\.\d+)?\s*$/.test(String(s)) ? v / 1000 : v; };
-  return { twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
+  return { occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;
