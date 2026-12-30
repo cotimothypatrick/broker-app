@@ -652,7 +652,7 @@ function namePicker(names = [], changed = () => {}) {
 // Notes who got it on each listing, adds new people, and makes one follow-up and one reminder for the whole send.
 async function noteSent(ls, names, { parts = [], follow, at = Date.now() }) {
   if (!names.length) return '';
-  for (const l of ls) await Data.save({ id: l.id }, o => ({ sent: [...(o.sent || []), ...names.map((n, i) => ({ to: n.name, at: at + i, kind: n.kind, via: n.via || undefined, parts }))].sort((a, b) => a.at - b.at) }));
+  for (const l of ls) await Data.save({ id: l.id }, o => ({ sent: [...(o.sent || []), ...names.map((n, i) => ({ to: n.name, at: at + i, kind: n.kind, via: n.via || undefined, parts: typeof parts === 'function' ? parts(ls.find(x => x.id === l.id)) : parts }))].sort((a, b) => a.at - b.at) }));
   const made = [], all = [], groups = names.filter(n => n.kind === 'Group').map(n => n.name), about = `Ask about ${ls.length > 1 ? plural(ls.length, 'listing') : titled(ls[0])}.`;
   for (const n of names) { if (n.kind === 'Group') continue; const role = SENT_AS[n.kind]; let p = person(n.name);
     if (p) await Data.save({ id: p.id, last: Date.now(), ...(p.role === 'Other' && role ? { role } : {}), ...(!p.via && n.via ? { via: n.via } : {}) }); else { p = await Data.make('person', { name: n.name, role: role || 'Other', via: n.via, last: Date.now() }); made.push(p.id); }
@@ -1271,13 +1271,23 @@ function streetOf(address = '') {
 }
 // "Pasig City", while Manila, Pateros and towns like Cainta stay as they are.
 const CITIES = new RegExp('^(?:' + 'Pasig|San Juan|Mandaluyong|Makati|Taguig|Quezon|Marikina|Pasay|Parañaque|Paranaque|Las Piñas|Las Pinas|Muntinlupa|Caloocan|Malabon|Navotas|Valenzuela|Antipolo|Tagaytay|Bacoor|Imus|Dasmariñas|General Trias|Trece Martires|Carmona|Santa Rosa|Biñan|Calamba|San Pedro|Cabuyao|San Pablo|Lipa|Tanauan|Baguio|Angeles|San Jose del Monte|Malolos|Meycauayan' + ')$', 'i');
-const cityName = c => CITIES.test((c || '').trim()) ? c.trim() + ' City' : c;
+// However it was typed, "Pasig", "Pasig City" and "City of Pasig" all come out as "Pasig City".
+const cityName = c => { const t = (c || '').trim(), bare = t.replace(/^city of\s+/i, '').replace(/(?:\s+city)+$/i, '').trim().replace(/^\p{Ll}/u, c => c.toUpperCase()); return !bare ? t : /^manila$/i.test(bare) ? bare : CITIES.test(bare) || bare !== t ? bare + ' City' : t; };
+const placeKey = x => Parse.flat(x).replace(/^(?:city of|brgy|barangay)\s+/, '').replace(/(?:\s+city)+$/, '');
+// A village, barangay or city typed after the street is taken off there, because the message adds it by itself. "12 San Juan" stays, that is the street.
+function justRoad(road, areas) {
+  for (let was; was !== road;) { was = road; for (const x of areas.filter(Boolean)) { const m = road.match(new RegExp('^(.*?)(,?)\\s+(?:city of\\s+|brgy\\.?\\s+|barangay\\s+)?' + placeKey(x).split(' ').map(w => w.replace(/[^\p{L}\p{N}]/gu, '')).join('[^\\p{L}\\p{N}]+') + '(?:\\s+city)*[.,\\s]*$', 'iu')); if (m && /\p{L}/u.test(m[1]) && (m[2] || areas.some(y => y && y !== x && Parse.flat(m[1]).endsWith(' ' + placeKey(y))) || /\b(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|boulevard|ext|extension|hwy|highway)\.?$/i.test(m[1]))) road = m[1]; } }
+  return road;
+}
+// The same word twice in a row, like "City City", "St. St." or "Facing: Facing East". Only words that never repeat in a real name.
+const once = t => t.split('\n').map(x => /https?:/.test(x) ? x : x.replace(/₱(?:\s*₱)+/g, '₱').replace(/(?<![\p{L}\p{N}])(city|sqm|street|avenue|road|drive|lane|village|subdivision|barangay|unit|block|lot|floor|cars?|gross|net|negotiable|until)(?:\s+\1)+(?![\p{L}\p{N}])/giu, '$1').replace(/\b(st|ave|rd|dr|ln|blvd|brgy)\.?(?:\s+\1\b\.?)+(?=\s*(?:,|\||$))/gi, '$1.').replace(/^([\p{L}][\p{L} &]*): \1:?\s+(?=\S)/iu, '$1: ').replace(/(Until): until\s+/i, '$1: ')).join('\n');
 // "House & Lot in Valle Verde 1". A village or barangay comes with its city: "in Valle Verde 1, Pasig". It never says more than the Location choice allows.
 function headline(l, level, bare) {
-  const has = x => x && !Parse.flat(road).includes(Parse.flat(x)), unit = (l.unit || '').replace(/^unit\s*/i, ''); let road = '';
+  const unit = (l.unit || '').replace(/^unit\s*/i, ''); let road = '';
   if (level === 'full') road = unit && /^#?\d+(?:\s|$)/.test(Parse.whole(l)) && atHouse(l) && /^[a-z]$/i.test(unit) ? Parse.whole(l).replace(/^(#?\d+)/, `$1-${unit}`) : [l.unit, !atHouse(l) && l.block, Parse.whole(l)].filter(Boolean).join(', ');
   if (level === 'street') road = roadOf(l);
-  const area = l.village && ['full', 'street', 'village'].includes(level) ? [l.village, l.city] : level === 'city' ? [l.city] : [l.brgy, l.city], at = [road, ...area.filter(has).map(x => x === l.city ? cityName(x) : x)].filter(Boolean).join(', ');
+  const area = l.village && ['full', 'street', 'village'].includes(level) ? [l.village, l.city] : level === 'city' ? [l.city] : [l.brgy, l.city];
+  const seen = new Set(), at = [...justRoad(road, area).split(',').map(x => [x.trim(), Parse.flat(x)]), ...area.map((x, i) => x && (i === area.length - 1 ? [cityName(x), 'city'] : placeKey(x) !== placeKey(area.at(-1) || '') && [x.trim(), 'area'])).filter(Boolean)].filter(([x, k]) => x && !seen.has(k) && seen.add(k)).map(x => x[0]).join(', ');
   if (bare) return at;
   return kind(l) + (at ? (road ? level === 'street' ? ' along ' : ' at ' : ' in ') + at : '');
 }
@@ -1292,9 +1302,11 @@ const neatly = t => { t = String(t).trim().replace(/^./, c => c.toUpperCase()); 
 const sameTaxes = l => { const got = Parse.whoPays(l.taxes || ''); return !!got.pays && !/\b(?:some|certain|half|split|share|\d+ ?%|until|if)\b/i.test(l.taxes) && Object.entries(got.pays).every(([k, v]) => payOf(l, k) === (v === 'unknown' ? '' : v)); };
 // The house number never slips out through another detail.
 const tellsHouse = (l, x, level) => { if (level === 'full') return false; const t = ' ' + Parse.flat(x) + ' ', at = Parse.flat(Parse.whole(l)); return (/^\d/.test(at) && t.includes(' ' + at + ' ')) || (l.house && roadOf(l) && t.includes(` ${Parse.flat(l.house)} ${Parse.flat(roadOf(l)).split(' ')[0]} `)) || (!!l.block && Parse.flat(Parse.blockOf(x)) === Parse.flat(l.block)); };
-function message(ls, on, style, closing, level = 'village') {
+// The location is one choice for a single listing, or one for each when several go together.
+function message(ls, on, style, closing, levels = 'village') {
+  const levelOf = l => typeof levels === 'string' ? levels : levels[l.id] || 'city';
   const has = (k, l) => on[k] && (!['each', 'who'].includes(k) || on.price) && !(k === 'taxes' && ((on.who && on.price && sameTaxes(l)) || (!on.ejs && /\bejs\b|extra[- ]?judicial|estate tax/i.test(l.taxes || '')))) && PARTS.find(p => p[0] === k)[3](l), value = (k, l) => FIELDS[k][2] ? FIELDS[k][2](['lot', 'floor'].includes(k) ? size(k, l) : caps(l[k])) : nice(l[k]);
-  const head = l => headline(l, level), told = l => { const g = has('cars', l) && has('other', l) ? garage(l) : { extra: '', facts: Parse.cutUp(l.other) }; g.facts = g.facts.filter(x => !tellsHouse(l, x, level)); return { extra: g.extra, facts: has('other', l) ? g.facts.map(neatly) : [] }; };
+  const head = l => headline(l, levelOf(l)), told = l => { const g = has('cars', l) && has('other', l) ? garage(l) : { extra: '', facts: Parse.cutUp(l.other) }; g.facts = g.facts.filter(x => !tellsHouse(l, x, levelOf(l))); return { extra: g.extra, facts: has('other', l) ? g.facts.map(neatly) : [] }; };
   const nego = l => (['gross', 'net'].includes(l.basis) ? ' ' + BASIS[l.basis] : '') + (l.nego ? (['gross', 'net'].includes(l.basis) ? ', Negotiable' : ' Negotiable') : '') , join = (a, by) => a.filter(Boolean).join(by);
   const payers = l => { if (!has('who', l)) return ''; const w = whoLines(l); return [w.seller && 'Seller Pays: ' + w.seller, w.buyer && 'Buyer Pays: ' + w.buyer].filter(Boolean).join('\n'); };
   // Says what is really in the message: hide the sale price of a listing that is for sale or rent, and it goes out as a rental.
@@ -1307,27 +1319,27 @@ function message(ls, on, style, closing, level = 'village') {
     // Numbers and short facts share a line. Anything that reads as a sentence gets its own.
     const words = ks.filter(k => WIDE.includes(k) && k !== 'other');
     if (style === 'short') return join([no + head(l), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k) && !words.includes(k) && k !== 'other').map(slots).join(' | '), ...words.map(text), ...facts, has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), rentText(l), payers(l), ...extra], '\n');
-    const where = headline(l, level, true); return join([ls.length > 1 ? no + (where || kind(l)) : word(l) + (where && ': ' + where), join([l.type && 'Type: ' + kind(l), ks.filter(k => k !== 'other' || facts.length).map(k => ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'other' ? facts.join('. ') : k === 'cars' ? (['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l)) + more : k === 'tenants' ? occupied(has('until', l)) : words.includes(k) ? neatly(l[k]) : valueOf(k, l))).join('\n')], '\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l), has('rent', l) && 'Monthly Rent: ' + rentText(l).replace('/Month', ''), payers(l)], '\n'), join(extra, '\n')], '\n\n');
+    const where = headline(l, levelOf(l), true); return join([ls.length > 1 ? no + head(l) : word(l) + (where && ': ' + where), join([ls.length < 2 && l.type && 'Type: ' + kind(l), ks.filter(k => k !== 'other' || facts.length).map(k => ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'other' ? facts.join('. ') : k === 'cars' ? (['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l)) + more : k === 'tenants' ? occupied(has('until', l)) : words.includes(k) ? neatly(l[k]) : valueOf(k, l))).join('\n')], '\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l), has('rent', l) && 'Monthly Rent: ' + rentText(l).replace('/Month', ''), payers(l)], '\n'), join(extra, '\n')], ls.length > 1 ? '\n' : '\n\n');
   };
-  return join([ls.length > 1 ? (mixed ? '' : heads[0] + '\n\n') + ls.map(one).join('\n\n') : one(ls[0]), closing], '\n\n');
+  return join([ls.length > 1 ? (mixed ? '' : heads[0] + '\n\n') + ls.map((l, i) => once(one(l, i))).join('\n\n') : once(one(ls[0])), closing], '\n\n');
 }
 async function viewSend(ids) {
   const ls = ids.split(',').map(Data.get).filter(Boolean);
   if (!ls.length) return [bar('Send'), h('p', { class: 'mut' }, 'Nothing to send.')];
   const kept = await Store.get('parts') || {}, on = {}, has = PARTS.filter(p => ls.some(l => p[3](l)));
-  const papers = ls.flatMap(l => (l.docs || []).filter(d => !isChat(d)).map(d => [d, (d.kind || 'Document') + (ls.length > 1 ? ', ' + titled(l) : '')])); has.push(...papers.map(([d, n]) => ['doc-' + d.id, n, 0, () => true]));
+  const papers = ls.flatMap(l => (l.docs || []).filter(d => !isChat(d)).map((d, i, all) => { const n = d.kind || 'Document', twins = all.filter(x => (x.kind || 'Document') === n); return [d, n + (twins.length > 1 ? ' ' + (twins.indexOf(d) + 1) : ''), l]; })); has.push(...papers.map(([d, n]) => ['doc-' + d.id, n, 0, () => true]));
   // Who Pays starts ticked every time, so buyers are not surprised later. Private details always start hidden, even if they were sent last time.
   for (const [k, , d] of has) on[k] = d ? k === 'who' || kept[k] !== false : false;
-  const many = ls.length > 1 ? 'styleMany' : 'styleOne', closing = ending(), levels = PLACES.filter(p => ls.some(p[2]));
-  let level = ['village', 'brgy', 'city'].find(x => levels.some(p => p[0] === x)) || 'city';
-  const places = h('div', { class: 'chips wrap' }), pickPlace = () => places.replaceChildren(...levels.map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(v === level), onclick: () => { level = v; edited = false; pickPlace(); draw(); } }, n)));
+  const many = ls.length > 1 ? 'styleMany' : 'styleOne', closing = ending(), offers = l => PLACES.filter(p => p[2](l)), level = Object.fromEntries(ls.map(l => [l.id, ['village', 'brgy', 'city'].find(x => offers(l).some(p => p[0] === x)) || 'city'])), placed = ls.filter(l => offers(l).length);
+  const setPlace = (l, v) => { level[l.id] = v; edited = false; draw(); };
+  const places = h('div', { class: ls.length > 1 ? 'eachplace' : 'chips wrap' }), pickPlace = () => places.replaceChildren(...(ls.length > 1 ? placed.map(l => { const s = choose(offers(l).map(([v, n]) => [v, n]), level[l.id]); s.onchange = () => setPlace(l, s.value); return h('label', {}, h('span', {}, titled(l)), s); }) : offers(ls[0]).map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(v === level[ls[0].id]), onclick: () => { setPlace(ls[0], v); pickPlace(); } }, n))));
   let style = await Store.get(many) || (ls.length > 1 ? 'short' : 'labels');
   const styles = h('div', { class: 'chips' }), pickStyle = () => styles.replaceChildren(...STYLES.map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(v === style), onclick: () => { style = v; Store.set(many, v); edited = false; pickStyle(); draw(); } }, n)));
   let edited = false, files = null, wanted = 0;
   const text = h('textarea', { rows: 13, class: 'msg', 'aria-label': 'Message', oninput: () => { edited = true; } });
   const hidden = h('p', { class: 'mut' }), remind = followTick(), who = namePicker(sendTo ? [sendTo] : [], on => { remind.el.hidden = !on; }), noted = new Set(); sendTo = '';
   const count = ls.reduce((n, l) => n + (l.photos?.length || 0), 0);
-  const draw = () => { if (!edited) text.value = message(ls, on, style, closing, level); const off = has.filter(p => !on[p[0]] && !p[2]).map(p => p[1]); hidden.textContent = [style === 'line' && 'Quick List shows only the size, rooms, parking and price.', off.length && 'Hidden: ' + off.join(', ') + '.'].filter(Boolean).join(' '); };
+  const draw = () => { if (!edited) text.value = message(ls, on, style, closing, level); const off = [...new Set(has.filter(p => !on[p[0]] && !p[2]).map(p => ls.length > 1 && p[0].startsWith('doc-') ? 'Documents' : p[1]))]; hidden.textContent = [style === 'line' && 'Quick List shows only the size, rooms, parking and price.', off.length && 'Hidden: ' + off.join(', ') + '.'].filter(Boolean).join(' '); };
   // Chrome allows at most 10 files and 50 MB in one share, documents included. You pick which photos go, starting from your last choice, or the first ones of each listing.
   const MOST = 10, ready = new Map(), shots = ls.flatMap(l => l.photos || []), chosen = new Set(), papersOn = () => more ? [] : papers.map(p => p[0]).filter(d => on['doc-' + d.id]);
   // Starred photos come first, then your last choice, or the first ones of each listing.
@@ -1363,7 +1375,7 @@ async function viewSend(ids) {
   // Each name is noted once, even when you share and then copy.
   const log = async () => {
     const names = who.names().filter(n => !noted.has(n.name)); for (const n of names) noted.add(n.name);
-    return noteSent(ls, names, { follow: remind.i.checked, parts: has.filter(x => on[x[0]]).map(x => x[0].startsWith('doc-') ? x[1] : x[0]).concat('place: ' + level) });
+    return noteSent(ls, names, { follow: remind.i.checked, parts: l => has.filter(x => on[x[0]] && (!x[0].startsWith('doc-') || papers.some(p => 'doc-' + p[0].id === x[0] && p[2] === l))).map(x => x[0].startsWith('doc-') ? x[1] : x[0]).concat('place: ' + level[l.id]) });
   };
   let logged = false;
   const done = async msg => { const more = await log(); logged = true; toast(msg + more); };
@@ -1391,12 +1403,17 @@ async function viewSend(ids) {
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(text.value); await done('Copied. Paste it in any chat.'); } catch { text.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
   const ejsOnes = ls.filter(l => l.ejs && EJS_LINES.some(k => payOf(l, k) !== 'seller'));
   const netOnes = ls.filter(l => l.basis === 'net' && l.price);
+  const partTick = ([k, n, d]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on[k], id: 'part-' + k, disabled: ['each', 'who'].includes(k) && !on.price, onchange: async e => { on[k] = e.target.checked; edited = false; draw(); if (k === 'price') for (const x of ['each', 'who']) if ($('part-' + x)) $('part-' + x).disabled = !on.price; if ((k === 'photos' || k.startsWith('doc-')) && navigator.share) load(); if (d) { kept[k] = on[k]; await Store.set('parts', kept); } if (k.startsWith('doc-')) countDocs(); } }), (FIELDS[k] && ls.length === 1 ? nameOf(k, ls[0]) : n) + (k === 'photos' ? ` (${count})` : ''));
+  // Documents of several listings stay folded, under the name of each listing.
+  const docFold = fold('Documents', 'None Ticked', ls.map(l => { const mine = papers.filter(p => p[2] === l); return mine.length > 0 && [h('h3', {}, titled(l)), h('div', { class: 'ticks' }, mine.map(([d, n]) => partTick(['doc-' + d.id, n, 0])))]; }));
+  const countDocs = () => { const n = papers.filter(p => on['doc-' + p[0].id]).length; docFold.querySelector('summary small').textContent = n ? n + ' Ticked' : 'None Ticked'; };
   if (navigator.share) load(); else drawPicks();
   draw(); pickStyle(); pickPlace();
   return [bar(ls.length > 1 ? `Send ${ls.length} listings` : 'Send listing'), h('h2', { class: 'big' }, 'What should they see?'),
-    h('div', { class: 'ticks' }, has.map(([k, n, d]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on[k], id: 'part-' + k, disabled: ['each', 'who'].includes(k) && !on.price, onchange: async e => { on[k] = e.target.checked; edited = false; draw(); if (k === 'price') for (const x of ['each', 'who']) if ($('part-' + x)) $('part-' + x).disabled = !on.price; if ((k === 'photos' || k.startsWith('doc-')) && navigator.share) load(); if (d) { kept[k] = on[k]; await Store.set('parts', kept); } } }), (FIELDS[k] && ls.length === 1 ? nameOf(k, ls[0]) : n) + (k === 'photos' ? ` (${count})` : '')))),
+    h('div', { class: 'ticks' }, has.filter(p => ls.length < 2 || !p[0].startsWith('doc-')).map(partTick)),
+    ls.length > 1 && papers.length > 0 && docFold,
     shots.length > 0 && pickBox,
-    levels.length > 0 && [h('h2', {}, 'Location'), places],
+    placed.length > 0 && [h('h2', {}, 'Location'), places],
     ls.some(held) && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `On Hold: ${ls.filter(held).map(titled).join(', ')}` : 'This listing is on hold'), h('span', { class: 'odd' }, 'You can still send it.'))),
     netOnes.length > 0 && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, ls.length > 1 ? `${netOnes.map(titled).join(', ')}: net price` : 'This price is net to owner'), h('span', { class: 'odd' }, (ls.length === 1 ? whoText(ls[0]) + '. ' : '') + 'Most buyers prefer to know the gross price.'))),
     ls.filter(l => l.check?.length).map(l => checkBox(l.check, null, ls.length > 1 ? 'Check first: ' + titled(l) : 'Check this before you send')),
