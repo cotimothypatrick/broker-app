@@ -1269,12 +1269,16 @@ function streetOf(address = '') {
   const plain = address.replace(/\b(?:unit|blk|block|lot|no|house)\b\.?\s*#?\s*\w+(?:-\w+)*\b/gi, ',').replace(/#?\b\d[\w-]*/g, ',');
   return plain.match(new RegExp("[a-zñ][a-zñ.'’-]*(?:\\s+[a-zñ][a-zñ.'’-]*){0,4}?\\s+" + kind, 'i'))?.[0] || '';
 }
+// "Pasig City", while Manila, Pateros and towns like Cainta stay as they are.
+const CITIES = new RegExp('^(?:' + 'Pasig|San Juan|Mandaluyong|Makati|Taguig|Quezon|Marikina|Pasay|Parañaque|Paranaque|Las Piñas|Las Pinas|Muntinlupa|Caloocan|Malabon|Navotas|Valenzuela|Antipolo|Tagaytay|Bacoor|Imus|Dasmariñas|General Trias|Trece Martires|Carmona|Santa Rosa|Biñan|Calamba|San Pedro|Cabuyao|San Pablo|Lipa|Tanauan|Baguio|Angeles|San Jose del Monte|Malolos|Meycauayan' + ')$', 'i');
+const cityName = c => CITIES.test((c || '').trim()) ? c.trim() + ' City' : c;
 // "House & Lot in Valle Verde 1". A village or barangay comes with its city: "in Valle Verde 1, Pasig". It never says more than the Location choice allows.
-function headline(l, level) {
+function headline(l, level, bare) {
   const has = x => x && !Parse.flat(road).includes(Parse.flat(x)), unit = (l.unit || '').replace(/^unit\s*/i, ''); let road = '';
   if (level === 'full') road = unit && /^#?\d+(?:\s|$)/.test(Parse.whole(l)) && atHouse(l) && /^[a-z]$/i.test(unit) ? Parse.whole(l).replace(/^(#?\d+)/, `$1-${unit}`) : [l.unit, !atHouse(l) && l.block, Parse.whole(l)].filter(Boolean).join(', ');
   if (level === 'street') road = roadOf(l);
-  const area = l.village && ['full', 'street', 'village'].includes(level) ? [l.village, l.city] : level === 'city' ? [l.city] : [l.brgy, l.city], at = [road, ...area.filter(has)].filter(Boolean).join(', ');
+  const area = l.village && ['full', 'street', 'village'].includes(level) ? [l.village, l.city] : level === 'city' ? [l.city] : [l.brgy, l.city], at = [road, ...area.filter(has).map(x => x === l.city ? cityName(x) : x)].filter(Boolean).join(', ');
+  if (bare) return at;
   return kind(l) + (at ? (road ? level === 'street' ? ' along ' : ' at ' : ' in ') + at : '');
 }
 // "2-car garage, can be converted to a 4-car garage" goes with the parking, so the garage is not named twice.
@@ -1303,7 +1307,7 @@ function message(ls, on, style, closing, level = 'village') {
     // Numbers and short facts share a line. Anything that reads as a sentence gets its own.
     const words = ks.filter(k => WIDE.includes(k) && k !== 'other');
     if (style === 'short') return join([no + head(l), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k) && !words.includes(k) && k !== 'other').map(slots).join(' | '), ...words.map(text), ...facts, has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), rentText(l), payers(l), ...extra], '\n');
-    return join([no + (ls.length > 1 ? '' : word(l) + ': ') + head(l), ks.filter(k => k !== 'other' || facts.length).map(k => ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'other' ? facts.join('. ') : k === 'cars' ? (['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l)) + more : k === 'tenants' ? occupied(has('until', l)) : words.includes(k) ? neatly(l[k]) : valueOf(k, l))).join('\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l), has('rent', l) && 'Monthly Rent: ' + rentText(l).replace('/Month', ''), payers(l)], '\n'), join(extra, '\n')], '\n\n');
+    const where = headline(l, level, true); return join([ls.length > 1 ? no + (where || kind(l)) : word(l) + (where && ': ' + where), join([l.type && 'Type: ' + kind(l), ks.filter(k => k !== 'other' || facts.length).map(k => ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'other' ? facts.join('. ') : k === 'cars' ? (['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l)) + more : k === 'tenants' ? occupied(has('until', l)) : words.includes(k) ? neatly(l[k]) : valueOf(k, l))).join('\n')], '\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l), has('rent', l) && 'Monthly Rent: ' + rentText(l).replace('/Month', ''), payers(l)], '\n'), join(extra, '\n')], '\n\n');
   };
   return join([ls.length > 1 ? (mixed ? '' : heads[0] + '\n\n') + ls.map(one).join('\n\n') : one(ls[0]), closing], '\n\n');
 }
