@@ -23,10 +23,10 @@ const Store = (() => {
   };
   return {
     // Keeps the bytes, not the File, because a shared File can stop being readable later.
-    async addPhoto(file, order = 0) {
+    async addPhoto(file, order = 0, more) {
       const p = {
         id: crypto.randomUUID(), at: Date.now() + order / 1000,
-        name: file.name || 'photo.jpg', type: file.type || 'image/jpeg', data: await file.arrayBuffer(),
+        name: file.name || 'photo.jpg', type: file.type || 'image/jpeg', data: await file.arrayBuffer(), ...more,
       };
       await run('photos', 'readwrite', s => s.put(p));
       return p;
