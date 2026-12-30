@@ -89,3 +89,9 @@ textarea+.main{margin-top:12px}
 
 .pays{margin:0 0 14px}.pays summary span{font-weight:600}.pays .pair{margin-top:10px}.pays .field[hidden]{display:none}
 .askbox+.askbox{margin-top:10px}.pays summary span{flex:1}.pays summary::before{flex:none}
+.reader{display:flex;align-items:center;gap:14px;background:var(--tint);border-radius:14px;padding:14px 16px;margin-bottom:12px}.reader.askbox{display:block;background:var(--warnbg)}.reader b,.reader span{display:block}.reader span{font-size:14px;color:var(--mut)}
+.spin{width:22px;height:22px;flex:none;border:3px solid var(--line);border-top-color:var(--nav);border-radius:50%;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+.save.later{background:var(--soft);color:var(--mut)}
+.filling .field :is(input,textarea):placeholder-shown,.filling .field select:has(option[value=""]:checked){animation:pulse 1.4s ease-in-out infinite}@keyframes pulse{50%{background:var(--tint)}}
+@media(prefers-reduced-motion:reduce){.spin,.filling .field *{animation:none!important}}
+main>div>details:first-child{margin-top:0;border:0}

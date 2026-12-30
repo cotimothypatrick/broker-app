@@ -42,13 +42,13 @@ Note: ${JSON.stringify(note)}`;
     }
     return out;
   }
-  async function call(parts, key, use) {
+  async function call(parts, key, use, limit = 45000) {
     let last = 'Google AI did not answer';
     for (const m of MODELS) {
       let r;
       try {
         r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(45000),
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(limit),
           body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json' } }),
         });
       } catch (e) { last = e.name === 'TimeoutError' ? 'Google AI took too long' : 'No connection to Google AI'; continue; }
@@ -72,7 +72,7 @@ Note: ${JSON.stringify(note)}`;
     const o = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     if (!Array.isArray(o.listings)) throw new Error('The answer could not be read');
     return { listings: o.listings.filter(t => typeof t === 'string' && t.trim()).slice(0, 20).map(t => t.replace(/https?:\/+\S+/gi, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 4000)), name: typeof o.name === 'string' ? o.name.trim().slice(0, 80) : '', link: o.link === true };
-  });
+  }, 30000);
   // Understands a pasted message. The app checks every answer against the message before using it.
   const listing = (note, key) => call([{ text: `Read this property listing from the Philippines and answer with JSON only. The message may mix English and Tagalog, with shortcuts and typing mistakes. Use only what it says. Leave out anything it does not say, and never guess or calculate.
 {"type":"Lot|House and lot|Townhouse|Condo|Commercial","class":"Residential|Commercial|Industrial|Agricultural|","gate":"Own Gate|Inside a Compound|Inside a Compound, Own Gate|","guard":"With Guard|No Guard|","price":pesos,"basis":"gross|net|","nego":true or false,"lot":sqm,"lotMax":sqm,"floor":sqm,"floorMax":sqm,"beds":n,"baths":n,"powder":n,"maid":n,"cars":n,"floors":storeys,"front":meters,"dues":pesos a month,"unit":"","block":"Block 1, Lot 2","address":"house number and street","village":"village or subdivision","brgy":"","city":"","condition":"","furnish":"Fully furnished|Semi-furnished|Furnished|Unfurnished|Bare","building":"condo building name","level":"condo floor","shape":"","facing":"North|Northeast|East|Southeast|South|Southwest|West|Northwest","zoning":"","tenants":"who lives there and until when","taxes":"who pays which taxes","pays":{"sellerTax":"seller|buyer|","vat":"seller|buyer|","broker":"seller|buyer|","dst":"seller|buyer|","transfer":"seller|buyer|","registration":"seller|buyer|","notary":"seller|buyer|","misc":"seller|buyer|","estate":"seller|buyer|","ejsFees":"seller|buyer|"},"titleNote":"","titleHolder":"Individual/s|Corporation","other":"","private":""}
