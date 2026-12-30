@@ -86,7 +86,43 @@ const Parse = (() => {
     return { pays: Object.keys(pays).length ? pays : undefined, taxKind, ejs: EJS.test(t) || undefined };
   }
 
-  function listing(raw) {
+  // ---- Rentals ----
+  // For Sale is the normal case. A message is a rental only if it says so. A tenant who is already there does not make it one.
+  const GOOD = '(?<!\\b(?:good|ideal|perfect|suitable|great|best|potential) )', FORRENT = new RegExp(`${GOOD}\\bfor[ \\t]+(?:(?:long|short)[- ]term[ \\t]+)?(?:rent|lease)\\b|^\\W*FR\\b|\\b(?:rent|lease)[ \\t]*(?:or|/|and|&)[ \\t]*(?:for[ \\t]+)?sale\\b|\\b(?:sale|sell)[ \\t]*(?:or|/|and|&)[ \\t]*(?:for[ \\t]+)?(?:rent|lease)\\b|\\b(?:asking|monthly)[ \\t]+(?:rent|rental|lease)\\b[ \\t]*[:=]|\\b(?:rental|lease|rent)[ \\t]+(?:rate|price)\\b`, 'im'), PAUPAHAN = /\b(?:pinapaupahan|pinauupahan|ipinapaupa|ipapaupa|papaupahan|paupahan|pinaparent(?:ahan)?|pa-?rent|paparentahan)\b/i;
+  const FORSALE = /\bsale\b|\bfs\b|\b(?:pina|bine|ipina)?(?:pa)?benta\b|\bselling\b|\bsell\b/i, TENANT = /tenant|leased|rented|occupied|nangungupahan|umuupa|income|kumikita|currently (?:for )?(?:rent|leas)/i;
+  const AMT = `(?:₱|php\\.?|\\bp)?[ \\t]*${N}[ \\t]*(k|m|mil|million|thousand)?\\b(?![,.]?\\d)`, MONTH = '(?:(?:/|per|a|kada|every|isang)[ \\t]*(?:mos?|months?|buwan)\\b\\.?|monthly\\b)';
+  const MONTHLY = new RegExp(`${AMT}[ \\t]*(?:pesos)?[ \\t]*${MONTH}`, 'gi'), RENTIS = new RegExp(`\\b(?:rent(?:al)?|lease|upa)\\b(?:[ \\t]*(?:rate|price|only))?[^\\d\\n]{0,15}?${AMT}(?![ \\t]*(?:sq|m2|br\\b|bed|storey|floor|year|yr|month|mos|%|/))`, 'gi');
+  const worth = m => { const u = (m[2] || '').toLowerCase(), v = num(m[1]) * (/^(?:k|t)/.test(u) ? 1e3 : u ? 1e6 : 1); return v >= 3000 ? Math.round(v) : 0; };
+  const noDues = t => t.replace(/(?:assoc\w*|condo|monthly)?\s*dues[^\d,\n]{0,15}\d[\d,]*(?:\.\d+)?\s*k?(?:[ \t]*(?:\/|per)[ \t]*(?:month|mo|sqm)\b)*/ig, ' ');
+  function dealOf(raw) {
+    const t = noDues(raw.replace(/https?:\/+\S+/gi, ' ').replace(/[*_~]/g, '')), sale = FORSALE.test(t);
+    if (FORRENT.test(t) || (!sale && PAUPAHAN.test(t))) return sale || (money(t.replace(MONTHLY, ' ').replace(RENTIS, ' ')).price || 0) >= 5e6 ? 'both' : 'rent';
+    // "Condo BGC 2BR 90k/month, 2 deposit 1 advance" does not say for rent, but it is.
+    if (!sale && !TENANT.test(t) && [...t.matchAll(MONTHLY)].some(worth) && !(money(t.replace(MONTHLY, ' ')).price)) return 'rent';
+  }
+  function rentIn(t, deal, o) {
+    t = noDues(t); const all = [...t.matchAll(MONTHLY), ...t.matchAll(RENTIS)].map(worth).filter(Boolean); if (all.length) return all[0];
+    const rate = money(t).each, size = o.type === 'Lot' ? o.lot || o.floor : o.floor || o.lot; if (rate && size && (deal === 'rent' || rate < 5000)) return Math.round(rate * size);
+    if (deal === 'rent') return [...t.matchAll(new RegExp(`(?:₱|php\\.?|\\bp)[ \\t]*${N}[ \\t]*(k|m|mil|million|thousand)?\\b|${N}[ \\t]*(k|thousand)\\b`, 'gi'))].map(m => worth([0, m[1] || m[3], m[2] || m[4]])).find(Boolean);
+  }
+  const months = n => `${n} Month${Number(n) === 1 ? '' : 's'}`;
+  function terms(t, o) {
+    const by = w => { const m = t.match(new RegExp(`\\b(\\d{1,2}|one|two|three|isang|dalawang)[ -]*(?:mos?\\b\\.?|months?|buwang?)?[ -]*(?:na )?(?:of )?(?:security |sec\\.? )?${w}`, 'i')) || t.match(new RegExp(`\\b${w}\\w*[ \\t]*[:=-][ \\t]*(\\d{1,2})\\b`, 'i')); return m && (WORDS[m[1].toLowerCase()] || Number(m[1])); };
+    const adv = by('adv'), dep = by('dep'); if (adv || dep) o.upfront = [adv && months(adv) + ' Advance', dep && months(dep) + ' Deposit'].filter(Boolean).join(', ');
+    const te = t.match(/\bmin(?:imum|\.)?[ \t]+(?:of[ \t]+)?(?:(?:lease|contract|term|stay)[ \t]*(?:term|of|is|:)?[ \t]*)*(\d{1,2}|one|two|three)[- ]*(years?|yrs?|months?|mos)\b/i) || t.match(/\b(\d{1,2}|one|two|three)[- ]*(years?|yrs?|months?|mos)[ \t]*(?:minimum|min\b|(?:lease|contract)\b)/i) || t.match(/\b(?:lease|contract)[ \t]*(?:term|period)?[ \t]*[:=-]?[ \t]*(\d{1,2}|one|two|three)[- ]*(years?|yrs?|months?|mos)\b/i);
+    if (te) { const n = WORDS[te[1].toLowerCase()] || Number(te[1]), w = /^y/i.test(te[2]) ? 'Year' : 'Month'; o.term = `${n} ${w}${n === 1 ? '' : 's'}`; }
+    const mv = t.match(/\b(?:available|move[- ]?in|ready|vacant)\b[^\n.,;]{0,12}\b(?:immediate(?:ly)?|now|anytime|by|from|starting|on|after|date|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[^\n.,;]*/i) || t.match(/\bready for (?:occupancy|move[- ]?in)\b|\bvacant na\b|\bpwede (?:na )?lipat\w*[^\n.,;]*/i);
+    if (mv) o.movein = mv[0].trim().slice(0, 80).replace(/^./, c => c.toUpperCase());
+    const fix = [...t.matchAll(/[^\n.;,]*\b(?:as[- ]is(?:[- ,]+where[- ]is)?|(?:willing|open|ok|okay|payag|pwede|can|will|not|tenant|lessee|owner|lessor)\b[^\n.;,]*\b(?:repairs?|repaint\w*|renovat\w*|furnish\b|fit[- ]?out|improve\w*)|(?:repairs?|renovations?|fit[- ]?out)\b[^\n.;,]*\b(?:tenant|lessee|owner|lessor|account))\b[^\n.;,]*/gi)].map(m => m[0].trim().replace(/^./, c => c.toUpperCase()));
+    const bare = x => /^\W*as[- ]is(?:[- ,]+where[- ]is)?\W*$/i.test(x); if (fix.some(bare) && !o.furnish) o.furnish = 'As-is, where-is';
+    const rest = o.furnish === 'As-is, where-is' ? fix.filter(x => !bare(x)) : fix; if (rest.length) o.repairs = rest.join('. ').slice(0, 300);
+    if (/(?:\bplus|\+)[ \t]*(?:12%[ \t]*)?vat\b|\bvat[- ]ex|\bexclusive of vat/i.test(t)) o.other = [o.other, 'Plus VAT'].filter(Boolean).join('. ');
+  }
+  // What belongs to a sale stays out of a rental, and the other way around. The two amounts are never swapped.
+  const SALE_ONLY = ['price', 'priceNote', 'lastPrice', 'basis', 'pays', 'taxKind', 'ejs', 'titleHolder', 'titleNote', 'taxes'], RENT_ONLY = ['rent', 'upfront', 'term', 'movein', 'repairs'];
+  const sided = o => { for (const k of o.deal === 'rent' ? SALE_ONLY : o.deal === 'both' ? [] : RENT_ONLY) delete o[k]; return o; };
+
+  function listing(raw, deal = dealOf(raw)) {
     let t = raw.replace(/\u00a0/g, ' ').replace(/https?:\/+\S+/gi, ' ').replace(/[*_~]/g, ''); const o = {}, block = blockOf(t);
     if (block) t = t.replace(BLOCK, ' ');
     let mixed;
@@ -135,8 +171,8 @@ const Parse = (() => {
     if (!o.brgy && !o.village) o.brgy = / gh /.test(f) ? 'Greenhills' : / wack wack /.test(f) ? 'Wack-Wack Greenhills' : undefined;
     Object.assign(o, place.complete(o, here));
     if (!o.city && /alabang/i.test(here)) o.city = 'Muntinlupa';
-    if (!o.lot) { const m = t.match(new RegExp(N + SQM, 'i')); if (m && !(o.floor && num(m[1]) === o.floor)) { if (o.type === 'Condo') o.floor ??= num(m[1]); else o.lot = num(m[1]); } }
-    const p = money(t.replace(/(?:assoc\w*|condo|monthly)?\s*dues\D{0,15}\d[\d,]*\s*k?/ig, ' '));
+    if (!o.lot) { const m = t.match(new RegExp(N + SQM, 'i')); if (m && !(o.floor && num(m[1]) === o.floor)) { if (o.type === 'Condo' || (deal && o.type === 'Commercial')) o.floor ??= num(m[1]); else o.lot = num(m[1]); } }
+    const p = money(noDues(t).replace(MONTHLY, ' ').replace(deal ? RENTIS : /$^/, ' ')); if (deal === 'both' && p.each < 5000) delete p.each;
     if (p.price) o.price = p.price; else if (p.each && o.lot) { o.price = Math.round(p.each * o.lot); o.priceNote = '₱' + p.each.toLocaleString('en-US') + ' per sqm'; }
     if (/\bnego|\btumawad|tawad pa|(?:pwede|puwede)[^\n.]{0,12}(?:pag-?usapan|tawad)|mapag-?uusapan|usap na lang/i.test(t) && !/\b(?:non|not|no)\b[- ]*nego/i.test(t)) o.nego = true;
     // Gross: usually the seller pays the CGT and the broker's fee. Net: net to the owner, the buyer pays taxes and fees.
@@ -165,7 +201,7 @@ const Parse = (() => {
     if (co) o.condition = co[0].toLowerCase().replace(/^./, c => c.toUpperCase());
     const lv = t.match(/\b(\d{1,2})(?:st|nd|rd|th)\s*(?:floor|flr)\b/i);
     if (lv && o.type === 'Condo') o.level = lv[0].toLowerCase().replace('flr', 'floor');
-    const du = t.match(/(?:assoc\w*|condo|monthly)?\s*dues\D{0,15}(\d[\d,]*)\s*(k)?/i);
+    const du = t.match(/(?:assoc\w*|condo|monthly)?\s*dues[^\d,\n]{0,15}(\d[\d,]*)\s*(k)?/i);
     if (du) o.dues = num(du[1]) * (du[2] ? 1000 : 1);
     if (/clean\s*title/i.test(t)) o.titleNote = 'Clean title';
     const own = t.match(/\b(?:tct|cct|title|owned|registered|owner)\b[^\n.;]{0,30}\b(corp\w*|company|individuals?)\b/i) || t.match(/\b(corporate|individual)[ -]*(?:owned|title)\b/i);
@@ -186,6 +222,8 @@ const Parse = (() => {
     const tx = t.match(/\b(?:buyer|seller|owner|vendor|vendee|net|exclusive|inclusive|all|plus)\b[^\n.;•*|]*\b(?:tax(?:es)?|cgt|dst|transfer fees?)\b(?![ \t]*dec)[^\n.;•*|]*/i) || t.match(/\b(?:cgt|dst|capital gains|transfer tax)\b[^\n.;•*|]*/i);
     if (tx) o.taxes = first(tx[0]);
     Object.assign(o, whoPays(raw)); if (!o.basis && o.pays && new Set(LINES.concat('vat').map(k => o.pays[k]).filter(x => x && x !== 'unknown')).size > 1) o.basis = 'mixed';
+    if (deal) { const low = t.match(/\b(?:last|lowest|sagad)\b[^.\n;]{0,25}\d[\d,.]*\s*k?\b/i); if (low) o.remarks = [o.remarks, low[0].trim()].filter(Boolean).join('. '); o.deal = deal; o.rent = rentIn(t, deal, o); terms(t, o); if (o.price && o.price === o.rent) delete o.price; if (o.tenants && o.tenants === o.movein) delete o.tenants; if (deal === 'rent' && o.taxes && !/plus vat/i.test(o.other || '')) o.other = [o.other, o.taxes].filter(Boolean).join('. '); }
+    sided(o);
     for (const k in o) if (o[k] === undefined) delete o[k];
     return o;
   }
@@ -220,16 +258,17 @@ const Parse = (() => {
     // Block numbers start again in every village.
     if (block(a) && block(b)) return block(a) === block(b) ? 'Same block and lot' : undefined;
     if (near(a.lot, b.lot, .02) && (!a.price || !b.price || near(a.price, b.price, .15))) return 'Same area and lot size' + (near(a.price, b.price, .01) ? ', same price' : '');
-    if (!a.lot && !b.lot && near(a.floor, b.floor, .02) && near(a.price, b.price, .1)) return 'Same area, floor size and price';
+    if (!a.lot && !b.lot && near(a.floor, b.floor, .02) && (near(a.price, b.price, .1) || near(a.rent, b.rent, .1))) return 'Same area, floor size and price';
   }
 
   function fits(want, l) {
     if ((l.status || 'active') !== 'active') return false;
-    const any = want.types?.length || want.areas || want.max || want.minLot || want.maxLot;
+    const any = want.types?.length || want.rent || want.areas || want.max || want.minLot || want.maxLot;
     if (!any) return false;
     if (want.types?.length && !want.types.includes(l.type) && !(l.type === 'Lot' && l.class === 'Commercial' && want.types.includes('Commercial'))) return false;
     if (want.areas) { const here = flat([l.village, l.brgy, l.area, l.city, l.address].filter(Boolean).join(' ')); if (!want.areas.split(/,| or |\//).some(a => flat(a) && (here.includes(flat(a)) || here.includes(flat(place.canon(a)))))) return false; }
-    if (want.max && l.price && l.price > want.max) return false;
+    if (want.rent ? !['rent', 'both'].includes(l.deal) : l.deal === 'rent') return false;
+    const cost = want.rent ? l.rent : l.price; if (want.max && cost && cost > want.max) return false;
     if (want.minLot && (l.lot || 0) < want.minLot) return false;
     if (want.maxLot && l.lot > want.maxLot) return false;
     return true;
@@ -239,8 +278,8 @@ const Parse = (() => {
   const CHATTER = /^\W*(?:hi|hello|hey|good (?:morning|afternoon|evening|day)|merry|happy|blessed|thanks?|thank you|noted|(?:pls|please)\b|let me know|for sale|fs|rush|details?|dm|pm|message me|available)\b/i;
   // Words that are only a link, a button or unreadable are not details.
   const junk = x => { const w = x.match(/[a-zñ']+/gi) || []; return /[©®™{}§¢¥|~\\]|(?:^|\s)=|=(?:\s|$)|google maps|maps\.app|goo\.gl/i.test(x) || w.filter(y => y.length > 2).length < w.length * .4; };
-  const skipped = raw => (raw = raw.replace(/https?:\/+(?:maps\.app\.)?(?:goo\.gl|(?:www\.|maps\.)?google\.)\S*/gi, ' ').replace(BLOCK, ' ')).split('\n').flatMap(line => { const parts = line.split(/(?<=\D)\.\s+|[;,•*]\s*|\s+but\s+/), hello = /^\W*(?:hi|hello|hey|good )/i.test(line); return parts.filter((x, i) => !(hello && i === 1 && x.trim().split(/\s+/).length === 1)); })
-    .map(x => x.replace(/^[\s*•\-–]+/, '').replace(/[\s.]+$/, '')).filter(x => /[a-z]{3}/i.test(x) && !CHATTER.test(x) && !perSqm(x) && !junk(x) && !Object.keys(listing(x)).length);
+  const skipped = (raw, deal) => (raw = raw.replace(/https?:\/+(?:maps\.app\.)?(?:goo\.gl|(?:www\.|maps\.)?google\.)\S*/gi, ' ').replace(BLOCK, ' ')).split('\n').flatMap(line => { const parts = line.split(/(?<=\D)\.\s+|(?:[;•*]|,(?!\d{3}))\s*|\s+but\s+/), hello = /^\W*(?:hi|hello|hey|good )/i.test(line); return parts.filter((x, i) => !(hello && i === 1 && x.trim().split(/\s+/).length === 1)); })
+    .map(x => x.replace(/^[\s*•\-–]+/, '').replace(/[\s.]+$/, '')).filter(x => /[a-z]{3}/i.test(x) && !CHATTER.test(x) && !perSqm(x) && !junk(x) && !Object.keys(listing(x, deal || null)).filter(k => k !== 'deal').length);
   // A detail said about the rooms or the parking, such as "3 bedrooms all on the second floor".
   const about = raw => raw.split('\n').flatMap(line => line.split(/(?<=\D)\.\s+|[;•*]\s*|\s+but\s+/)).map(x => x.replace(/^[\s*•\-–]+/, '').replace(/[\s.]+$/, '')).filter(x => {
     const m = x.match(/^.*\b(?:t\s*&\s*b|baths?|bathrooms?|bedrooms?|br|cars?|garage|parking|carport)\b/i), rest = m && x.slice(m[0].length).trim();
@@ -249,8 +288,8 @@ const Parse = (() => {
   // Every listing is different. Whatever has no field of its own goes to Other Details, so nothing is lost.
   // Words about the deal, and phone numbers, go to the private notes.
   const PRIVATE = /may[- ]?ari|ahente|professional fee|\bp\.?f\b|brokerage|\bejs\b|extra-?\s?judicial|estate tax|commission|\bcomm\b|co-?\s?brok|sharing|last price|lowest|bottom price|net (?:to|price)|motivated|urgent|\bowner\b|\bseller\b|\bagents?\b|\bbrokers?\b|\bbuyers?\b|\bcontact\b|\bcall\b|\btext\b|viber|whatsapp|telegram|@|https?:|\+?\d[\d\s-]{8,}/i;
-  function read(raw) {
-    const o = listing(raw), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw);
+  function read(raw, deal) {
+    const o = listing(raw, deal || dealOf(raw)), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw, o.deal);
     const other = uniq([o.other, ...about(raw), ...gated(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
     if (other) o.other = other; if (remarks) o.remarks = remarks;
     return neat(o);
@@ -266,10 +305,10 @@ const Parse = (() => {
     // 3.5 T&B is 3 T&B and a powder room.
     if (o.baths > 1 && o.baths % 1) { o.baths = Math.floor(o.baths); o.powder ??= 1; }
     for (const k of ['condition', 'tenants', 'other', 'remarks', 'taxes']) if (o[k]) o[k] = o[k].replace(/[ \t]+/g, ' ');
-    const known = new Set(flat(['type', 'class', 'condition', 'tenants', 'village', 'brgy', 'city', 'address', 'unit', 'block', 'furnish', 'facing', 'shape', 'gate', 'guard', 'building', 'level', 'zoning', 'titleNote', 'titleHolder'].map(k => o[k] || '').join(' ')).split(' ')), add = (on, words) => { if (on) for (const w of words.split(' ')) known.add(w); };
+    const known = new Set(flat(['type', 'class', 'condition', 'tenants', 'village', 'brgy', 'city', 'address', 'unit', 'block', 'furnish', 'facing', 'shape', 'gate', 'guard', 'building', 'level', 'zoning', 'titleNote', 'titleHolder', 'upfront', 'term', 'movein', 'repairs'].map(k => o[k] || '').join(' ')).split(' ')), add = (on, words) => { if (on) for (const w of words.split(' ')) known.add(w); };
     for (const k of NUMS) if (o[k]) known.add(flat(String(o[k])));
-    add(o.beds, 'br bedroom bedrooms'); add(o.baths, 't b tb bath baths bathroom bathrooms toilet toilets cr'); add(o.cars, 'cg ps car cars garage parking slot slots carport'); add(o.maid, 'maid maids room rooms'); add(o.powder, 'powder room'); add(o.floors, 'storey storeys story floors'); add(o.lot, 'lot'); add(o.floor, 'floor');
-    const each = o.price && o.lot ? Math.round(o.price / o.lot) : 0, money = [o.price, each, o.lotMax && 0].filter(Boolean).flatMap(v => [v, v / 1e3 + 'k', v / 1e6 + 'm', v / 1e6]).map(v => flat(String(v)));
+    add(o.beds, 'br bedroom bedrooms'); add(o.baths, 't b tb bath baths bathroom bathrooms toilet toilets cr'); add(o.cars, 'cg ps car cars garage parking slot slots carport'); add(o.maid, 'maid maids room rooms'); add(o.powder, 'powder room'); add(o.floors, 'storey storeys story floors'); add(o.lot, 'lot'); add(o.floor, 'floor'); add(o.deal, 'rent rental lease monthly month'); add(o.upfront, 'adv dep mos months month security'); add(o.term, 'min minimum lease contract term yr yrs year');
+    const each = o.price && o.lot ? Math.round(o.price / o.lot) : 0, money = [o.price, o.rent, each, o.lotMax && 0].filter(Boolean).flatMap(v => [v, v / 1e3 + 'k', v / 1e6 + 'm', v / 1e6]).map(v => flat(String(v)));
     const said = (x, more) => { const tax = o.pays && /\btax|\bcgt\b|\bcwt\b|\bewt\b|\bdst\b/i.test(x); return flat(x.replace(/(\d),(?=\d{3})/g, '$1').replace(/[₱]/g, '').replace(/\bP(?=\d)/gi, '')).split(' ').every(w => EVERYDAY.has(w) || known.has(w) || money.includes(w) || (more && tax && /^(?:s|some|tax|taxes|pass\w*|pays?|paying|shoulders?|sellers?|buyers?|owners?|wants?|also|cgt|cwt|ewt|dst)$/.test(w))); };
     const other = together(cutUp(o.other).filter(x => !ASK.test(x) && !said(x)).map(x => x.replace(/^(?:with )?(?:a )?\d+[- ]*(?:cars?|slots?)?[- ]*(?:garage|parking|carport)?\s+but\s+/i, '').replace(/^./, c => c.toUpperCase())));
     const remarks = together(cutUp(o.remarks).filter(x => (!ASK.test(x) || /\d[\d\s-]{7,}/.test(x)) && !said(x, true)).map(x => x.replace(/^./, c => c.toUpperCase())));
@@ -286,7 +325,7 @@ const Parse = (() => {
   const noBlock = s => (s || '').replace(BLOCK, ' ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+/g, ' ');
   // Numbers that do not add up. Most mistakes in reading a message show up here.
   function doubts(v, raw = '') {
-    const out = [], n = x => Math.round(x).toLocaleString('en-US'), said = money(raw.replace(/https?:\/+\S+/gi, ' ')).each, size = v.type === 'Condo' ? v.floor || v.lot : v.lot || v.floor;
+    const out = [], n = x => Math.round(x).toLocaleString('en-US'), each_ = money(raw.replace(/https?:\/+\S+/gi, ' ')).each, said = v.deal && each_ < 5000 ? 0 : each_, size = v.type === 'Condo' ? v.floor || v.lot : v.lot || v.floor;
     if (said && v.price && size) {
       const near = x => x && [x, v.lotMax && x === v.lot ? v.lotMax : 0, v.floorMax && x === v.floor ? v.floorMax : 0].some(y => y && Math.abs(v.price / y / said - 1) < .03);
       if (!near(v.lot) && !near(v.floor)) { out.push(`₱${n(v.price)} for ${n(size)} sqm is ₱${n(v.price / size)} per sqm, but the message says ₱${n(said)}. Check the area and the price.`); return out; }
@@ -294,6 +333,8 @@ const Parse = (() => {
     if (v.lot && v.lot < 25 && v.type !== 'Condo') out.push(`A lot of ${v.lot} sqm is very small.`);
     else if (v.lot && v.price && v.type !== 'Condo' && v.price / v.lot > 2e6) out.push(`That is ₱${n(v.price / v.lot)} per sqm of lot, which is very high.`);
     if (v.lot && v.price && v.price / v.lot < 3000 && v.class !== 'Agricultural') out.push(`That is only ₱${n(v.price / v.lot)} per sqm of lot.`);
+    if (v.price && v.price < 3e5) out.push(`A sale price of ₱${n(v.price)} is very low. Is it the monthly rent?`);
+    if (v.rent && (v.rent < 3000 || v.rent > 5e6)) out.push(`A monthly rent of ₱${n(v.rent)} is very ${v.rent < 3000 ? 'low' : 'high. Is it the sale price?'}`.replace(/low$/, 'low.'));
     if (v.floor && v.floor < 12) out.push(`A floor area of ${v.floor} sqm is very small.`);
     if (v.beds > 20 || v.baths > 25) out.push('That is a lot of rooms.');
     return out;
@@ -302,15 +343,15 @@ const Parse = (() => {
   // Google AI does the reading. The rules only check it: a number must be in the message, a private fact never becomes a public one,
   // and where the two plainly disagree on who pays, it stays open and the broker is asked. Without Google AI, read() is used by itself.
   const TEXTS = ['condition', 'building', 'level', 'shape', 'zoning', 'tenants', 'taxes', 'unit'], NUMS = ['lot', 'lotMax', 'floor', 'floorMax', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'dues', 'front'];
-  const LABEL = { price: 'price', lot: 'lot area', floor: 'floor area', beds: 'number of bedrooms', baths: 'number of baths', cars: 'number of cars', dues: 'monthly dues', floors: 'number of floors', front: 'frontage', lastPrice: 'lowest price' };
+  const LABEL = { price: 'price', lot: 'lot area', floor: 'floor area', beds: 'number of bedrooms', baths: 'number of baths', cars: 'number of cars', dues: 'monthly dues', floors: 'number of floors', front: 'frontage', lastPrice: 'lowest price', rent: 'monthly rent' };
   const LINE = { sellerTax: 'the CGT/EWT', vat: 'the VAT', broker: 'the broker’s fee', dst: 'the documentary stamp tax', transfer: 'the transfer tax', registration: 'the registration fees', notary: 'the notary fees', misc: 'the misc. fees', estate: 'the estate tax', ejsFees: 'the EJS costs' };
   const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, isa: 1, isang: 1, dalawa: 2, dalawang: 2, tatlo: 3, tatlong: 3, apat: 4, lima: 5, limang: 5, anim: 6, pito: 7, pitong: 7, walo: 8, walong: 8, siyam: 9, sampu: 10, sampung: 10, dos: 2, tres: 3, kwatro: 4, singko: 5, onse: 11, dose: 12, dalawampu: 20, dalawampung: 20, tatlumpu: 30, tatlumpung: 30, apatnapu: 40, apatnapung: 40, limampu: 50, limampung: 50 };
   const TAGALOG = /\b(?:ang|ng|mga|sa|po|na|yung|ito|yan|pa|kay|si|daw|lang|kasama|sagot|bahala|may|hindi)\b/gi, isTagalog = t => (t.match(TAGALOG) || []).length > 1;
   const SHORT_CITY = { qc: 'Quezon City', sj: 'San Juan', sjc: 'San Juan', manda: 'Mandaluyong', maynila: 'Manila', kyusi: 'Quezon City', paranaque: 'Parañaque', 'las pinas': 'Las Piñas' };
   const comma = n => n.toLocaleString('en-US');
   // With a reply to questions, the rules only read the reply, so the questions themselves are never taken for facts.
-  function merge(raw, ai, said = raw) {
-    const r = read(said), bare = raw.replace(/https?:\/+\S+/gi, ' '), text = ' ' + flat(bare) + ' ', has = new Set([1]), o = {}, flags = [], plainly = !isTagalog(bare) && !/\b(?:except|other than|but not|unless)\b/i.test(bare);
+  function merge(raw, ai, said = raw, fixed) {
+    const rental = fixed || dealOf(said), r = read(said, rental), bare = raw.replace(/https?:\/+\S+/gi, ' '), text = ' ' + flat(bare) + ' ', has = new Set([1]), o = {}, flags = [], plainly = !isTagalog(bare) && !/\b(?:except|other than|but not|unless)\b/i.test(bare);
     const hectares = bare.match(new RegExp(`\\b(\\d+(?:\\.\\d+)?|${Object.keys(WORDS).join('|')})[ -]+(?:hectares?|ektarya)`, 'i')), land = hectares && (WORDS[hectares[1].toLowerCase()] || Number(hectares[1])) * 1e4; if (land) has.add(land);
     for (const m of bare.matchAll(/(\d[\d,]*(?:\.\d+)?)[ \t]*(k\b|m\b|mm\b|mil|million|thousand|ha\b|hectares?|ektarya)?/gi)) { const v = num(m[1]), u = m[2] || ''; has.add(v); if (v < 20 && v % 1) has.add(Math.floor(v)); if (u) has.add(Math.round(v * (/^[kt]/i.test(u) ? 1e3 : /^[he]/i.test(u) ? 1e4 : 1e6))); else if (v >= 1 && v < 1000) has.add(Math.round(v * 1e6)); }
     for (const w in WORDS) if (text.includes(' ' + w + ' ')) has.add(WORDS[w]);
@@ -325,6 +366,10 @@ const Parse = (() => {
       if (spelled && v >= 100 && ['price', 'lastPrice', 'lot', 'dues'].includes(k)) { o[k] = v; flags.push([k, `The message spells out the ${LABEL[k]}. Is ${comma(v)} right?`]); return; }
       if (r[k]) o[k] = r[k]; if (LABEL[k]) flags.push([k, `Please check the ${LABEL[k]}. Google AI read ${comma(v)}, but that is not in the message.`]);
     };
+    // For Sale unless the message says otherwise. The rent a tenant pays now is not an offer to rent it out.
+    const deal = fixed || (['rent', 'both'].includes(ai.deal) && /rent|leas|upa|month|buwan|\bmo\b|\bfr\b/i.test(raw) ? ai.deal : ai.deal === 'sale' ? undefined : rental); if (deal) o.deal = deal;
+    if (ai.deal === 'sale' && !fixed && rental) flags.push(['price', `Is it for sale${rental === 'both' ? ' only, or also for rent' : ' or for rent'}?`]);
+    if (deal === 'rent' && !(Number(ai.rent) > 0) && Number(ai.price) > 0) ai = { ...ai, rent: ai.price }; if (deal === 'rent') ai = { ...ai, price: undefined, lastPrice: undefined };
     for (const k of NUMS) number(k); for (const k of ['beds', 'baths', 'cars', 'dues']) if (plainly && ai[k] === undefined && !o[k] && r[k]) o[k] = r[k];
     if (land && !o.lot && !(Number(ai.lot) > 0)) o.lot = land; for (const k of ['lot', 'floor']) if (!(o[k + 'Max'] > o[k])) delete o[k + 'Max'];
     // Sizes and the price are too important to lose. If only the rules found one, it is used, and the broker is asked.
@@ -332,7 +377,14 @@ const Parse = (() => {
     if (['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'].includes(ai.type)) o.type = ai.type; else if (r.type) o.type = r.type;
     if (o.type === 'Townhouse' && o.lot > o.floor * 1.5) flags.push(['lot', `Is ${comma(o.lot)} sqm the lot area and ${comma(o.floor)} sqm the floor area? That is unusual for a townhouse.`]);
     if (o.type === 'Commercial' && r.type === 'Lot' && !o.floor) o.type = 'Lot';
-    const each = has.has(Number(ai.perSqm)) && Number(ai.perSqm) > 1 ? Number(ai.perSqm) : money(raw).each, size = o.type === 'Condo' ? o.floor || o.lot : o.lot || o.floor, by = each && size ? Math.round(each * size) : 0;
+    const rate = has.has(Number(ai.perSqm)) && Number(ai.perSqm) > 1 ? Number(ai.perSqm) : money(raw).each, lease = deal === 'rent' || (deal === 'both' && rate < 5000), each = lease ? 0 : rate, size = o.type === 'Condo' ? o.floor || o.lot : o.lot || o.floor, by = each && size ? Math.round(each * size) : 0;
+    if (deal) {
+      const area = o.type === 'Lot' ? o.lot || o.floor : o.floor || o.lot, v = Number(ai.rent), sum = lease && rate && area ? Math.round(rate * area) : 0; for (const x of [...has]) if (x > 2 && x < 1000) has.add(Math.round(x * 1000));
+      if (sum && (!(v > 0) || Math.abs(v / sum - 1) < .01 || v === rate)) o.rent = sum; else number('rent');
+      if (!o.rent && r.rent) { o.rent = r.rent; flags.push(['price', `Is ₱${comma(r.rent)} the monthly rent?`]); }
+      for (const k of ['upfront', 'term', 'movein', 'repairs']) if (fair(ai[k])) o[k] = clean(ai[k]); else if (plainly && r[k]) o[k] = r[k];
+    }
+    if (deal === 'rent') delete r.price;
     if (Number(ai.price) > 0 && by && Math.abs(ai.price / by - 1) < .01) o.price = Math.round(ai.price); else number('price');
     if (!o.price && by) { o.price = by; o.priceNote = `₱${comma(each)} per sqm`; } else if (!o.price && r.price) { o.price = r.price; flags.push(['price', `Is ₱${comma(r.price)} the asking price?`]); }
     if (o.price && o.price === r.price && r.priceNote) o.priceNote = r.priceNote;
@@ -342,7 +394,7 @@ const Parse = (() => {
       if (GATES.includes(ai.gate) && (ai.gate === GATES[0] || /compound|(?:shared|common) gate|\bth-?c\b/i.test(raw)) && (ai.gate === GATES[1] || /\bgates?\b|\bth-?g\b|\bgeyt\b/i.test(raw))) o.gate = ai.gate; else if (r.gate) o.gate = r.gate;
       if (GUARDS.includes(ai.guard) && /guard|gwardiya|bantay|security/i.test(raw)) o.guard = ai.guard; else if (r.guard) o.guard = r.guard;
     }
-    if (['Fully furnished', 'Semi-furnished', 'Unfurnished', 'Furnished', 'Bare'].includes(ai.furnish) && /furnish|bare|\bf\/?f\b|gamit|muwebles/i.test(raw)) o.furnish = ai.furnish;
+    if (['Fully furnished', 'Semi-furnished', 'Unfurnished', 'Furnished', 'Bare', 'As-is, where-is'].includes(ai.furnish) && /furnish|bare|as[- ]is|\bf\/?f\b|gamit|muwebles/i.test(raw)) o.furnish = ai.furnish;
     if (/^(?:(?:north|south)(?:east|west)?|east|west)$/i.test(ai.facing || '') && /facing|north|south|east|west|orient|harap|silangan|kanluran|hilaga|timog/i.test(raw)) o.facing = clean(ai.facing.toLowerCase());
     if (['Individual/s', 'Corporation'].includes(ai.titleHolder) && /titl|titul|tct|cct|corp|individual|owner|may[- ]?ari|\binc\b/i.test(raw)) o.titleHolder = ai.titleHolder; else if (r.titleHolder) o.titleHolder = r.titleHolder;
     if (r.titleNote) o.titleNote = r.titleNote; else if (fair(ai.titleNote) && /titl|titul|tct|cct|mortgag|sanla|loan|bank|bangko|inherit|mana|heirs|estate|tax dec/i.test(raw)) o.titleNote = ai.titleNote.trim();
@@ -359,7 +411,7 @@ const Parse = (() => {
     const known = o.village && place.find(o.village, true); if (known) o.village = known.village;
     if (o.address) o.address = noBlock(o.address); if (!o.address) delete o.address; else if (place.isAH(o.brgy)) o.address = place.street(o.address);
     Object.assign(o, place.complete(o, raw));
-    if (/nego|usap|tawad|tumawad|flexib|offer|discount|pwede pa|adjust/i.test(raw) && (ai.nego === true || r.nego)) o.nego = true;
+    if (/nego|\bneg\b|usap|tawad|tumawad|flexib|offer|discount|pwede pa|adjust/i.test(raw) && (ai.nego === true || r.nego)) o.nego = true;
     if (['gross', 'net'].includes(ai.basis) && (ai.basis === 'gross' ? /gross|\bgrs+\b|inclusive|kasama|included|lahat|all[- ]?in/i : /\bnett?\b|clean|malinis|owner|may[- ]?ari|seller|take/i).test(raw)) o.basis = ai.basis; else if (ai.basis === undefined && ['gross', 'net'].includes(r.basis)) o.basis = r.basis;
     // Who pays. Where the message plainly says the opposite of what Google understood, neither is used.
     const about = /\btax|capital|gains|komisyon|buwis|\bfees?\b|expens|gastos|bayarin|transfer|lipat|\bcgt|ewt\b|\bcwt|\bvat\b|\bdst\b|stamp|regist|notar|comm|\bpf\b|broker|ahente|\bejs\b|estate|lahat|\ball\b/i, broad = /\ball\b|all[- ]in|lahat|\brest\b|\biba\b|every|gastos|bayarin|\bfees\b|expens|transfer|lipat|except|taxes|buwis/i, pays = {}, open = [];
@@ -387,7 +439,8 @@ const Parse = (() => {
     for (const m of bare.matchAll(/(?:\+?63|\b0)[ -]?9\d{2}[ -]?\d{3}[ -]?\d{4}\b/g)) if (!hide.some(y => y.replace(/\D/g, '').includes(m[0].replace(/\D/g, '').slice(-9)))) hide.push('Contact number: ' + m[0]);
     if (ai.other === undefined && r.other) o.other = r.other; else if (show.length) o.other = show.join('. ');
     if (hide.length) o.remarks = hide.join('. '); else if (ai.private === undefined && r.remarks) o.remarks = r.remarks;
-    neat(o);
+    if (deal === 'rent' && fair(ai.taxes)) o.other = [o.other, clean(ai.taxes)].filter(Boolean).join('. ');
+    if (o.price && o.price === o.rent) delete o.price; sided(o); neat(o);
     const asked = [ai.check].flat().filter(x => x && typeof x.ask === 'string' && x.ask.trim() && x.ask.length < 220 && (typeof x.from !== 'string' || !x.from.trim() || real(x.from, .7))).map(x => x.ask.trim()), rank = k => { const i = ['price', 'pays', 'lot', 'floor'].indexOf(k); return i < 0 ? 9 : i; };
     const ours = flags.sort((x, y) => rank(x[0]) - rank(y[0])).filter(([k]) => !asked.some(y => k === 'price' ? /price|₱/i.test(y) : k === 'pays' ? /pay|tax|fee|commission/i.test(y) : false)).map(x => x[1]), check = [...asked, ...ours].slice(0, 2);
     if (check.length) o.check = check;
@@ -395,6 +448,7 @@ const Parse = (() => {
     return o;
   }
 
-  return { split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
+  const monthly = s => { const v = amount(s); return v && /^\D*\d{1,3}(?:\.\d+)?\s*$/.test(String(s)) ? v / 1000 : v; };
+  return { sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;

@@ -26,19 +26,24 @@ const atHouse = l => /\d/.test((l.address || '').replace(/\b\d{1,3}(?:st|nd|rd|t
 const FIELDS = {
   lot: ['Lot Area', 1, v => v + ' sqm lot', ' sqm'], floor: ['Floor Area', 1, v => v + ' sqm floor', ' sqm'], beds: ['Bedrooms', 1, v => v + 'BR'], baths: ['Toilet & Bath', 1, v => v + 'T&B'], powder: ['Powder Room', 1, v => plural(v, 'Powder Room')], maid: ['Maid’s Room', 1, v => plural(v, 'Maid’s Room')], cars: ['Parking', 1, v => v + '-Car Parking', ' cars'],
   floors: ['Number of Floors', 1, v => plural(v, 'Storey')], class: ['Classification', 0], gate: ['Gate or Compound', 0], guard: ['Guard', 0], condition: ['Condition', 0], furnish: ['Furnishing', 0], building: ['Building', 0], level: ['Floor Level', 0], dues: ['Monthly Dues', 1, v => 'Dues ' + full(v)],
+  repairs: ['Repairs & Renovation', 0], upfront: ['Advance & Deposit', 0], term: ['Minimum Lease', 0], movein: ['Move-In', 0],
   front: ['Frontage', 1, v => v + ' m Frontage', ' m'], shape: ['Shape', 0], facing: ['Facing', 0, v => 'Facing ' + v], zoning: ['Zoning', 0], tenants: ['Occupancy', 0], taxes: ['Taxes', 0], other: ['Other Details', 0],
 };
 // These are picked from a list, with "Not Stated" first.
-const CHOICES = { class: Parse.CLASSES, gate: Parse.GATES, guard: Parse.GUARDS };
+const CHOICES = { furnish: ['Bare', 'Unfurnished', 'Semi-furnished', 'Furnished', 'Fully furnished', 'As-is, where-is'], class: Parse.CLASSES, gate: Parse.GATES, guard: Parse.GUARDS };
 // A house and lot and a townhouse always show the same fields.
 const HOUSE = ['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'gate', 'dues', 'furnish', 'front', 'shape', 'facing', 'condition', 'tenants'];
 const BY_TYPE = { '': ['lot', 'floor', 'beds', 'baths', 'cars'], Lot: ['lot', 'class', 'front', 'shape', 'facing', 'dues', 'tenants'], 'House and lot': HOUSE, Townhouse: HOUSE, Condo: ['building', 'level', 'floor', 'cars', 'beds', 'baths', 'powder', 'maid', 'furnish', 'facing', 'dues', 'condition', 'tenants'], Commercial: ['building', 'level', 'lot', 'floor', 'floors', 'cars', 'front', 'shape', 'zoning', 'dues', 'furnish', 'baths', 'condition', 'tenants'] };
 // The usual fields for the type, then anything else that was filled in, so no detail is ever hidden.
-const fieldsOf = l => { const usual = BY_TYPE[l.type || ''] || BY_TYPE[''], base = usual === HOUSE && /compound/i.test(l.gate || '') ? HOUSE.flatMap(k => k === 'gate' ? ['gate', 'guard'] : k) : usual; return [...base, ...Object.keys(FIELDS).filter(k => !['other', 'class'].includes(k) && !base.includes(k) && l[k]), 'other']; };
-const WIDE = ['condition', 'tenants', 'taxes', 'other'];
-const nameOf = (k, l) => ({ Condo: { floor: 'Unit Area', cars: 'Parking Slots' }, Commercial: { cars: 'Parking Slots' } })[l.type]?.[k] || FIELDS[k][0];
+const RENT_FIELDS = ['term', 'repairs', 'upfront', 'movein'];
+// For Sale is the normal case, so only a rental says so. "both" is for sale and for rent.
+const DEALS = [['', 'For Sale'], ['rent', 'For Rent'], ['both', 'For Sale or Rent']], sells = l => l.deal !== 'rent', rents = l => l.deal === 'rent' || l.deal === 'both';
+const monthly = v => full(v) + '/Month', cost = (l, f = short) => [sells(l) && l.price && f(l.price), rents(l) && l.rent && monthly(l.rent)].filter(Boolean).join(' or ') || (l.deal === 'rent' ? 'No rent yet' : 'No price yet');
+const fieldsOf = l => { const usual = BY_TYPE[l.type || ''] || BY_TYPE[''], base = [...(usual === HOUSE && /compound/i.test(l.gate || '') ? HOUSE.flatMap(k => k === 'gate' ? ['gate', 'guard'] : k) : usual).filter(k => k !== 'furnish' || !rents(l)), ...(rents(l) ? ['furnish', ...RENT_FIELDS] : [])]; return [...base, ...Object.keys(FIELDS).filter(k => !['other', 'class'].includes(k) && !base.includes(k) && l[k]), 'other']; };
+const WIDE = ['repairs', 'upfront', 'movein', 'condition', 'tenants', 'taxes', 'other'];
+const nameOf = (k, l) => k === 'furnish' && rents(l) ? 'Turnover' : ({ Condo: { floor: 'Unit Area', cars: 'Parking Slots' }, Commercial: { cars: 'Parking Slots' } })[l.type]?.[k] || FIELDS[k][0];
 const valueOf = (k, l) => !l[k] ? '' : k === 'dues' ? full(l[k]) : k === 'cars' ? plural(l[k], ['Condo', 'Commercial'].includes(l.type) ? 'Slot' : 'Car') : FIELDS[k][1] ? size(k, l) + (FIELDS[k][3] || '') : nice(l[k]);
-const each = l => l.type === 'Lot' && l.lot && l.price ? full(Math.round(l.price / l.lot)) : '';
+const each = l => sells(l) && l.type === 'Lot' && l.lot && l.price ? full(Math.round(l.price / l.lot)) : '';
 // How the broker uses these words. Gross: usually the seller pays their tax and the broker's fee, and the buyer pays to move the title to their name. Net: the buyer pays everything.
 // What the message says, or a line changed by hand, comes first. A later expense computation can start from payOf().
 const BASIS = { gross: 'Gross', net: 'Net', mixed: 'Mixed' };
@@ -46,7 +51,7 @@ const PAYS = { sellerTax: 'CGT/EWT', vat: 'VAT', broker: 'Broker’s Fee', dst: 
 // VAT, estate tax and EJS costs are never assumed from Gross. Estate tax and EJS costs are not assumed from Net either.
 const EJS_LINES = ['estate', 'ejsFees'], hasLine = (l, k) => EJS_LINES.includes(k) ? !!l.ejs : true;
 const payOf = (l, k) => {
-  if (!hasLine(l, k)) return '';
+  if (!sells(l) || !hasLine(l, k)) return '';
   const set = l.pays?.[k]; if (set) return set === 'unknown' ? '' : set;
   if (EJS_LINES.includes(k)) return '';
   if (l.basis === 'net') return 'buyer';
@@ -117,6 +122,7 @@ const clock = t => { if (!t) return ''; const [a, b] = t.split(':').map(Number);
 const person = name => { const f = Parse.flat(name); return f && Data.list('person').find(p => Parse.flat(p.name) === f); };
 async function personFor(name, role = 'Other') { name = (name || '').trim(); if (!name) return null; return person(name) || Data.make('person', { name, role, last: Date.now() }); }
 const listings = () => Data.list('listing').sort((a, b) => b.created - a.created);
+const gone = l => ({ sold: 'Sold', rented: 'Rented' })[l.status] || 'Off the market';
 const active = l => (l.status || 'active') === 'active';
 const sizes = l => { const s = [l.lot && 'LA ' + size('lot', l), l.floor && 'FA ' + size('floor', l)].filter(Boolean).join(', '); return s ? s + ' sqm' : rooms(l); };
 
@@ -177,18 +183,26 @@ function gaps(l) {
   const built = l.type && l.type !== 'Lot', home = ['House and lot', 'Townhouse', 'Condo'].includes(l.type), condo = l.type === 'Condo', out = [], add = (on, ...x) => { if (on) out.push(x); };
   for (const x of l.check || []) { const q = x.match(/^[^?]*\?/)?.[0]; if (q && !/^(?:please check|the message|is [₱\d])/i.test(x)) add(true, 'check', 'one unclear point', q, 1); }
   add(!l.type, 'type', 'the type', 'What type of property is it?', 1);
-  add(!l.price, 'price', 'the price', 'What is the asking price?', 1);
+  add(sells(l) && !l.price, 'price', 'the price', 'What is the asking price?', 1);
   add(!l.village && !l.brgy && !l.address, 'place', 'the location', l.city ? `Where in ${l.city} is it? The village or barangay is enough for now.` : 'Where is it? The village or barangay and the city are enough for now.', 1);
   add(!l.lot && !condo, 'lot', 'the lot area', 'What is the lot area?', 1);
   add(built && !l.floor, 'floor', condo ? 'the unit area' : 'the floor area', condo ? 'What is the size of the unit?' : 'What is the floor area, even an estimate?', 1);
   add(home && !l.beds, 'beds', 'the bedrooms', 'How many bedrooms does it have?', 1);
   add(home && !l.baths, 'baths', 'the T&B', 'How many toilets and baths does it have?', 1);
-  const tax = !payOf(l, 'sellerTax'), fee = !payOf(l, 'broker'); add(tax || fee, 'pays', 'who pays', tax && fee ? 'Is the price gross or net? I would like to know who pays the CGT or EWT, and if the broker’s fee is already included.' : fee ? 'Is the broker’s fee already included in the price?' : 'Who will pay the CGT or EWT, the seller or the buyer?', 1);
-  add(!l.titleHolder, 'titleHolder', condo ? 'the CCT holder' : 'the TCT holder', `Is the ${condo ? 'CCT' : 'TCT'} under an individual or a corporation?`, 1);
+  if (rents(l)) {
+    add(!l.rent, 'rent', 'the monthly rent', 'How much is the monthly rent?', 1);
+    if (built) add(!l.furnish, 'furnish', 'the turnover', 'How will it be turned over: bare, semi-furnished, furnished or as-is-where-is?', 1);
+    if (built) add(!l.repairs && !/as-is/i.test(l.furnish || ''), 'repairs', 'repairs', 'Is the owner willing to do repairs, repainting or renovation before move-in? If yes, which ones, and who will pay?', 1);
+    add(!l.upfront, 'upfront', 'the advance and deposit', 'How many months are the advance and deposit?', 1);
+    add(!l.term, 'term', 'the minimum lease', 'What is the minimum lease?');
+    add(!l.movein, 'movein', 'the move-in date', 'When can a tenant move in?');
+  }
+  const tax = !payOf(l, 'sellerTax'), fee = !payOf(l, 'broker'); add(sells(l) && (tax || fee), 'pays', 'who pays', tax && fee ? 'Is the price gross or net? I would like to know who pays the CGT or EWT, and if the broker’s fee is already included.' : fee ? 'Is the broker’s fee already included in the price?' : 'Who will pay the CGT or EWT, the seller or the buyer?', 1);
+  add(sells(l) && !l.titleHolder, 'titleHolder', condo ? 'the CCT holder' : 'the TCT holder', `Is the ${condo ? 'CCT' : 'TCT'} under an individual or a corporation?`, 1);
   add(condo && !l.dues, 'dues', 'the monthly dues', 'How much are the monthly dues?');
   add(home && !l.cars, 'cars', 'parking', condo ? 'How many parking slots come with it?' : 'How many cars fit in the garage?');
-  add(built && !l.tenants, 'tenants', 'the occupancy', 'Is it vacant now, or is someone living there?');
-  add(!l.photos?.length, 'photos', 'photos', 'Do you have photos I can share with buyers?');
+  add(built && !l.tenants && !rents(l), 'tenants', 'the occupancy', 'Is it vacant now, or is someone living there?');
+  add(!l.photos?.length, 'photos', 'photos', `Do you have photos I can share with ${rents(l) ? 'clients' : 'buyers'}?`);
   return out;
 }
 const mustAsk = l => gaps(l).some(g => g[3]);
@@ -203,7 +217,7 @@ function viewAsk(id) {
   const all = gaps(l), t = askTask(id), ticked = new Set(all.slice(0, 4).map((_, i) => i)); let edited = false;
   const who = h('input', { type: 'text', value: l.source || '', list: 'people', autocomplete: 'off', placeholder: 'Name', onchange: async () => { const n = who.value.trim(); await Data.save({ id, source: n || undefined }); draw(); } });
   const first = n => { const w = (n || '').trim().split(/\s+/); return /^(?:tito|tita|sir|ma['’]?am|mam|kuya|ate|atty|engr|arch|dr|mr|mrs|ms|boss|bro|sis)\.?$/i.test(w[0]) ? w.slice(0, 2).join(' ') : w[0]; };
-  const words = () => { const qs = all.filter((_, i) => ticked.has(i)).map(g => g[2]), at = l.village || l.brgy || l.city, what = l.type ? kind(l).toLowerCase() : 'property'; return `Hi${who.value.trim() ? ' ' + first(who.value) : ''}, thank you for sharing the ${what}${at ? ' in ' + at : ''}. I would like to offer it to my buyers. May I ask ${qs.length > 1 ? 'a few things' : 'one thing'}?\n\n${qs.length > 1 ? qs.map((q, i) => `${i + 1}. ${q}`).join('\n') : qs[0] || ''}\n\nThank you!`; };
+  const words = () => { const qs = all.filter((_, i) => ticked.has(i)).map(g => g[2]), at = l.village || l.brgy || l.city, what = l.type ? kind(l).toLowerCase() : 'property'; return `Hi${who.value.trim() ? ' ' + first(who.value) : ''}, thank you for sharing the ${what}${at ? ' in ' + at : ''}. I would like to offer it to my ${rents(l) ? 'clients' : 'buyers'}. May I ask ${qs.length > 1 ? 'a few things' : 'one thing'}?\n\n${qs.length > 1 ? qs.map((q, i) => `${i + 1}. ${q}`).join('\n') : qs[0] || ''}\n\nThank you!`; };
   const box = h('textarea', { rows: 14, class: 'msg', 'aria-label': 'Message', oninput: () => { edited = true; } }), draw = () => { if (!edited) box.value = words(); }; draw();
   const sent = async () => { const d = inDays(2); date.value = d; const now = askTask(id); if (now) await Data.save({ id: now.id, date: d }); else { await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: d }); await Data.save({ id, askedAt: Date.now() }); } const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); await sent(); toast('Copied. I will remind you in 2 days if something is still missing.'); } catch { box.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
@@ -213,15 +227,15 @@ function viewAsk(id) {
   const reply = h('textarea', { rows: 3, 'aria-label': 'Their reply', placeholder: 'Paste their reply here, like: individual po, kasama na 3%' }), found = h('div', { role: 'status' });
   const fillIn = btn('Fill in the listing', async () => {
     const said = reply.value.trim(); if (!said) return toast('Paste their reply first.');
-    const asked = all.filter((_, i) => ticked.has(i)).map(g => g[2]), text = `${kind(l) || 'Property'}. Question: ${asked.join(' ')}\nAnswer: ${said}`; let got;
+    const asked = all.filter((_, i) => ticked.has(i)).map(g => g[2]), text = `${kind(l) || 'Property'}${rents(l) ? l.deal === 'both' ? ' for sale or for rent' : ' for rent' : ''}. Question: ${asked.join(' ')}\nAnswer: ${said}`; let got;
     fillIn.disabled = true; found.replaceChildren(h('p', { class: 'mut' }, 'Reading the reply…'));
-    try { got = aiKey ? Parse.merge(text, await AI.listing(text, aiKey), said) : Parse.read(said); } catch (e) { got = Parse.read(said); toast(e.message + '. The app read it by itself, so check it closely.'); } fillIn.disabled = false;
+    try { got = aiKey ? Parse.merge(text, await AI.listing(text, aiKey), said, l.deal) : Parse.read(said, l.deal); } catch (e) { got = Parse.read(said, l.deal); toast(e.message + '. The app read it by itself, so check it closely.'); } fillIn.disabled = false;
     const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null), news = [];
     for (const [k, v] of Object.entries(got)) { if (['check', 'priceNote', 'taxKind', 'raw', 'type'].includes(k) && !(k === 'type' && !l.type)) continue;
       const value = k === 'pays' ? { ...l.pays, ...Object.fromEntries(Object.entries(v).filter(x => x[1] !== 'unknown')) } : ['other', 'remarks'].includes(k) ? [l[k], ...Parse.cutUp(v).filter(x => !Parse.flat(l[k] || '').includes(Parse.flat(x)))].filter(Boolean).join('. ') : v;
       if (same(value, l[k]) || (k === 'pays' && !Object.keys(value).length)) continue; news.push([k, value, ['other', 'remarks'].includes(k) ? v : value]); }
-    const nameIt = k => ({ price: 'Price', lastPrice: 'Lowest Price', basis: 'Price Is', nego: 'Negotiable', pays: 'Who Pays', titleHolder: 'Whose Name on the Title', titleNote: 'Land Title', remarks: 'Private Notes', village: 'Village', brgy: 'Barangay', city: 'City', address: 'Address', unit: 'Unit', block: 'Block and Lot', type: 'Type', ejs: 'EJS', pin: 'Map' })[k] || (FIELDS[k] ? nameOf(k, l) : k);
-    const showIt = (k, v) => k === 'pays' ? whoText({ ...l, pays: v }) : ['price', 'lastPrice', 'dues'].includes(k) ? full(v) : k === 'basis' ? BASIS[v] : v === true ? 'Yes' : String(v);
+    const nameIt = k => ({ deal: 'Listed', price: 'Price', rent: 'Monthly Rent', lastPrice: 'Lowest Price', basis: 'Price Is', nego: 'Negotiable', pays: 'Who Pays', titleHolder: 'Whose Name on the Title', titleNote: 'Land Title', remarks: 'Private Notes', village: 'Village', brgy: 'Barangay', city: 'City', address: 'Address', unit: 'Unit', block: 'Block and Lot', type: 'Type', ejs: 'EJS', pin: 'Map' })[k] || (FIELDS[k] ? nameOf(k, l) : k);
+    const showIt = (k, v) => k === 'pays' ? whoText({ ...l, pays: v }) : ['price', 'rent', 'lastPrice', 'dues'].includes(k) ? full(v) : k === 'deal' ? DEALS.find(x => x[0] === v)[1] : k === 'basis' ? BASIS[v] : v === true ? 'Yes' : String(v);
     if (!news.length) return found.replaceChildren(h('p', { class: 'mut' }, 'Nothing new was found in the reply. You can fill it in with Edit.'));
     const rows = news.map(x => [x, h('input', { type: 'checkbox', checked: true })]);
     found.replaceChildren(h('h2', {}, 'Found in the reply'), h('ul', { class: 'rows' }, rows.map(([[k, , v], c]) => h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, nameIt(k)), h('small', {}, showIt(k, v) + (l[k] && !['pays', 'other', 'remarks'].includes(k) ? `. It was ${showIt(k, l[k])}.` : ''))))))), checkBox(got.check) || '',
@@ -247,7 +261,7 @@ function editTask(t = {}) {
   const what = h('input', { type: 'text', value: t.what || '', placeholder: viewing ? 'Caretaker confirmed' : 'Ask if they are still looking' });
   const who = h('input', { type: 'text', value: t.person ? Data.get(t.person)?.name || '' : '', list: 'people', autocomplete: 'off' });
   const date = h('input', { type: 'date', value: t.date || inDays(viewing ? 0 : 1) }), time = h('input', { type: 'time', value: t.time || '' });
-  const l = choose(listings().filter(x => active(x) || x.id === t.listing).map(x => [x.id, titled(x) + ', ' + short(x.price)]), t.listing, 'None');
+  const l = choose(listings().filter(x => active(x) || x.id === t.listing).map(x => [x.id, titled(x) + ', ' + cost(x)]), t.listing, 'None');
   sheet(h('h2', {}, viewing ? 'Viewing' : 'Follow up'), people(), field('Who', who), field(viewing ? 'Note' : 'What to do', what), field('Date', date), viewing && field('Time', time), field('Listing', l),
     btn('Save', async () => {
       if (!date.value || !(who.value.trim() || what.value.trim() || l.value)) return toast('Add a name or a short note first.');
@@ -279,12 +293,12 @@ function viewListings() {
   const search = h('input', { type: 'search', value: query, placeholder: 'Search area, price or source', 'aria-label': 'Search listings', oninput: e => { query = e.target.value; draw(); } });
   const draw = () => {
     const all = listings(), areas = Object.entries(all.filter(active).reduce((o, l) => { const a = l.village || l.brgy; if (a) o[a] = (o[a] || 0) + 1; return o; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]);
-    const chips = ['All', 'Lots', 'Houses', ...areas, ...(all.some(l => !active(l)) ? ['Sold or off'] : [])];
+    const chips = ['All', 'Lots', 'Houses', ...(all.some(l => active(l) && rents(l)) ? ['For Rent'] : []), ...areas, ...(all.some(l => !active(l)) ? ['Sold or off'] : [])];
     if (!chips.includes(filter)) filter = 'All';
     chipBar.replaceChildren(...chips.map(c => h('button', { type: 'button', 'aria-pressed': String(c === filter), onclick: () => { filter = c; draw(); } }, c)));
     const words = Parse.flat(query).split(' ').filter(Boolean);
-    const show = all.filter(l => (filter === 'Sold or off' ? !active(l) : active(l)) && (['All', 'Sold or off'].includes(filter) || (filter === 'Lots' ? l.type === 'Lot' : filter === 'Houses' ? ['House and lot', 'Townhouse'].includes(l.type) : (l.village || l.brgy) === filter)) && words.every(w => Parse.flat([titled(l), kind(l), tag(l), l.gate, l.guard, l.block, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, short(l.price), l.lot, l.remarks].join(' ')).includes(w)));
-    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, short(l.price)), h('span', {}, titled(l)), h('small', {}, active(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : l.status === 'sold' ? 'Sold' : 'Off the market'), active(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)))));
+    const show = all.filter(l => (filter === 'Sold or off' ? !active(l) : active(l)) && (['All', 'Sold or off'].includes(filter) || (filter === 'For Rent' ? rents(l) : filter === 'Lots' ? l.type === 'Lot' : filter === 'Houses' ? ['House and lot', 'Townhouse'].includes(l.type) : (l.village || l.brgy) === filter)) && words.every(w => Parse.flat([titled(l), kind(l), tag(l), l.gate, l.guard, l.block, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, cost(l), rents(l) && 'rent lease', l.repairs, l.furnish, l.lot, l.remarks].join(' ')).includes(w)));
+    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, cost(l)), h('span', {}, titled(l)), h('small', {}, active(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : gone(l)), active(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)))));
     if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap Add and paste one the way you received it.'));
     foot.replaceChildren(...(picked ? [btn(picked.size ? `Send ${plural(picked.size, 'listing')}` : 'Pick the listings to send', () => { if (picked.size) { const ids = [...picked]; picked = null; go('send-' + ids.join(',')); } }), btn('Cancel', () => { picked = null; draw(); }, 'plain')] : []));
     foot.hidden = !picked;
@@ -305,17 +319,17 @@ function viewListing(id) {
   const strip = n ? h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => h('div', { class: 'shot' }, h('button', { type: 'button', class: 'star', 'aria-label': `Star photo ${i + 1}`, 'aria-pressed': String(!!p.star), onclick: () => setPhoto(id, p.id, { star: p.star ? undefined : true, look: undefined }) }, p.star ? '★' : '☆'), h('button', { type: 'button', class: 'hush', 'aria-label': `Keep photo ${i + 1} private`, 'aria-pressed': String(isPrivate(p)), onclick: () => setPhoto(id, p.id, { look: isPrivate(p) ? undefined : 'private', star: undefined }) }, isPrivate(p) ? '✓ Private' : 'Private'), h('button', { type: 'button', class: 'view', 'aria-label': `Photo ${i + 1} of ${n}, more choices`, onclick: () => sheet(h('h2', {}, `Photo ${i + 1} of ${n}`), i > 0 && btn('Use as the first photo', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: [...now.photos.filter(x => x.id === p.id), ...now.photos.filter(x => x.id !== p.id)] })); }, 'soft'), btn('This is a document. Keep it private', async () => { closeSheet(); try { await Data.move(id, p.id, 'docs'); toast('Moved to Documents.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'), btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: now.photos.filter(x => x.id !== p.id) })); toast('Removed from the listing.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, photo(p, `Photo ${i + 1} of ${n}`))))) : picture(l, 'hero');
   const pays = whoLines(l), then = f => () => { closeSheet(); f(); };
   const more = () => sheet(h('h2', {}, titled(l)), btn('Set a viewing', then(() => editTask({ type: 'viewing', listing: id })), 'soft'),
-    ...(active(l) ? [btn('Mark sold', then(() => Data.save({ id, status: 'sold' })), 'soft'), btn('Off the market', then(() => Data.save({ id, status: 'off' })), 'soft')] : [btn('Put back on the market', then(() => Data.save({ id, status: 'active' })), 'soft')]),
+    ...(active(l) ? [sells(l) && btn('Mark sold', then(() => Data.save({ id, status: 'sold' })), 'soft'), rents(l) && btn('Mark rented', then(() => Data.save({ id, status: 'rented' })), 'soft'), btn('Off the market', then(() => Data.save({ id, status: 'off' })), 'soft')] : [btn('Put back on the market', then(() => Data.save({ id, status: 'active' })), 'soft')]),
     btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
   const fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l));
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 0 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Star the ones to send first. Mark a facade or gate Private.'),
-    h('h1', { class: 'price' }, l.price ? full(l.price) : 'No price yet'), h('p', { class: 'lead' }, [tag(l), where(l)].filter(Boolean).join(', '), !active(l) && (l.status === 'sold' ? ' (sold)' : ' (off the market)')),
+    h('h1', { class: 'price' }, cost(l, full)), h('p', { class: 'lead' }, [tag(l), where(l)].filter(Boolean).join(', '), rents(l) && active(l) && ', ' + DEALS.find(x => x[0] === l.deal)[1], !active(l) && ` (${gone(l).toLowerCase()})`),
     checkBox(l.check, () => Data.save({ id, check: undefined })),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
     facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [briefOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : k === 'cars' && l.type !== 'Commercial' ? l.cars && String(l.cars) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
       ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open Map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
     active(l) && mustAsk(l) && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, and(gaps(l).map(g => g[1])).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, l.source ? 'Ask ' + l.source.split(' ')[0] : 'Ask')),
-    fit.length > 0 && [h('h2', {}, 'Buyers this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
+    fit.length > 0 && [h('h2', {}, sells(l) ? 'Buyers this may fit' : 'Clients this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
     documents(l),
     l.sent?.length > 0 && [h('h2', {}, 'Sent to'), facts([...l.sent].reverse().slice(0, 12).map(s => [s.to || 'No name', when(s.at)]))],
     h('div', { class: 'foot act' }, h('button', { type: 'button', class: 'soft', 'aria-label': 'More', onclick: more }, ic('more')), btn('Follow-up', () => gaps(l).length ? go('ask-' + id) : editTask({ type: 'followup', listing: id, person: person(l.source || '')?.id }), 'soft', 'plus'), btn('Send', () => go('send-' + id), 'main', 'send'))];
@@ -324,7 +338,7 @@ function viewListing(id) {
 // Always asks first, and says exactly what happens.
 function deleteListing(id) {
   const l = Data.get(id), n = (l.photos || []).length, d = (l.docs || []).length, mine = tasks().filter(t => t.listing === id && !t.ask).length, files = [n && plural(n, 'photo'), d && plural(d, 'document')].filter(Boolean).join(' and ');
-  sheet(h('h2', {}, 'Delete This Listing?'), h('p', {}, h('b', {}, titled(l)), l.price ? ', ' + short(l.price) : ''),
+  sheet(h('h2', {}, 'Delete This Listing?'), h('p', {}, h('b', {}, titled(l)), l.price || l.rent ? ', ' + cost(l) : ''),
     h('p', { class: 'mut' }, 'It leaves the app on all your devices. ' + (l.folder || files ? `Its Drive folder${files ? `, with ${files},` : ''} goes to the trash in Google Drive. Google keeps it there for 30 days, then deletes it for good. ` : '') + 'Pictures in your Gallery are not touched.' + (mine ? ` ${plural(mine, 'reminder')} about it will stay in Today.` : '')),
     btn('Delete listing', async () => {
       closeSheet(); await Data.remove(id); if (location.hash === '#l-' + id) { history.replaceState(null, '', '#listings'); render(); }
@@ -402,14 +416,16 @@ function form(id, d, waiting) {
   const F = {}, inp = (k, o = {}) => F[k] = h('input', { type: 'text', autocomplete: 'off', placeholder: ' ', value: d[k] ?? '', ...o, oninput: () => { d[k] = F[k].value; look(); } });
   const numb = k => inp(k, { inputmode: 'decimal' });
   const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
+  // The details of a sale are not kept on a rental, and the other way around.
+  const onlyOne = v => { const keep = Parse.sided({ ...v }); return Object.fromEntries(Object.keys(v).map(k => [k, keep[k]])); };
   const read = () => {
     const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, span = k => { const m = F[k].value.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/); return m && +m[2] > +m[1] ? { [k]: +m[1], [k + 'Max']: +m[2] } : { [k + 'Max']: undefined }; }, at = F.unit.value.trim() ? { address: F.address.value.trim() } : Parse.split(F.address.value), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
-    return { type: F.type.value || undefined, v: 5, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), ...(n('baths') > 1 && n('baths') % 1 ? { baths: Math.floor(n('baths')), powder: n('powder') || 1 } : {}), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, check: d.check?.length ? d.check : undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
+    return onlyOne({ type: F.type.value || undefined, v: 5, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), ...(n('baths') > 1 && n('baths') % 1 ? { baths: Math.floor(n('baths')), powder: n('powder') || 1 } : {}), deal: F.deal.value || undefined, price: Parse.amount(F.price.value), rent: Parse.monthly(F.rent.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, check: d.check?.length ? d.check : undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk });
   };
   let oddNow = '', oddSeen = '';
   const look = () => {
     const v = read(), hit = listings().filter(l => l.id !== id).map(l => [l, Parse.same(v, l)]).find(x => x[1]);
-    warn.replaceChildren(...(hit ? [h('div', { class: 'warnbox' }, h('div', {}, h('b', {}, 'You may already have this one'), h('span', {}, `${hit[1]} as ${titled(hit[0])}, ${short(hit[0].price)}, saved ${low(when(hit[0].created))}.`)), h('a', { href: '#l-' + hit[0].id }, 'Look'))] : []));
+    warn.replaceChildren(...(hit ? [h('div', { class: 'warnbox' }, h('div', {}, h('b', {}, 'You may already have this one'), h('span', {}, `${hit[1]} as ${titled(hit[0])}, ${cost(hit[0])}, saved ${low(when(hit[0].created))}.`)), h('a', { href: '#l-' + hit[0].id }, 'Look'))] : []));
     const q = v.city && v.city === d.cityOk ? null : Places.doubt(v);
     placeAsk.replaceChildren(...(q ? [h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, q.text)), h('div', { class: 'chips wrap' }, q.cities.map(c => h('button', { type: 'button', onclick: () => { F.city.value = d.city = d.cityOk = c; look(); } }, c))))] : []));
     const odd = Parse.doubts(v, F.raw ? F.raw.value : d.raw || '');
@@ -504,7 +520,7 @@ function form(id, d, waiting) {
     };
     if (list.length === 1) { use(list[0]); return; }
     if (early) return;
-    sheet(h('h2', {}, 'I see more than one listing. Which one?'), h('ul', { class: 'rows' }, list.map(t => { const p = Parse.listing(t); return h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { closeSheet(); use(t); } }, h('b', {}, [p.type && tag(p), where(p)].filter(Boolean).join(', ') || t.slice(0, 40)), h('small', {}, [p.price && short(p.price), sizes(p)].filter(Boolean).join(', ')))); })), btn('Cancel', closeSheet, 'plain'));
+    sheet(h('h2', {}, 'I see more than one listing. Which one?'), h('ul', { class: 'rows' }, list.map(t => { const p = Parse.listing(t); return h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { closeSheet(); use(t); } }, h('b', {}, [p.type && tag(p), where(p)].filter(Boolean).join(', ') || t.slice(0, 40)), h('small', {}, [(p.price || p.rent) && cost(p), sizes(p)].filter(Boolean).join(', ')))); })), btn('Cancel', closeSheet, 'plain'));
     return true;
   }
   const choice = p => sheet(h('h2', {}, 'What is this?'), h('div', { class: 'choices' }, [['photo', 'Property photo'], ...DOC_KINDS.map(k => [k, k])].map(([k, n]) => btn(n, async () => { closeSheet(); p.sort = { ...p.sort, kind: k, sure: true }; await keep(p); drawThumbs(); if (!id) takeDetails(); }, p.sort?.kind === k ? 'main' : 'soft'))), btn('Remove it', async () => { closeSheet(); await drop(p); }, 'plain'), btn('Cancel', closeSheet, 'plain'));
@@ -543,14 +559,15 @@ function form(id, d, waiting) {
   }
   const old = h('div', { hidden: true }, id ? '' : btn('Add these to a listing I already have', () => {
     const finish = l => async () => { closeSheet(); anyway = true; skip?.(); progress(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
-    sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [short(l.price), sizes(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
+    sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(active).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [cost(l), sizes(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
   }, 'plain'));
   F.type = choose(TYPES.map(t => [t, tag({ type: t })]), d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
-  for (const [k, f] of Object.entries(FIELDS)) CHOICES[k] ? (F[k] = choose(CHOICES[k].map(x => [x, x]), d[k], 'Not stated'), F[k].setAttribute('aria-label', f[0]), F[k].onchange = () => { d[k] = F[k].value; look(); layout(); }) : f[1] && !['lot', 'floor'].includes(k) ? numb(k) : WIDE.includes(k) ? (F[k] = h('textarea', { rows: 1, class: 'line', placeholder: ' ', value: d[k] ?? '', oninput: () => { d[k] = F[k].value; look(); } })) : inp(k);
+  for (const [k, f] of Object.entries(FIELDS)) CHOICES[k] ? (F[k] = choose([...new Set([...CHOICES[k], ...(d[k] ? [d[k]] : [])])].map(x => [x, caps(x)]), d[k], 'Not stated'), F[k].setAttribute('aria-label', f[0]), F[k].onchange = () => { d[k] = F[k].value; look(); layout(); }) : f[1] && !['lot', 'floor'].includes(k) ? numb(k) : WIDE.includes(k) ? (F[k] = h('textarea', { rows: 1, class: 'line', placeholder: ' ', value: d[k] ?? '', oninput: () => { d[k] = F[k].value; look(); } })) : inp(k);
   const range = k => { F[k].value = d[k + 'Max'] && typeof d[k] === 'number' ? d[k] + '-' + d[k + 'Max'] : d[k] ?? ''; }; for (const k of ['lot', 'floor']) range(k);
   const details = h('div', { class: 'pair' });
   let laid = '';
-  const layout = () => { const ks = fieldsOf(d), key = d.type + ks; if (key === laid) return; laid = key; details.replaceChildren(...ks.map(k => field(briefOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
+  const layout = () => { const ks = fieldsOf(d), key = d.type + (d.deal || '') + ks; for (const [el, on] of [[basisRow, sells(d)], [rentRow, rents(d)], [payBox, sells(d)], [titleRow, sells(d)], [priceRow, sells(d)]]) el.hidden = !on; negoRow.parentElement !== (sells(d) ? basisRow : rentRow) && (sells(d) ? basisRow : rentRow).append(negoRow); if (key === laid) return; laid = key; F.furnish.setAttribute('aria-label', nameOf('furnish', d)); details.replaceChildren(...ks.map(k => field(briefOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
+  F.deal = choose(DEALS, d.deal || ''); F.deal.setAttribute('aria-label', 'Listed'); F.deal.onchange = () => { d.deal = F.deal.value; look(); layout(); };
   F.via = choose(VIAS, d.via, 'Choose'); F.via.onchange = () => { d.via = F.via.value; };
   F.titleHolder = choose(HOLDERS, d.titleHolder, 'Not sure'); F.titleHolder.onchange = () => { d.titleHolder = F.titleHolder.value; };
   F.titleNote = choose([...new Set([...LAND_TITLES, ...(d.titleNote ? [d.titleNote] : [])])].map(t => [t, caps(t)]), d.titleNote, 'Not sure'); F.titleNote.onchange = () => { d.titleNote = F.titleNote.value; };
@@ -563,6 +580,9 @@ function form(id, d, waiting) {
     h('div', { class: 'pair' }, Object.keys(PAYS).filter(k => !EJS_LINES.includes(k)).map(k => lines[k])), h('label', { class: 'check' }, F.ejs, 'EJS (Extrajudicial Settlement)'), h('div', { class: 'pair' }, EJS_LINES.map(k => lines[k])));
   const drawPays = v => { for (const k in payers) payers[k].value = payOf(v, k); for (const k in lines) lines[k].hidden = !hasLine(v, k); const t = [whoText(v), v.ejs && ('EJS' + (whoText(v, EJS_LINES) ? ': ' + whoText(v, EJS_LINES) : ''))].filter(Boolean).join('; '); payLine.textContent = t || 'Who Pays Taxes and Fees'; };
   const money = k => { const i = inp(k, { inputmode: 'text', placeholder: '85M' }); if (typeof d[k] === 'number') i.value = d[k].toLocaleString('en-US'); return i; };
+  const negoRow = h('label', { class: 'check low' }, F.nego, 'Negotiable'), basisRow = h('div', {}, negoRow), priceRow = h('div', { class: 'pair' }, field('Price', money('price')), field('Price is', F.basis)), rentRow = h('div', { class: 'pair' }, field('Monthly rent', money('rent')));
+  F.rent.placeholder = '90K';
+  const titleRow = h('div', {}, field('Whose name is the TCT under?', F.titleHolder), field('What is the status of the land title?', F.titleNote, 'Hidden unless you tick it when sending.'), field('What is the lowest price the owner will take?', money('lastPrice'), 'Private. The app never sends this.'));
   // The rules fill the form at once. With a Google AI key, Google then reads the message too and corrects it.
   const thinking = h('span', { class: 'mut', role: 'status', hidden: true }); let wait = 0, asking = null, reply = null, told = false;
   const refine = () => {
@@ -579,7 +599,7 @@ function form(id, d, waiting) {
     for (const k of Object.keys(auto)) if (!(k in got) && d[k] === auto[k]) { delete d[k]; }
     for (const [k, v] of Object.entries(got)) if (d[k] === undefined || d[k] === '' || d[k] === auto[k]) { d[k] = v; }
     d.auto = auto = got;
-    for (const k of Object.keys(F)) { if (k === 'raw') continue; if (k === 'nego' || k === 'ejs') F[k].checked = !!d[k]; else F[k].value = typeof d[k] === 'number' && /rice/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
+    for (const k of Object.keys(F)) { if (k === 'raw') continue; if (k === 'nego' || k === 'ejs') F[k].checked = !!d[k]; else F[k].value = typeof d[k] === 'number' && /rice|^rent$/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
     if (d.pays || d.taxKind || d.ejs) payBox.open = true;
     range('lot'); range('floor'); look(); layout(); refine();
   };
@@ -598,18 +618,19 @@ function form(id, d, waiting) {
   // The filled-in details are shown from the top after a paste.
   if (F.raw) F.raw.onpaste = e => { setTimeout(() => here() && scrollTo({ top: 0, behavior: 'smooth' }), 60); const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
   const out = [bar(id ? 'Edit listing' : 'New listing', !id && h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), reader, source, asks, ask, numbers, placeAsk, warn,
-    h('h2', {}, id ? 'Details' : 'Filled In for You'), h('div', { class: 'pair' }, field('Type', F.type), field('Price', money('price'))), h('div', { class: 'pair' }, field('Price is', F.basis), h('label', { class: 'check low' }, F.nego, 'Negotiable')), payBox,
+    h('h2', {}, id ? 'Details' : 'Filled In for You'), h('div', { class: 'pair' }, field('Type', F.type), field('Listed', F.deal)), priceRow, rentRow, basisRow, payBox,
     h('div', { class: 'pair unit' }, field('Unit', inp('unit', { placeholder: 'D' })), field('Street address', inp('address', { placeholder: '123 Sample St.' }))), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Block and lot', inp('block', { placeholder: 'Block 1, Lot 2' }))), field('Google Maps link', inp('pin', { inputmode: 'url' })), mapNote,
     details,
     h('h2', {}, 'Who gave it to you?'), h('div', { class: 'pair' }, field('Name', inp('source', { list: 'people', onchange: () => { const p = person(F.source.value); if (p?.via && !F.via.value) { F.via.value = d.via = p.via; } } })), field('Where you talk', F.via)),
-    h('details', { open: !!(id && (d.titleNote || d.titleHolder || d.lastPrice || d.remarks)) }, h('summary', {}, 'Land title and private details'), field('Whose name is the TCT under?', F.titleHolder), field('What is the status of the land title?', F.titleNote, 'Hidden unless you tick it when sending.'), field('What is the lowest price the owner will take?', money('lastPrice'), 'Private. The app never sends this.'), field('Private notes', inp('remarks'))), people(), groups, old,
+    h('details', { open: !!(id && (d.titleNote || d.titleHolder || d.lastPrice || d.remarks)) }, h('summary', {}, 'Land title and private details'), titleRow, field('Private notes', inp('remarks'))), people(), groups, old,
     // The message box stays at the bottom, above the keyboard, with everything you need inside it.
     h('div', { class: 'dock' }, h('div', { class: 'composer' }, thumbs, F.raw, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), sorting, thinking, saver = btn(id ? 'Save changes' : 'Save listing', async e => {
       if (reading()) return toast('Still reading. The details will fill in soon.', 'Save anyway', () => { anyway = true; skip?.(); progress(); saver.click(); });
       const b = saver, v = read();
       if (F.price.value.trim() && !v.price) return toast('Check the price. Try 85M or 85,000,000.');
+      if (F.deal.value && F.rent.value.trim() && !v.rent) return toast('Check the monthly rent. Try 90K or 90,000.');
       if (F.lastPrice.value.trim() && !v.lastPrice) return toast('Check the lowest price. Try 82M or 82,000,000.');
-      if (!id && !v.type && !v.village && !v.brgy && !v.city && !v.lot && !v.price && !v.address && !waiting.length && !v.raw) return toast('Paste a message or fill in something first.');
+      if (!id && !v.type && !v.village && !v.brgy && !v.city && !v.lot && !v.price && !v.rent && !v.address && !waiting.length && !v.raw) return toast('Paste a message or fill in something first.');
       if (!v.type && !typeAsked && !asking) { typeAsked = true; ask.hidden = false; ask.scrollIntoView({ block: 'start' }); return toast('What type of property is it? Tap one, or tap Save again to skip.'); }
       if (oddNow && oddSeen !== oddNow && !asking) { oddSeen = oddNow; numbers.scrollIntoView({ block: 'start' }); return toast('Please check the numbers first. If they are right, tap Save again.'); }
       b.disabled = true;
@@ -629,7 +650,7 @@ function form(id, d, waiting) {
       draft = null; toast(n ? `Saved. ${plural(n, 'file')} going to Drive. You can use your phone.` : 'Saved.');
       history.replaceState(null, '', '#l-' + l.id); render();
     }, 'main save'))))];
-  if (id && F.type) for (const k of ['price', 'lastPrice']) if (d[k]) F[k].value = Number(d[k]).toLocaleString('en-US');
+  if (id && F.type) for (const k of ['price', 'rent', 'lastPrice']) if (d[k]) F[k].value = Number(d[k]).toLocaleString('en-US');
   for (const k of ['village', 'brgy', 'address']) F[k].onchange = settle;
   setTimeout(grow, 0); drawThumbs(); if (id) settle(); else look(); layout(); if (waiting.some(p => !p.sort || (aiKey && !id && toRead(p)))) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
   return out;
@@ -638,7 +659,7 @@ function form(id, d, waiting) {
 // ---- Send ----
 let sendTo = '';
 // Details that can go out. The ones marked 0 start hidden every single time.
-const PARTS = [['price', 'Price', 1, l => l.price], ...Object.entries(FIELDS).filter(([k]) => k !== 'class').map(([k, f]) => [k, f[0], 1, l => l[k]]), ['who', 'Who Pays', 1, l => whoText(l)], ['each', 'Price per Sqm', 1, each], ['photos', 'Photos', 1, l => l.photos?.length], ['pin', 'Map Pin', 0, l => l.pin], ['ejs', 'EJS', 0, l => l.ejs], ['titleNote', 'Land Title', 0, l => titleOf(l)]];
+const PARTS = [['price', 'Price', 1, l => sells(l) && l.price], ['rent', 'Monthly Rent', 1, l => rents(l) && l.rent], ...Object.entries(FIELDS).filter(([k]) => k !== 'class').map(([k, f]) => [k, f[0], 1, l => l[k]]), ['who', 'Who Pays', 1, l => whoText(l)], ['each', 'Price per Sqm', 1, each], ['photos', 'Photos', 1, l => l.photos?.length], ['pin', 'Map Pin', 0, l => l.pin], ['ejs', 'EJS', 0, l => l.ejs], ['titleNote', 'Land Title', 0, l => titleOf(l)]];
 const STYLES = [['labels', 'Labels'], ['short', 'Short'], ['line', 'One line each']];
 const CLOSING = 'Message me for more details or to schedule a viewing.';
 // Your closing line and sign-off are kept in Drive with everything else, never in this public code.
@@ -670,14 +691,17 @@ function message(ls, on, style, closing, level = 'village') {
   const place = l => placeOf(l, level);
   const nego = l => (['gross', 'net'].includes(l.basis) ? ' ' + BASIS[l.basis] : '') + (l.nego ? (['gross', 'net'].includes(l.basis) ? ', Negotiable' : ' Negotiable') : '') , join = (a, by) => a.filter(Boolean).join(by);
   const payers = l => { if (!has('who', l)) return ''; const w = whoLines(l); return [w.seller && 'Seller Pays: ' + w.seller, w.buyer && 'Buyer Pays: ' + w.buyer].filter(Boolean).join('\n'); };
+  // Says what is really in the message: hide the sale price of a listing that is for sale or rent, and it goes out as a rental.
+  const word = l => { const lease = ['Lot', 'Commercial'].includes(l.type) ? 'LEASE' : 'RENT', sale = !!has('price', l), rent = !!has('rent', l); return !rents(l) || (l.deal === 'both' && sale && !rent) ? 'FOR SALE' : l.deal === 'rent' || (rent && !sale) ? 'FOR ' + lease : 'FOR SALE OR ' + lease; };
+  const rentText = l => has('rent', l) ? monthly(l.rent) + (l.nego && !has('price', l) ? ' Negotiable' : '') : '', heads = [...new Set(ls.map(word))], mixed = heads.length > 1;
   const one = (l, i) => {
-    const no = i === undefined ? '' : i + 1 + '. ', ks = fieldsOf(l).filter(k => k !== 'class' && has(k, l)), extra = [has('ejs', l) && 'EJS: Extrajudicial Settlement' + (whoText(l, EJS_LINES) ? ` (${whoText(l, EJS_LINES)})` : ''), has('titleNote', l) && 'Title: ' + titleOf(l), has('pin', l) && 'Map: ' + l.pin];
+    const no = i === undefined ? '' : i + 1 + '. ' + (mixed ? word(l) + ': ' : ''), ks = fieldsOf(l).filter(k => k !== 'class' && has(k, l)), extra = [has('ejs', l) && 'EJS: Extrajudicial Settlement' + (whoText(l, EJS_LINES) ? ` (${whoText(l, EJS_LINES)})` : ''), has('titleNote', l) && 'Title: ' + titleOf(l), has('pin', l) && 'Map: ' + l.pin];
     const slots = k => k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l), sizing = ks.filter(k => ['lot', 'floor'].includes(k));
-    if (style === 'line') { const at = place(l); return join([no + join([kind(l), ...(at.length > 1 ? at.slice(0, -1) : at)], ', ') + ': ' + join([...sizing.map(k => l.type === 'Condo' ? size(k, l) + ' sqm' : value(k, l)), has('beds', l) && value('beds', l), has('price', l) && short(l.price)], ', '), ...extra], '\n'); }
-    if (style === 'short') return join([no + join([kind(l), ...place(l)], ', '), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k)).map(slots).join(' | '), has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), payers(l), ...extra], '\n');
-    return join([join([no + (ls.length > 1 ? '' : 'FOR SALE: ') + kind(l), place(l).join(', ')], '\n'), ks.map(k => ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l))).join('\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l), payers(l)], '\n'), join(extra, '\n')], '\n\n');
+    if (style === 'line') { const at = place(l); return join([no + join([kind(l), ...(at.length > 1 ? at.slice(0, -1) : at)], ', ') + ': ' + join([...sizing.map(k => l.type === 'Condo' ? size(k, l) + ' sqm' : value(k, l)), has('beds', l) && value('beds', l), has('price', l) && short(l.price), rentText(l)], ', '), ...extra], '\n'); }
+    if (style === 'short') return join([no + join([kind(l), ...place(l)], ', '), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k)).map(slots).join(' | '), has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), rentText(l), payers(l), ...extra], '\n');
+    return join([join([no + (ls.length > 1 ? '' : word(l) + ': ') + kind(l), place(l).join(', ')], '\n'), ks.map(k => ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l))).join('\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l), has('rent', l) && 'Monthly Rent: ' + rentText(l).replace('/Month', ''), payers(l)], '\n'), join(extra, '\n')], '\n\n');
   };
-  return join([ls.length > 1 ? 'FOR SALE\n\n' + ls.map(one).join(style === 'line' ? '\n' : '\n\n') : one(ls[0]), closing], '\n\n');
+  return join([ls.length > 1 ? (mixed ? '' : heads[0] + '\n\n') + ls.map(one).join(style === 'line' ? '\n' : '\n\n') : one(ls[0]), closing], '\n\n');
 }
 async function viewSend(ids) {
   const ls = ids.split(',').map(Data.get).filter(Boolean);
@@ -769,7 +793,7 @@ async function viewSend(ids) {
 }
 
 // ---- People ----
-const wantText = (w = {}) => [w.types?.map(t => tag({ type: t })).join(' or '), w.areas && 'in ' + w.areas, w.minLot && `${w.minLot} sqm and up`, w.max && 'up to ' + short(w.max), w.text].filter(Boolean).join(', ');
+const wantText = (w = {}) => [w.rent && 'To Rent', w.types?.map(t => tag({ type: t })).join(' or '), w.areas && 'in ' + w.areas, w.minLot && `${w.minLot} sqm and up`, w.max && 'up to ' + (w.rent ? monthly(w.max) : short(w.max)), w.text].filter(Boolean).join(', ');
 let role = 'Buyer';
 function viewPeople() {
   const all = Data.list('person').sort((a, b) => a.name.localeCompare(b.name)), show = all.filter(p => role === 'All' || p.role === role);
@@ -787,7 +811,7 @@ function viewPerson(id) {
   const mine = tasks().filter(t => t.person === id), sent = listings().flatMap(l => (l.sent || []).filter(s => Parse.flat(s.to) === Parse.flat(p.name)).map(s => [titled(l), when(s.at), s.at])).sort((a, b) => b[2] - a[2]);
   const fit = p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [], tel = (p.phone || '').replace(/[^\d+]/g, '');
   return [bar('', btn('Edit', () => go('pe-' + id), 'small')), h('h1', {}, p.name), h('p', { class: 'lead' }, p.role), facts([['Wants', wantText(p.wants)], ['Phone', tel && h('a', { href: 'tel:' + tel }, p.phone)], ['Where you talk', p.via], ['Last contact', when(p.last || p.created)]]),
-    fit.length > 0 && [h('h2', {}, 'Listings that fit'), h('div', { class: 'grid cards' }, fit.map(l => h('button', { type: 'button', class: 'card', onclick: () => go('l-' + l.id) }, picture(l), h('b', {}, short(l.price)), h('span', {}, titled(l))))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'soft', 'send')],
+    fit.length > 0 && [h('h2', {}, 'Listings that fit'), h('div', { class: 'grid cards' }, fit.map(l => h('button', { type: 'button', class: 'card', onclick: () => go('l-' + l.id) }, picture(l), h('b', {}, cost(l)), h('span', {}, titled(l))))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'soft', 'send')],
     mine.length > 0 && [h('h2', {}, 'Next'), h('ul', { class: 'rows' }, mine.map(taskRow))], sent.length > 0 && [h('h2', {}, 'You sent'), facts(sent.slice(0, 10))],
     p.log?.length > 0 && [h('h2', {}, 'Notes'), h('ul', { class: 'log' }, [...p.log].reverse().slice(0, 30).map(x => h('li', {}, h('small', {}, when(x.at)), x.text)))],
     h('div', { class: 'foot two' }, btn('Viewing', () => editTask({ type: 'viewing', person: id }), 'soft', 'plus'), btn('Follow-up', () => editTask({ type: 'followup', person: id }), 'main', 'plus'))];
@@ -796,14 +820,15 @@ function viewEditPerson(id) {
   const p = id === 'new' ? { role: role === 'All' ? 'Buyer' : role } : Data.get(id); if (!p) return viewPerson(id);
   const w = p.wants || {}, t = (v, o = {}) => h('input', { type: 'text', autocomplete: 'off', value: v ?? '', ...o });
   const name = t(p.name), r = choose(ROLES, p.role), phone = t(p.phone, { inputmode: 'tel' }), via = choose(VIAS, p.via, 'Choose'), areas = t(w.areas, { placeholder: 'San Juan, Addition Hills' }), max = t(w.max?.toLocaleString('en-US'), { placeholder: '90M' }), min = t(w.minLot, { inputmode: 'decimal' }), other = t(w.text, { placeholder: 'Bigger garden' }), types = TYPES.map(x => [x, h('input', { type: 'checkbox', checked: w.types?.includes(x) })]);
-  const wants = h('div', {}, h('h2', {}, 'What they want'), h('div', { class: 'ticks' }, types.map(([x, i]) => h('label', { class: 'check' }, i, tag({ type: x })))), field('Areas', areas, 'Use commas for more than one.'), h('div', { class: 'pair' }, field('Highest price', max), field('Smallest lot, sqm', min)), field('Other wishes', other));
+  const lease = h('input', { type: 'checkbox', checked: !!w.rent, onchange: () => { most.firstChild.textContent = lease.checked ? 'Highest Monthly Rent' : 'Highest Price'; max.placeholder = lease.checked ? '90K' : '90M'; } }), most = field(w.rent ? 'Highest monthly rent' : 'Highest price', max); if (w.rent) max.placeholder = '90K';
+  const wants = h('div', {}, h('h2', {}, 'What they want'), h('label', { class: 'check' }, lease, 'Looking to rent, not buy'), h('div', { class: 'ticks' }, types.map(([x, i]) => h('label', { class: 'check' }, i, tag({ type: x })))), field('Areas', areas, 'Use commas for more than one.'), h('div', { class: 'pair' }, most, field('Smallest lot, sqm', min)), field('Other wishes', other));
   const show = () => { wants.hidden = r.value !== 'Buyer'; }; r.onchange = show; show();
   return [bar(id === 'new' ? 'New person' : 'Edit person'), field('Name', name), h('div', { class: 'pair' }, field('They are a', r), field('Where you talk', via)), field('Phone (optional)', phone), wants,
     id !== 'new' && btn('Delete this person', () => sheet(h('h2', {}, `Delete ${p.name}?`), btn('Delete', async () => { closeSheet(); await Data.remove(id); history.replaceState(null, '', '#buyers'); render(); }), btn('Cancel', closeSheet, 'plain')), 'plain'),
     h('div', { class: 'foot' }, btn('Save', async () => {
-      const n = name.value.trim(), m = Parse.amount(max.value); if (!n) return toast('Add a name first.'); if (max.value.trim() && !m) return toast('Check the price. Try 90M.');
+      const n = name.value.trim(), m = (lease.checked ? Parse.monthly : Parse.amount)(max.value); if (!n) return toast('Add a name first.'); if (max.value.trim() && !m) return toast(lease.checked ? 'Check the monthly rent. Try 90K.' : 'Check the price. Try 90M.');
       const twin = person(n); if (twin && twin.id !== id) return toast('You already have someone with that name. Add a last initial.');
-      const o = { name: n, role: r.value, phone: phone.value.trim(), via: via.value, wants: r.value === 'Buyer' ? { types: types.filter(x => x[1].checked).map(x => x[0]), areas: areas.value.trim(), max: m, minLot: Number(min.value) || undefined, text: other.value.trim() } : p.wants };
+      const o = { name: n, role: r.value, phone: phone.value.trim(), via: via.value, wants: r.value === 'Buyer' ? { types: types.filter(x => x[1].checked).map(x => x[0]), rent: lease.checked || undefined, areas: areas.value.trim(), max: m, minLot: Number(min.value) || undefined, text: other.value.trim() } : p.wants };
       const s = id === 'new' ? await Data.make('person', { ...o, last: Date.now() }) : await Data.save({ id, ...o });
       history.replaceState(null, '', '#p-' + s.id); render();
     }))];
@@ -817,13 +842,13 @@ function describe(u) {
   if (u.do === 'viewing') return ['Viewing' + (u.who ? ' with ' + u.who : ''), [l && titled(l), u.what, dayText(u.date) + ' ' + clock(u.time)].filter(Boolean).join('. ')];
   if (u.do === 'wants') return ['Update what ' + u.who + ' wants', wantText(u)];
   if (u.do === 'log') return ['Add to ' + u.who + '’s notes', u.text];
-  return [{ price: 'Change the price', lastPrice: 'Save the lowest price', status: 'Change the status', remarks: 'Add a private note' }[u.field], `${titled(l)}: ${/rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.value}`];
+  return [{ price: 'Change the price', rent: 'Change the monthly rent', lastPrice: 'Save the lowest price', status: 'Change the status', remarks: 'Add a private note' }[u.field], `${titled(l)}: ${u.field === 'rent' ? monthly(u.value) : /rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.value}`];
 }
 async function apply(u) {
   if (u.do === 'listing') return Data.save({ id: u.listing }, o => ({ [u.field]: u.field === 'remarks' && o.remarks ? o.remarks + '. ' + u.value : u.value }));
   const p = await personFor(u.who, 'Buyer');
   if (u.do === 'log') return Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: u.text }] }));
-  if (u.do === 'wants') return Data.save({ id: p.id }, o => ({ wants: { ...o.wants, ...Object.fromEntries(Object.entries({ types: u.types.length ? u.types : undefined, areas: u.areas, max: u.max, minLot: u.minLot, text: u.text }).filter(x => x[1])) } }));
+  if (u.do === 'wants') return Data.save({ id: p.id }, o => ({ wants: { ...o.wants, ...Object.fromEntries(Object.entries({ types: u.types.length ? u.types : undefined, rent: u.rent, areas: u.areas, max: u.max, minLot: u.minLot, text: u.text }).filter(x => x[1])) } }));
   return Data.make('task', { type: u.do, person: p?.id || '', listing: u.listing || '', what: u.what, date: u.date, time: u.time || '' });
 }
 // The note box lives in Today. It is built once, so what you typed and the suggestions stay while the rest of the page changes.
