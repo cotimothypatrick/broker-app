@@ -998,7 +998,7 @@ let draft = null, shownForm = null, leave = null; // leave: how to ask before an
 const base64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
 // An unfinished listing stays on this device, also after the app is closed, until you save or clear it.
 let draftWas = '', draftWait = 0;
-const begun = d => !!d && Object.entries(d).some(([k, v]) => !['auto', 'used', 'pics', 'seenIds', 'kept', 'reading', 'note', 'noteFor', 'aiText'].includes(k) && (v && typeof v === 'object' ? Object.keys(v).length : v));
+const begun = d => !!d && Object.entries(d).some(([k, v]) => !['auto', 'used', 'pics', 'unfolded', 'seenIds', 'kept', 'reading', 'note', 'noteFor', 'aiText'].includes(k) && (v && typeof v === 'object' ? Object.keys(v).length : v));
 const keepDraft = () => { clearTimeout(draftWait); const now = begun(draft) ? JSON.stringify({ ...draft, reading: undefined }) : ''; if (now === draftWas) return; draftWas = now; return Store.set('draft', now || undefined).catch(() => { draftWas = ''; }); };
 const draftSoon = () => { clearTimeout(draftWait); draftWait = setTimeout(keepDraft, 300); };
 for (const t of ['input', 'change', 'click']) addEventListener(t, draftSoon);
@@ -1009,7 +1009,7 @@ const oldDraft = pics => new Promise(ok => {
   let start = false; s.addEventListener('close', async () => { if (start) await fresh(); ok(); }, { once: true });
   sheet(h('h2', { tabindex: -1, autofocus: true }, 'You Have an Unfinished Listing'), h('p', { class: 'mut' }, [draft.type && fullType(draft), where(draft)].filter(Boolean).join(', ') || (draft.raw || '').slice(0, 60) || 'Not saved yet.'), btn('Add the Pictures to It', closeSheet), btn('Discard It and Start New', () => { start = true; closeSheet(); }, 'soft bad'));
 });
-const GROUPS = [['price', 'tag', 'Price and Taxes'], ['place', 'pin', 'Location'], ['size', 'size', 'Size and Rooms'], ['state', 'home', 'Condition and Occupancy'], ['more', 'note', 'Other Details'], ['from', 'buyer', 'Who Gave It to You'], ['notes', 'lock', 'Private Notes']], STEPS = ['write', 'look', 'check', 'all', ...GROUPS.map(g => g[0])];
+const GROUPS = [['price', 'tag', 'Price and Taxes'], ['place', 'pin', 'Location'], ['size', 'size', 'Size and Rooms'], ['state', 'home', 'Condition and Occupancy'], ['more', 'note', 'Other Details'], ['from', 'buyer', 'Who Gave It to You'], ['notes', 'lock', 'Private Notes']], STEPS = ['write', 'look', 'check', 'all'];
 async function viewAdd(step) {
   const waiting = (await Store.photos()).filter(p => !p.listing && !p.edit);
   return form(null, draft ||= {}, waiting, step);
@@ -1153,9 +1153,9 @@ function form(id, d, waiting, first) {
   F.type = choose(TYPES.map(t => [t, fullType({ type: t })]), d.type, 'Choose'); F.type.setAttribute('aria-label', 'Type'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
   for (const [k, f] of Object.entries(FIELDS)) CHOICES[k] ? (F[k] = choose([...new Set([...CHOICES[k], ...(d[k] ? [d[k]] : [])])].map(x => [x, caps(x)]), d[k], 'Not stated'), F[k].setAttribute('aria-label', f[0]), F[k].onchange = () => { d[k] = F[k].value; look(); layout(); }) : f[1] && !['lot', 'floor'].includes(k) ? numb(k) : WIDE.includes(k) ? (F[k] = h('textarea', { rows: 1, class: 'line', placeholder: ' ', value: d[k] ?? '', oninput: () => { d[k] = F[k].value; look(); } })) : inp(k);
   const range = k => { F[k].value = d[k + 'Max'] && typeof d[k] === 'number' ? d[k] + '-' + d[k + 'Max'] : d[k] ?? ''; }; for (const k of ['lot', 'floor']) range(k);
-  const details = h('div', { class: 'pair' }), boxes = Object.fromEntries(['price', 'place', 'size', 'state', 'more'].map(k => [k, h('div', { class: 'pair' })])), IN = { dues: 'price', taxes: 'price', upfront: 'price', term: 'price', building: 'place', level: 'place', other: 'more', ...Object.fromEntries(['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'front', 'shape', 'facing', 'class', 'zoning'].map(k => [k, 'size'])) };
+  const boxes = Object.fromEntries(['price', 'place', 'size', 'state', 'more'].map(k => [k, h('div', { class: 'pair' })])), IN = { dues: 'price', taxes: 'price', upfront: 'price', term: 'price', building: 'place', level: 'place', other: 'more', ...Object.fromEntries(['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'front', 'shape', 'facing', 'class', 'zoning'].map(k => [k, 'size'])) };
   let laid = '';
-  const layout = () => { const ks = fieldsOf(d), key = d.type + (d.deal || '') + !!d.landOnly + ks; for (const [el, on] of [[basisRow, sells(d)], [rentRow, rents(d)], [payBox, sells(d)], [titleRow, sells(d)], [priceRow, sells(d)], [landRow, sells(d) && d.type === 'House and lot']]) el.hidden = !on; negoRow.parentElement !== (sells(d) ? basisRow : rentRow) && (sells(d) ? basisRow : rentRow).append(negoRow); if (key === laid) return; laid = key; F.furnish.setAttribute('aria-label', nameOf('furnish', d)); const made = k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]); if (id) details.replaceChildren(...ks.map(made)); else for (const b in boxes) boxes[b].replaceChildren(...ks.filter(k => (IN[k] || 'state') === b).map(made)); };
+  const layout = () => { const ks = fieldsOf(d), key = d.type + (d.deal || '') + !!d.landOnly + ks; for (const [el, on] of [[basisRow, sells(d)], [rentRow, rents(d)], [payBox, sells(d)], [titleRow, sells(d)], [priceRow, sells(d)], [landRow, sells(d) && d.type === 'House and lot']]) el.hidden = !on; negoRow.parentElement !== (sells(d) ? basisRow : rentRow) && (sells(d) ? basisRow : rentRow).append(negoRow); if (key === laid) return; laid = key; F.furnish.setAttribute('aria-label', nameOf('furnish', d)); const made = k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]); for (const b in boxes) boxes[b].replaceChildren(...ks.filter(k => (IN[k] || 'state') === b).map(made)); };
   F.deal = choose(DEALS, d.deal || ''); F.deal.setAttribute('aria-label', 'Listed'); F.deal.onchange = () => { d.deal = F.deal.value; look(); layout(); };
   F.giver = choose(GIVERS, d.giver, 'Not stated'); F.giver.onchange = () => { d.giver = F.giver.value; };
   F.via = choose(VIAS, d.via, 'Choose'); F.via.onchange = () => { d.via = F.via.value; };
@@ -1285,7 +1285,13 @@ function form(id, d, waiting, first) {
   const open = (step, instead) => { const to = '#add' + (step === 'write' ? '' : '-' + step); if (location.hash === to) return show(step); history[instead ? 'replaceState' : 'pushState']({ n: (history.state?.n || 0) + (instead ? 0 : 1) }, '', to); shown = to.slice(1); show(step); };
   if (!id) mine.step = step => { if (!mine.done) show(STEPS.includes(step) ? step : 'write'); };
   const rowTo = (icon, name, step, tint) => h('button', { type: 'button', class: 'rowto' + (tint ? ' tinted' : ''), 'data-to': step, onclick: () => open(step) }, ic(icon), h('span', {}, h('b', {}, name), h('small', {})), h('i', { class: 'todo', hidden: true, role: 'img', 'aria-label': 'Something to check' }), ic('next'));
-  const hero = h('div', { class: 'hero', hidden: true }), brief = h('div', { class: 'brief' }), question = h('div'), pending = rowTo('check', 'Check the Details', 'check', true); pending.hidden = true;
+  // The details are one list. Each section opens in place and stays open until it is tapped again, or until everything is folded.
+  const unfolded = new Set(id ? [] : d.unfolded), sections = {}, foldAll = h('button', { type: 'button', class: 'link', onclick: () => { const on = unfolded.size < GROUPS.length; for (const [k] of GROUPS) turn(k, on); if (on) payBox.open = true; } });
+  const turn = (k, on) => { unfolded[on ? 'add' : 'delete'](k); if (!id) d.unfolded = [...unfolded]; const [row, body] = sections[k].children; row.setAttribute('aria-expanded', on); body.hidden = !on; foldAll.textContent = unfolded.size < GROUPS.length ? 'Expand All' : 'Collapse All'; };
+  const section = (k, icon, name, kids) => { const row = h('button', { type: 'button', class: 'rowto', onclick: () => { turn(k, !unfolded.has(k)); if (!id) draftSoon(); } }, ic(icon), h('span', {}, h('b', {}, name), h('small', {})), h('i', { class: 'todo', hidden: true, role: 'img', 'aria-label': 'Something to check' }), ic('next')); sections[k] = h('section', {}, row, h('div', { class: 'groupform' }, kids)); turn(k, unfolded.has(k)); return sections[k]; };
+  // Goes to one section, opened. With a field named, that field is ready to be changed.
+  const unfold = (k, f) => { if (!id && at !== 'all') open('all'); turn(k, true); sections[k].scrollIntoView({ block: 'start' }); if (f) F[f].focus({ preventScroll: true }); };
+  const hero = h('div', { class: 'hero', hidden: true }), brief = h('div', { class: 'brief' }), question = h('div'), instead = rowTo('note', 'Paste a Message', 'write', true), pending = rowTo('check', 'Check the Details', 'check', true); pending.hidden = true; instead.onclick = () => history.state?.n ? back() : open('write', true);
   const drawHero = () => { const pics = waiting.filter(isPhoto), n = h('span', { class: 'n' }, `1 of ${pics.length}`), reel = h('div', { class: 'reel', tabindex: 0, 'aria-label': plural(pics.length, 'photo'), onscroll: () => { n.textContent = `${Math.min(pics.length, Math.round(reel.scrollLeft / (reel.clientWidth || 1)) + 1)} of ${pics.length}`; } }, pics.map(p => { const u = URL.createObjectURL(blobOf(p)); urls.push(u); return h('img', { src: u, alt: p.name }); })); hero.hidden = !pics.length; hero.replaceChildren(...(pics.length ? [reel, n] : [])); };
   // One question at a time. What only the broker or the owner can answer is asked later, from the saved listing.
   const setNow = o => { for (const [k, x] of Object.entries(o)) change(k, x); d.asked = (d.asked || 0) + 1; put(); settle(); };
@@ -1295,7 +1301,7 @@ function form(id, d, waiting, first) {
     const chips = (options, act) => () => h('div', { class: 'answers' }, options.map(([x, n]) => h('button', { type: 'button', onclick: () => act(x) }, n)));
     const typed = (key, placeholder, act, o = {}) => () => { const i = h('input', { type: 'text', autocomplete: 'off', 'aria-label': 'Your Answer', placeholder, ...o }), go_ = () => { const x = i.value.trim(); if (!x) return toast('Type the answer first.'); const got = act ? act(x) : saveAnswer(v, key, x); if (typeof got === 'string') toast(got); else if (got) setNow(got); }; i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go_(); } }; return h('div', { class: 'typed' }, i, h('button', { type: 'button', onclick: go_ }, 'Add')); };
     if (!v.type) add('type', 'size', 'What type of property is it?', chips(TYPES.map(t => [t, fullType({ type: t })]), x => setNow({ type: x })));
-    if (oddNow) add('odd:' + oddNow, 'size', 'Please check the numbers', () => h('p', {}, oddNow), chips([[1, 'Change It'], [0, 'It’s Right']], x => { if (x) return open(/sqm/.test(oddNow) ? 'size' : 'price'); oddSeen = oddNow; later('odd:' + oddNow); }));
+    if (oddNow) add('odd:' + oddNow, 'size', 'Please check the numbers', () => h('p', {}, oddNow), chips([[1, 'Change It'], [0, 'It’s Right']], x => { if (x) return unfold(/sqm/.test(oddNow) ? 'size' : 'price'); oddSeen = oddNow; later('odd:' + oddNow); }));
     const q = v.city && v.city === d.cityOk ? null : Places.doubt(v); if (q) add('city', 'place', q.text, chips(q.cities.map(c => [c, c]), c => { d.cityOk = c; setNow({ city: c }); }));
     if (g.price) add('price', 'price', 'What is the asking price?', typed('price', '85M')); if (g.rent) add('rent', 'price', 'How much is the monthly rent?', typed('rent', '90K'));
     if (g.place) add('place', 'place', 'Where is it?', typed('place', 'Village or barangay')); if (g.lot) add('lot', 'size', 'What is the lot area?', typed('lot', '300', null, { inputmode: 'decimal' }));
@@ -1307,13 +1313,13 @@ function form(id, d, waiting, first) {
   };
   let asked = '', briefed = '';
   const drawLook = v => {
-    if (id) return; const any = begun(d) || waiting.length > 0, area = [v.village || v.brgy, v.city].filter(Boolean).join(', '), keys = keyRow(v), line = any && JSON.stringify([cost(v), v.basis, kind(v), area, keyFacts(v)]); next.disabled = !any;
-    if (line !== briefed) { briefed = line; brief.replaceChildren(...(!any ? [h('p', { class: 'mut' }, 'Paste a message, add photos, or fill in All Details.')] : [h('p', { class: 'cost' + (v.price || v.rent ? '' : ' none') }, sells(v) && v.price ? full(v.price) : cost(v), basisTag(v)), h('p', { class: 'at' }, kind(v) + (area ? ' in ' + area : '')), keys].filter(Boolean))); }
+    const any = !!id || begun(d) || waiting.length > 0, area = [v.village || v.brgy, v.city].filter(Boolean).join(', '), keys = keyRow(v), line = any && JSON.stringify([cost(v), v.basis, kind(v), area, keyFacts(v)]); next.disabled = !any; instead.hidden = any; brief.classList.toggle('empty', !any);
+    if (line !== briefed) { briefed = line; brief.replaceChildren(...(!any ? [h('p', { class: 'mut' }, 'Paste a message, add photos, or fill in the details yourself.')] : [h('p', { class: 'cost' + (v.price || v.rent ? '' : ' none') }, sells(v) && v.price ? full(v.price) : cost(v), basisTag(v)), h('p', { class: 'at' }, kind(v) + (area ? ' in ' + area : '')), keys].filter(Boolean))); }
     const qs = any ? questions(v) : [], q = qs[0], mark = q ? JSON.stringify([qs.map(x => x.k), d.asked, q.k === 'pays' && v.pays]) : '';
-    if (mark !== asked) { asked = mark; question.replaceChildren(...(q ? [h('section', { class: 'question', 'aria-label': 'To check' }, h('div', { class: 'of' }, h('small', {}, `${(d.asked || 0) + 1} of ${(d.asked || 0) + qs.length} to check`), h('button', { type: 'button', onclick: () => later(q.k) }, 'Skip')), h('p', { class: 'q' }, q.q), q.kids())] : [])); }
+    if (!id && mark !== asked) { asked = mark; question.replaceChildren(...(q ? [h('section', { class: 'question', 'aria-label': 'To check' }, h('div', { class: 'of' }, h('small', {}, `${(d.asked || 0) + 1} of ${(d.asked || 0) + qs.length} to check`), h('button', { type: 'button', onclick: () => later(q.k) }, 'Skip')), h('p', { class: 'q' }, q.q), q.kids())] : [])); }
     const lines = { price: whoText(v) || (v.price || v.rent ? cost(v) + (BASIS[v.basis] ? ' ' + BASIS[v.basis] : '') : ''), place: [Parse.whole(v) || v.block, v.village || v.brgy, v.city].filter(Boolean).join(', '), size: [v.type && kind(v), ...keyFacts(v).map(x => [x[1], x[3] || x[2]].join(' '))].filter(Boolean).join(', '), state: [v.condition, v.age, v.tenants, v.furnish].filter(Boolean).map(caps).join('. '), more: v.other, from: [v.source, v.giver].filter(Boolean).join(', '), notes: [v.remarks, v.titleNote, v.titleHolder].filter(Boolean).join('. ') };
-    for (const [k] of GROUPS) { const el = rows_[k] ||= steps.map(x => x.querySelector(`.rowto[data-to=${k}]`)).find(Boolean); if (!el) continue; const mineQ = qs.find(x => x.group === k); el.querySelector('span small').textContent = lines[k] || (mineQ ? mineQ.q : 'Nothing yet'); el.querySelector('.todo').hidden = !mineQ; }
-  }, rows_ = {};
+    for (const [k] of GROUPS) { const el = sections[k]; if (!el) continue; const mineQ = qs.find(x => x.group === k); el.querySelector('span small').textContent = lines[k] || (mineQ ? mineQ.q : 'Nothing yet'); el.querySelector('.todo').hidden = !mineQ; }
+  };
   // For browsers that do not size a text box by themselves.
   const grow = () => { if (F.raw && !CSS.supports('field-sizing', 'content')) { F.raw.style.height = 'auto'; F.raw.style.height = F.raw.scrollHeight + 'px'; } };
   // The filled-in details are shown from the top after a paste.
@@ -1321,9 +1327,9 @@ function form(id, d, waiting, first) {
   saver = btn(id ? 'Save changes' : 'Save listing', async e => {
       if (reading()) return toast('Still reading. The details will fill in soon.', 'Save anyway', () => { anyway = true; progress(); saver.click(); });
       const b = saver, v = read();
-      if (F.price.value.trim() && !v.price) return toast('Check the price. Try 85M or 85,000,000.');
-      if (F.deal.value && F.rent.value.trim() && !v.rent) return toast('Check the monthly rent. Try 90K or 90,000.');
-      if (F.lastPrice.value.trim() && !v.lastPrice) return toast('Check the lowest price. Try 82M or 82,000,000.');
+      if (F.price.value.trim() && !v.price) return unfold('price', 'price'), toast('Check the price. Try 85M or 85,000,000.');
+      if (F.deal.value && F.rent.value.trim() && !v.rent) return unfold('price', 'rent'), toast('Check the monthly rent. Try 90K or 90,000.');
+      if (F.lastPrice.value.trim() && !v.lastPrice) return unfold('notes', 'lastPrice'), toast('Check the lowest price. Try 82M or 82,000,000.');
       if (!id && !v.type && !v.village && !v.brgy && !v.city && !v.lot && !v.price && !v.rent && !v.address && !v.house && !waiting.length && !v.raw) return toast('Paste a message or fill in something first.');
       if (d.reading && !hurry) return toast('AI is still reading. Wait a moment, or save without it.', 'Save Now', () => { hurry = true; saver.click(); });
       if (smart && !aiSeen && !pending.hidden) { aiSeen = true; open('check'); return toast('Check what the AI read first.'); }
@@ -1344,20 +1350,18 @@ function form(id, d, waiting, first) {
       const deep = !id && history.state?.n; if (deep) { mine.done = true; await new Promise(ok => { addEventListener('hashchange', ok, { once: true }); setTimeout(ok, 600); history.go(-deep); }); }
       history.replaceState(null, '', '#l-' + l.id); await render(); await addGiver(l.id, say, made);
     }, id ? 'main save' : 'main finish');
-  Object.assign(F, { house: inp('house', { placeholder: '123' }), unit: inp('unit', { placeholder: 'D' }), address: inp('address', { placeholder: 'Sample St.' }), village: inp('village'), brgy: inp('brgy'), city: inp('city'), block: inp('block', { placeholder: 'Block 1, Lot 2' }), pin: inp('pin', { inputmode: 'url' }), source: inp('source', { 'data-people': 'on', onchange: () => { knowGiver(); look(); } }), remarks: id ? inp('remarks') : F.remarks = h('textarea', { rows: 2, class: 'line', placeholder: ' ', value: d.remarks ?? '', oninput: () => { d.remarks = F.remarks.value; look(); } }) });
-  const typeRow = h('div', { class: 'pair' }, field('Type', F.type), field('Listed', F.deal)), whereRows = [h('div', { class: 'pair' }, field('House number', F.house), field('Unit', F.unit)), field('Street', F.address), h('div', { class: 'pair' }, field('Village', F.village), field('Barangay', F.brgy)), h('div', { class: 'pair' }, field('City', F.city), field('Block and lot', F.block)), field('Google Maps link', F.pin), mapNote], giverRows = [h('div', { class: 'pair' }, field('Name', F.source), field('Broker or client', F.giver)), field('Where you talk', F.via)];
-  const inGroup = id ? {} : { price: [h('div', { class: 'pair' }, field('Listed', F.deal)), priceRow, rentRow, basisRow, payBox, boxes.price, landRow], place: [whereRows, boxes.place], size: [field('Type', F.type), boxes.size], state: boxes.state, more: boxes.more, from: giverRows, notes: [field('Private notes', F.remarks), titleRow] };
+  Object.assign(F, { house: inp('house', { placeholder: '123' }), unit: inp('unit', { placeholder: 'D' }), address: inp('address', { placeholder: 'Sample St.' }), village: inp('village'), brgy: inp('brgy'), city: inp('city'), block: inp('block', { placeholder: 'Block 1, Lot 2' }), pin: inp('pin', { inputmode: 'url' }), source: inp('source', { 'data-people': 'on', onchange: () => { knowGiver(); look(); } }), remarks: F.remarks = h('textarea', { rows: 2, class: 'line', placeholder: ' ', value: d.remarks ?? '', oninput: () => { d.remarks = F.remarks.value; look(); } }) });
+  const whereRows = [h('div', { class: 'pair' }, field('House number', F.house), field('Unit', F.unit)), field('Street', F.address), h('div', { class: 'pair' }, field('Village', F.village), field('Barangay', F.brgy)), h('div', { class: 'pair' }, field('City', F.city), field('Block and lot', F.block)), field('Google Maps link', F.pin), mapNote], giverRows = [h('div', { class: 'pair' }, field('Name', F.source), field('Broker or client', F.giver)), field('Where you talk', F.via)];
+  const inGroup = { price: [h('div', { class: 'pair' }, field('Listed', F.deal)), priceRow, rentRow, basisRow, payBox, boxes.price, landRow], place: [whereRows, boxes.place], size: [field('Type', F.type), boxes.size], state: boxes.state, more: boxes.more, from: giverRows, notes: [field('Private notes', F.remarks), titleRow] };
+  const list = () => [h('h2', { class: 'allhead' }, 'All Details', foldAll), h('div', { class: 'grouped' }, GROUPS.map(([k, i, n]) => section(k, i, n, inGroup[k])))];
   const next = h('button', { type: 'button', class: 'round go dark', 'aria-label': 'Next', onclick: () => open(pending.hidden ? 'look' : 'check') }, ic('go'));
   const composer = h('div', { class: 'dock' }, h('div', { class: 'composer' }, thumbs, F.raw, sorting, state, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), smart && modelPicker(tell), h('i', { class: 'gap' }), smart && (arrow = arrowButton(readAI)), id ? saver : next)));
-  const out = id ? [bar('Edit listing', h('button', { type: 'button', class: 'clear', onclick: back }, 'Cancel')), reader, source, asks, ask, numbers, placeAsk, warn,
-    h('h2', {}, 'Details'), typeRow, priceRow, rentRow, basisRow, payBox, whereRows, details, landRow, h('h2', {}, 'Who gave it to you?'), giverRows,
-    h('details', { open: !!(d.titleNote || d.titleHolder || d.lastPrice || d.remarks) }, h('summary', {}, 'Land title and private details'), titleRow, field('Private notes', F.remarks)), groups, old, composer]
-    // A new listing in small steps: the message, then a look at the result, and the details in groups behind it.
+  const out = id ? [bar('Edit listing', h('button', { type: 'button', class: 'clear', onclick: back }, 'Cancel')), reader, source, asks, ask, numbers, placeAsk, warn, list(), groups, old, composer]
+    // A new listing in small steps: the message, then a look at the result, and the full list of details behind it.
     : [part('write look all', bar('New listing', h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear'))), part('check', bar('Check the Details')),
       part('look', hero), part('write look all', brief), part('write look', reader), part('write look', warn, pending), part('look', question), part('write look', rowTo('list', 'All Details', 'all')), part('write', source, groups, old),
       part('check', checkPage, h('div', { class: 'foot' }, btn('Use These Details', useThese))),
-      part('all', h('div', { class: 'grouped' }, GROUPS.map(([k, i, n]) => rowTo(i, n, k)))),
-      ...GROUPS.map(([k, , n]) => part(k, bar(n), h('div', { class: 'groupform' }, inGroup[k]), h('div', { class: 'foot' }, btn('Done', back)))),
+      part('all', instead, list()),
       part('look all', h('div', { class: 'foot' }, saver)), part('write', composer)];
   ready_ = true;
   if (id && F.type) for (const k of ['price', 'rent', 'lastPrice']) if (d[k]) F[k].value = Number(d[k]).toLocaleString('en-US');
@@ -1823,8 +1827,9 @@ for (const t of ['dragover', 'drop']) addEventListener(t, e => { e.preventDefaul
 const view = window.visualViewport, tallest = {};
 function keyboard() {
   const w = Math.round(innerWidth), tall = view ? view.height * view.scale : innerHeight; tallest[w] = Math.max(tallest[w] || 0, tall);
-  const up = matchMedia('(pointer: coarse)').matches && tallest[w] - tall > 140, at = document.activeElement;
+  const up = matchMedia('(pointer: coarse)').matches && tallest[w] - tall > 140, at = document.activeElement, rose = up && !document.body.classList.contains('typing');
   document.body.classList.toggle('typing', up); document.body.classList.toggle('field-on', up && !!at?.matches('input:not([type=checkbox]):not([type=file]),textarea,select') && !at.closest('.dock'));
+  if (rose && at?.closest('.grouped') && at.getBoundingClientRect().bottom > tall - 8) at.scrollIntoView({ block: 'center' });
   // Safari lays the keyboard over the page instead of making the page shorter.
   document.body.style.setProperty('--keys', (up && view ? Math.max(0, Math.round(innerHeight - view.height - view.offsetTop)) : 0) + 'px');
 }
