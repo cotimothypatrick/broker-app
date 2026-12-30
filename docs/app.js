@@ -49,18 +49,24 @@ const payOf = (l, k) => {
   if (!hasLine(l, k)) return '';
   const set = l.pays?.[k]; if (set) return set === 'unknown' ? '' : set;
   if (EJS_LINES.includes(k)) return '';
-  return l.basis === 'net' ? 'buyer' : l.basis === 'gross' && ['sellerTax', 'broker'].includes(k) ? 'seller' : l.basis === 'gross' && Parse.TITLE.includes(k) ? 'buyer' : '';
+  if (l.basis === 'net') return 'buyer';
+  if (l.basis === 'gross' && ['sellerTax', 'broker'].includes(k)) return 'seller';
+  // The buyer usually pays to move the title to their name. So once the price is Gross or Mixed, or the message says who pays something, these are the buyer's unless it says otherwise.
+  return Parse.TITLE.includes(k) && (['gross', 'mixed'].includes(l.basis) || Object.entries(l.pays || {}).some(([x, v]) => !EJS_LINES.includes(x) && ['seller', 'buyer'].includes(v))) ? 'buyer' : '';
 };
 const and = a => a.length > 2 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a.join(' and ');
-function whoText(l, lines = Object.keys(PAYS).filter(k => !EJS_LINES.includes(k))) {
-  const name = k => ({ dst: 'DST' })[k] || PAYS[k], ks = lines.filter(k => hasLine(l, k)), of = who => ks.filter(k => payOf(l, k) === who);
+// Both sides, each on its own line. "All Other" is only used when every line is settled, and always names what it covers.
+// VAT counts only when the message brings it up, the title is under a corporation, or you set it.
+const vatOn = l => !!l.pays?.vat || l.taxKind === 'CWT' || l.titleHolder === 'Corporation';
+function whoLines(l, lines = Object.keys(PAYS).filter(k => !EJS_LINES.includes(k)), brief = false) {
+  const name = k => ({ dst: 'DST' })[k] || PAYS[k], ks = lines.filter(k => hasLine(l, k) && (k !== 'vat' || vatOn(l))), of = who => ks.filter(k => payOf(l, k) === who), open = ks.filter(k => !payOf(l, k));
   // Three or more of the smaller fees read as one: "Registration, Notary and Misc. Fees".
-  const fees = ['registration', 'notary', 'misc'], short = a => fees.every(k => a.includes(k)) ? [...a.filter(k => !fees.includes(k)).map(name), 'Registration', 'Notary', 'Misc. Fees'] : a.map(name);
-  // VAT that nobody mentioned does not stop "All Taxes and Fees".
-  const open = ks.filter(k => k !== 'vat' || l.pays?.vat || l.taxKind === 'CWT' || payOf(l, k));
-  const line = (who, a) => a.length && `${who} Pays ` + (lines.length > 2 && a.length === open.length && !l.ejs ? 'All Taxes and Fees' : and(short(a)));
-  return [line('Seller', of('seller')), line('Buyer', of('buyer'))].filter(Boolean).join('; ');
+  const fees = ['registration', 'notary', 'misc'], list = a => and(fees.every(k => a.includes(k)) ? [...a.filter(k => !fees.includes(k)).map(name), 'Registration', 'Notary', 'Misc. Fees'] : a.map(name));
+  const sides = { seller: of('seller'), buyer: of('buyer') }, rest = lines.length > 2 && !open.length && !l.ejs ? ['buyer', 'seller'].find(w => sides[w].length > 2) : '';
+  const side = w => { const a = sides[w], other = sides[w === 'buyer' ? 'seller' : 'buyer'].length; return !a.length ? '' : w !== rest ? list(a) : (other ? 'All Other Taxes and Fees' : 'All Taxes and Fees') + (brief ? '' : ` (${list(a)})`); };
+  return { seller: side('seller'), buyer: side('buyer'), open: sides.seller.length + sides.buyer.length ? list(open) : '' };
 }
+const whoText = (l, lines) => { const w = whoLines(l, lines, true); return [w.seller && 'Seller Pays ' + w.seller, w.buyer && 'Buyer Pays ' + w.buyer].filter(Boolean).join('; '); };
 const DAY = 864e5, MAX = 30 * 1024 * 1024;
 const $ = id => document.getElementById(id), main = $('main');
 let link = null, aiKey = '', live = null;
@@ -80,7 +86,7 @@ function h(tag, o = {}, ...kids) {
 }
 const ICON = {
   today: 'M4 6h16M4 12h16M4 18h10', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
-  plus: 'M12 5v14M5 12h14', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
+  plus: 'M12 5v14M5 12h14', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
   camera: 'M8.500 6l1.500-2h4l1.500 2H18a2.500 2.500 0 0 1 2.500 2.500v8A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500v-8A2.500 2.500 0 0 1 6 6zM12 15.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', image: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l4.500-5 9 9M15.500 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z', file: 'M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 18v-5M9.500 15L12 12.500l2.500 2.500',
   send: 'M12 15V4M7.500 8L12 3.500 16.500 8M5 13v7h14v-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', note: 'M5 20l1-4L17 5l3 3L9 19z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
 };
@@ -233,20 +239,20 @@ function viewListing(id) {
   if (!l) return [bar('Listing'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
   const n = l.photos?.length || 0;
   const strip = n ? h('div', { class: 'strip', tabindex: 0, 'aria-label': plural(n, 'photo') }, l.photos.map((p, i) => h('div', { class: 'shot' }, h('button', { type: 'button', class: 'star', 'aria-label': `Star photo ${i + 1}`, 'aria-pressed': String(!!p.star), onclick: () => setPhoto(id, p.id, { star: p.star ? undefined : true, look: undefined }) }, p.star ? '★' : '☆'), h('button', { type: 'button', class: 'hush', 'aria-label': `Keep photo ${i + 1} private`, 'aria-pressed': String(isPrivate(p)), onclick: () => setPhoto(id, p.id, { look: isPrivate(p) ? undefined : 'private', star: undefined }) }, isPrivate(p) ? '✓ Private' : 'Private'), h('button', { type: 'button', class: 'view', 'aria-label': `Photo ${i + 1} of ${n}, more choices`, onclick: () => sheet(h('h2', {}, `Photo ${i + 1} of ${n}`), i > 0 && btn('Use as the first photo', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: [...now.photos.filter(x => x.id === p.id), ...now.photos.filter(x => x.id !== p.id)] })); }, 'soft'), btn('This is a document. Keep it private', async () => { closeSheet(); try { await Data.move(id, p.id, 'docs'); toast('Moved to Documents.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'), btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id }, now => ({ photos: now.photos.filter(x => x.id !== p.id) })); toast('Removed from the listing.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, photo(p, `Photo ${i + 1} of ${n}`))))) : picture(l, 'hero');
+  const pays = whoLines(l), then = f => () => { closeSheet(); f(); };
+  const more = () => sheet(h('h2', {}, titled(l)), btn('Set a viewing', then(() => editTask({ type: 'viewing', listing: id })), 'soft'),
+    ...(active(l) ? [btn('Mark sold', then(() => Data.save({ id, status: 'sold' })), 'soft'), btn('Off the market', then(() => Data.save({ id, status: 'off' })), 'soft')] : [btn('Put back on the market', then(() => Data.save({ id, status: 'active' })), 'soft')]),
+    btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
   const fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l));
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 0 && h('small', { class: 'mut' }, plural(n, 'photo') + '. Star the ones to send first. Mark a facade or gate Private.'),
     h('h1', { class: 'price' }, l.price ? full(l.price) : 'No price yet'), h('p', { class: 'lead' }, [tag(l), where(l)].filter(Boolean).join(', '), !active(l) && (l.status === 'sold' ? ' (sold)' : ' (off the market)')),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
-    facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [briefOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : k === 'cars' && l.type !== 'Commercial' ? l.cars && String(l.cars) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', BASIS[l.basis]], ['Who pays', whoText(l)], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
+    facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [briefOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : k === 'cars' && l.type !== 'Commercial' ? l.cars && String(l.cars) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['Address', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
       ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open Map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
     fit.length > 0 && [h('h2', {}, 'Buyers this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
     documents(l),
     l.sent?.length > 0 && [h('h2', {}, 'Sent to'), facts([...l.sent].reverse().slice(0, 12).map(s => [s.to || 'No name', when(s.at)]))],
-    l.raw && h('details', {}, h('summary', {}, 'The message you pasted'), h('p', { class: 'raw' }, l.raw)),
-    btn('Set a viewing', () => editTask({ type: 'viewing', listing: id }), 'plain'),
-    active(l) ? h('div', { class: 'two' }, btn('Mark sold', () => Data.save({ id, status: 'sold' }), 'soft'), btn('Off the market', () => Data.save({ id, status: 'off' }), 'soft')) : btn('Put back on the market', () => Data.save({ id, status: 'active' }), 'soft'),
-    btn('Delete listing', () => deleteListing(id), 'plain bad'),
-    h('div', { class: 'foot two' }, btn('Follow-up', () => editTask({ type: 'followup', listing: id }), 'soft', 'plus'), btn('Send', () => go('send-' + id), 'main', 'send'))];
+    h('div', { class: 'foot act' }, h('button', { type: 'button', class: 'soft', 'aria-label': 'More', onclick: more }, ic('more')), btn('Follow-up', () => editTask({ type: 'followup', listing: id }), 'soft', 'plus'), btn('Send', () => go('send-' + id), 'main', 'send'))];
 }
 
 // Always asks first, and says exactly what happens.
@@ -261,6 +267,7 @@ function deleteListing(id) {
 }
 // Papers for a listing. They stay out of every message unless ticked when sending.
 const docFiles = f => f.type.startsWith('image/') || f.type === 'application/pdf';
+const isChat = d => d.kind === 'Screenshot';
 function documents(l) {
   const pick = adder('docs', 'Add documents', async f => {
     const good = f.filter(x => docFiles(x) && x.size && x.size <= MAX), kept = [];
@@ -278,7 +285,10 @@ function documents(l) {
       d.type !== 'application/pdf' && btn('This is a property photo', async () => { closeSheet(); try { await Data.move(l.id, d.id, 'photos'); toast('Moved to the property photos.'); } catch (e) { toast('Not moved. ' + e.message + '.'); } }, 'soft'),
       btn('Remove from this listing', async () => { closeSheet(); await Data.save({ id: l.id }, now => ({ docs: (now.docs || []).filter(x => x.id !== d.id) })); toast(d.file ? 'Removed. The file is still in your Drive folder.' : 'Removed.'); }, 'plain'), btn('Cancel', closeSheet, 'plain')) }, d.check ? 'Check' : 'More'));
   };
-  return [h('h2', {}, 'Documents'), h('p', { class: 'mut' }, 'TCT, tax declaration and other papers. Private unless you tick them when sending.'), l.docs?.length > 0 && h('ul', { class: 'rows docs' }, l.docs.map(row)), pick];
+  // Chat screenshots sit with the message they came from, so Documents holds only papers.
+  const chats = (l.docs || []).filter(isChat), papers = (l.docs || []).filter(d => !isChat(d)), rows = a => a.length > 0 && h('ul', { class: 'rows docs' }, a.map(row));
+  return [h('h2', {}, 'Documents'), h('p', { class: 'mut' }, 'Titles and other papers. Private unless you tick them when sending.'), rows(papers), pick,
+    (l.raw || chats.length > 0) && h('details', { class: 'source' }, h('summary', {}, 'Original message', chats.length > 0 && h('small', { class: 'mut' }, plural(chats.length, 'screenshot'))), l.raw && h('p', { class: 'raw' }, l.raw), rows(chats))];
 }
 
 // ---- adding pictures and files ----
@@ -318,7 +328,7 @@ function form(id, d, waiting) {
   const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
   const read = () => {
     const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, span = k => { const m = F[k].value.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/); return m && +m[2] > +m[1] ? { [k]: +m[1], [k + 'Max']: +m[2] } : { [k + 'Max']: undefined }; }, at = F.unit.value.trim() ? { address: F.address.value.trim() } : Parse.split(F.address.value), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
-    return { type: F.type.value || undefined, v: 4, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), ...(n('baths') > 1 && n('baths') % 1 ? { baths: Math.floor(n('baths')), powder: n('powder') || 1 } : {}), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
+    return { type: F.type.value || undefined, v: 5, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), ...(n('baths') > 1 && n('baths') % 1 ? { baths: Math.floor(n('baths')), powder: n('powder') || 1 } : {}), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
   };
   let oddNow = '', oddSeen = '';
   const look = () => {
@@ -542,7 +552,7 @@ function form(id, d, waiting) {
 // ---- Send ----
 let sendTo = '';
 // Details that can go out. The ones marked 0 start hidden every single time.
-const PARTS = [['price', 'Price', 1, l => l.price], ...Object.entries(FIELDS).filter(([k]) => k !== 'class').map(([k, f]) => [k, f[0], 1, l => l[k]]), ['who', 'Who Pays', 1, whoText], ['each', 'Price per Sqm', 1, each], ['photos', 'Photos', 1, l => l.photos?.length], ['pin', 'Map Pin', 0, l => l.pin], ['ejs', 'EJS', 0, l => l.ejs], ['titleNote', 'Land Title', 0, l => titleOf(l)]];
+const PARTS = [['price', 'Price', 1, l => l.price], ...Object.entries(FIELDS).filter(([k]) => k !== 'class').map(([k, f]) => [k, f[0], 1, l => l[k]]), ['who', 'Who Pays', 1, l => whoText(l)], ['each', 'Price per Sqm', 1, each], ['photos', 'Photos', 1, l => l.photos?.length], ['pin', 'Map Pin', 0, l => l.pin], ['ejs', 'EJS', 0, l => l.ejs], ['titleNote', 'Land Title', 0, l => titleOf(l)]];
 const STYLES = [['labels', 'Labels'], ['short', 'Short'], ['line', 'One line each']];
 const CLOSING = 'Message me for more details or to schedule a viewing.';
 // Your closing line and sign-off are kept in Drive with everything else, never in this public code.
@@ -572,13 +582,14 @@ const sameTaxes = l => { const got = Parse.whoPays(l.taxes || ''); return !!got.
 function message(ls, on, style, closing, level = 'village') {
   const has = (k, l) => on[k] && (!['each', 'who'].includes(k) || on.price) && !(k === 'taxes' && ((on.who && on.price && sameTaxes(l)) || (!on.ejs && /\bejs\b|extra[- ]?judicial|estate tax/i.test(l.taxes || '')))) && PARTS.find(p => p[0] === k)[3](l), value = (k, l) => FIELDS[k][2] ? FIELDS[k][2](['lot', 'floor'].includes(k) ? size(k, l) : caps(l[k])) : nice(l[k]);
   const place = l => placeOf(l, level);
-  const nego = l => (['gross', 'net'].includes(l.basis) ? ' ' + BASIS[l.basis] : '') + (l.nego ? (['gross', 'net'].includes(l.basis) ? ', Negotiable' : ' Negotiable') : '') + (has('who', l) ? ` (${whoText(l)})` : ''), join = (a, by) => a.filter(Boolean).join(by);
+  const nego = l => (['gross', 'net'].includes(l.basis) ? ' ' + BASIS[l.basis] : '') + (l.nego ? (['gross', 'net'].includes(l.basis) ? ', Negotiable' : ' Negotiable') : '') , join = (a, by) => a.filter(Boolean).join(by);
+  const payers = l => { if (!has('who', l)) return ''; const w = whoLines(l); return [w.seller && 'Seller Pays: ' + w.seller, w.buyer && 'Buyer Pays: ' + w.buyer].filter(Boolean).join('\n'); };
   const one = (l, i) => {
     const no = i === undefined ? '' : i + 1 + '. ', ks = fieldsOf(l).filter(k => k !== 'class' && has(k, l)), extra = [has('ejs', l) && 'EJS: Extrajudicial Settlement' + (whoText(l, EJS_LINES) ? ` (${whoText(l, EJS_LINES)})` : ''), has('titleNote', l) && 'Title: ' + titleOf(l), has('pin', l) && 'Map: ' + l.pin];
     const slots = k => k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l), sizing = ks.filter(k => ['lot', 'floor'].includes(k));
     if (style === 'line') { const at = place(l); return join([no + join([kind(l), ...(at.length > 1 ? at.slice(0, -1) : at)], ', ') + ': ' + join([...sizing.map(k => l.type === 'Condo' ? size(k, l) + ' sqm' : value(k, l)), has('beds', l) && value('beds', l), has('price', l) && short(l.price)], ', '), ...extra], '\n'); }
-    if (style === 'short') return join([no + join([kind(l), ...place(l)], ', '), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k)).map(slots).join(' | '), has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), ...extra], '\n');
-    return join([join([no + (ls.length > 1 ? '' : 'FOR SALE: ') + kind(l), place(l).join(', ')], '\n'), ks.map(k => ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l))).join('\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l)], '\n'), join(extra, '\n')], '\n\n');
+    if (style === 'short') return join([no + join([kind(l), ...place(l)], ', '), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k)).map(slots).join(' | '), has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), payers(l), ...extra], '\n');
+    return join([join([no + (ls.length > 1 ? '' : 'FOR SALE: ') + kind(l), place(l).join(', ')], '\n'), ks.map(k => ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'cars' && ['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l))).join('\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l), payers(l)], '\n'), join(extra, '\n')], '\n\n');
   };
   return join([ls.length > 1 ? 'FOR SALE\n\n' + ls.map(one).join(style === 'line' ? '\n' : '\n\n') : one(ls[0]), closing], '\n\n');
 }
@@ -586,7 +597,7 @@ async function viewSend(ids) {
   const ls = ids.split(',').map(Data.get).filter(Boolean);
   if (!ls.length) return [bar('Send'), h('p', { class: 'mut' }, 'Nothing to send.')];
   const kept = await Store.get('parts') || {}, on = {}, has = PARTS.filter(p => ls.some(l => p[3](l)));
-  const papers = ls.flatMap(l => (l.docs || []).map(d => [d, (d.kind || 'Document') + (ls.length > 1 ? ', ' + titled(l) : '')])); has.push(...papers.map(([d, n]) => ['doc-' + d.id, n, 0, () => true]));
+  const papers = ls.flatMap(l => (l.docs || []).filter(d => !isChat(d)).map(d => [d, (d.kind || 'Document') + (ls.length > 1 ? ', ' + titled(l) : '')])); has.push(...papers.map(([d, n]) => ['doc-' + d.id, n, 0, () => true]));
   // Private details always start hidden, even if they were sent last time.
   for (const [k, , d] of has) on[k] = d ? kept[k] !== false : false;
   const many = ls.length > 1 ? 'styleMany' : 'styleOne', closing = ending(), levels = PLACES.filter(p => ls.some(p[2]));
@@ -798,6 +809,8 @@ function viewAI() {
 
 // Moves listings saved by the first version into the separate address fields, and adds what that version missed.
 function tidy() {
+  // Saved details that lost their subject, such as "Can be transformed to 4 cars".
+  for (const l of Data.list('listing')) if (l.v === 4) Data.save({ id: l.id }, o => o.v === 4 ? { v: 5, ...(o.other ? { other: Parse.clear(o.other, o) } : {}) } : {});
   for (const l of Data.list('listing')) if (l.gross) Data.save({ id: l.id }, o => o.gross ? { gross: undefined, basis: o.basis || 'gross' } : {});
   for (const l of Data.list('listing')) if (l.carsNote) Data.save({ id: l.id }, o => o.carsNote ? { carsNote: undefined, other: [o.other, o.carsNote].filter(Boolean).join('. ') } : {});
   for (const l of Data.list('listing')) if (!l.v) {
@@ -818,7 +831,7 @@ function tidy() {
   for (const l of Data.list('listing')) if (l.v === 3) Data.save({ id: l.id }, o => {
     if (o.v !== 3) return {}; if (!o.raw) return { v: 4 };
     const raw = Parse.flat(o.raw), now = Parse.neat({ ...o }), keep = k => { const own = Parse.cutUp(o[k]).filter(x => !raw.includes(Parse.flat(x))), left = Parse.cutUp(now[k]); return [...left, ...own.filter(x => !left.some(y => Parse.flat(y) === Parse.flat(x)))].join('. ') || undefined; };
-    return { v: 4, other: keep('other'), remarks: keep('remarks'), taxes: now.taxes };
+    return { v: 5, other: keep('other'), remarks: keep('remarks'), taxes: now.taxes };
   });
 }
 // ---- routing ----
