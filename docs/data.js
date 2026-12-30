@@ -31,7 +31,7 @@ const Data = (() => {
   let recs = new Map(), listeners = [], link = null;
   const changed = () => listeners.forEach(f => f());
   const list = kind => [...recs.values()].filter(r => r.kind === kind && !r.deleted);
-  const status = { sync: 'idle', old: false, error: '', left: 0 };
+  const status = { sync: 'idle', old: false, error: '', left: 0, calendar: undefined, calError: '' };
 
   async function save(rec, fn) {
     const id = rec.id || crypto.randomUUID();
@@ -66,7 +66,7 @@ const Data = (() => {
     if (fresh) pass = null;
     if (pass && pass.until > Date.now()) return pass.token;
     return asking ??= script({ action: 'token' }).then(o => {
-      status.old = false; pass = { token: o.token, until: Date.now() + 25 * 60000 }; return o.token;
+      status.old = false; status.calendar = !!o.calendar; pass = { token: o.token, until: Date.now() + 25 * 60000 }; return o.token;
     }, e => { if (e.message === 'Unknown request') status.old = true; throw e; }).finally(() => { asking = null; });
   }
   async function drive(path, o = {}, retry = true) {
@@ -206,6 +206,32 @@ const Data = (() => {
     }
   }
 
+  // ---- Google Calendar ----
+  // The name of an appointment, in the app and in the calendar.
+  const visitName = t => {
+    const l = t.listing && recs.get(t.listing), p = t.person && recs.get(t.person), who = p && !p.deleted && p.name;
+    if (t.meet) return who ? 'Meeting With ' + who : t.what ? 'Meeting: ' + t.what : l ? 'Meeting About ' + title(l) : 'Meeting';
+    return l ? (l.address || l.block ? 'Viewing at ' : 'Viewing of ') + title(l) : who ? 'Viewing With ' + who : t.what ? 'Viewing: ' + t.what : 'Viewing';
+  };
+  function eventOf(t) {
+    const l = t.listing && recs.get(t.listing), p = t.person && recs.get(t.person), at = [];
+    if (l && !t.meet) for (const x of [Parse.numbered(l) ? '' : l.block, Parse.whole(l), l.village || l.brgy, l.city]) if (x && !Parse.flat(at.join(' ')).includes(Parse.flat(x))) at.push(x);
+    return { title: visitName(t), date: t.date, time: t.time || '', place: at.join(', '), notes: [p && [p.name, p.phone].filter(Boolean).join(', '), t.what, l && t.meet && title(l), l?.pin].filter(Boolean).join('\n') };
+  }
+  const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  // What the calendar should show, or empty when it should show nothing. The last one that got there is kept in t.inCal.
+  const wanted = t => t.cal && !t.deleted ? JSON.stringify(eventOf(t)) : '';
+  const calWaits = t => wanted(t) !== (t.inCal || '') && (!wanted(t) || !!t.inCal || (!t.done && t.date >= today()));
+  // Each appointment has one event id made from its own id, so sending twice never makes a second event.
+  async function sendEvents() {
+    status.calError = ''; if (!status.calendar) return;
+    for (const t of [...recs.values()].filter(r => r.kind === 'task' && r.type === 'viewing' && calWaits(r))) {
+      const now = wanted(t);
+      try { await script({ action: 'event', id: t.id, ...(now ? JSON.parse(now) : { remove: true }) }); } catch (e) { status.calError = e.message; return; }
+      await save({ id: t.id, inCal: now || undefined });
+    }
+  }
+
   // ---- records ----
   let fileId = null, seen = null;
   async function sendRecords() {
@@ -252,7 +278,7 @@ const Data = (() => {
         await reload();
         await sendPhotos();
         try { await token(); } catch (e) { if (!status.old) throw e; }
-        if (!status.old) { await sendRecords(); await sendTrash(); if (dirty) await sendRecords(); }
+        if (!status.old) { await sendRecords(); await sendTrash(); await sendEvents(); if (dirty) await sendRecords(); }
         status.sync = status.old ? 'old' : 'done'; status.left = (await Store.photos()).filter(p => p.listing && !resting(recs.get(p.listing))).length;
       } catch (e) { status.sync = 'error'; status.error = e.message; }
       running = null; changed();
@@ -277,7 +303,7 @@ const Data = (() => {
     return l.title || [word || (l.type === 'House and lot' ? 'House & Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property'), area].filter(Boolean).join(' in ');
   };
   return {
-    status, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
+    status, visitName, calWaits, renew: () => { pass = null; }, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
     onChange: f => listeners.push(f),
     connect(l) { link = l; pass = null; fileId = null; seen = null; rootAsk = null; ids = []; return l ? sync() : null; },
     async start(l) { link = l; recs = new Map((await DB.all()).map(r => [r.id, r])); if (l && typeof document !== 'undefined') sync(); }, reload,

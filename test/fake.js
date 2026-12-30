@@ -1,21 +1,26 @@
 // A pretend Google: the real Code.gs, plus the parts of the Drive API the app uses.
 const fs = require('fs'), vm = require('vm'), http = require('http'), path = require('path'), crypto = require('crypto');
-module.exports = function google({ version = 2 } = {}) {
+module.exports = function google({ version = 3 } = {}) {
   const files = []; let n = 0, rev = 0; const calls = [];
   const match = (q, f) => { if (f.trashed) return false; for (const m of q.matchAll(/appProperties has \{ key='(\w+)' and value='([^']+)' \}/g)) if ((f.appProperties || {})[m[1]] !== m[2]) return false; const p = q.match(/'([^']+)' in parents/); return !p || (f.parents || []).includes(p[1]); };
   const g = vm.createContext({ console, ScriptApp: { getOAuthToken: () => 'TOKEN2' },
     Drive: { Files: { list: o => ({ files: files.filter(f => match(o.q, f)).reverse().slice(0, o.pageSize) }), create: (m, b) => { const f = { ...m, id: 'f' + ++n, bytes: b && b.bytes, size: b ? String(b.bytes.length) : undefined }; files.push(f); return f; } } },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) }, Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: b => ({ bytes: b }), formatDate: () => 'x' },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => G.props[k] || null, setProperty: (k, v) => { G.props[k] = v; } }) },
+    Calendar: { Calendars: { insert: c => { const id = 'cal' + ++n; G.cals[id] = {}; return { ...c, id }; } }, Events: {
+      update: (b, c, id) => { if (!G.cals[c]?.[id]) throw new Error('API call to calendar.events.update failed with error: Not Found'); G.cals[c][id] = { ...b }; },
+      insert: (b, c) => { if (!G.cals[c]) throw new Error('API call to calendar.events.insert failed with error: Not Found'); if (G.cals[c][b.id]) throw new Error('The requested identifier already exists.'); G.cals[c][b.id] = { ...b }; },
+      remove: (c, id) => { if (!G.cals[c]?.[id] || G.cals[c][id].status === 'cancelled') throw new Error('Resource has been deleted'); G.cals[c][id].status = 'cancelled'; } } },
+    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) }, Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: b => ({ bytes: b }), formatDate: d => new Date(d.getTime() + 8 * 36e5).toISOString().slice(0, 10) },
     ContentService: { MimeType: { JSON: 1 }, createTextOutput: t => ({ t, setMimeType() { return this; } }) } });
   const load = src => vm.runInContext('{' + src.replace(/^const /gm, 'var ').replace(/^function (\w+)/gm, 'globalThis.$1 = function $1') + '}', g);
-  const source = fs.readFileSync(__dirname + '/../docs/script/Code.gs', 'utf8'), old = s => s.replace(/.*q\.action === 'token'.*\n/, '');
-  const G = { files, calls, mode: 'ok', lose: 0, version, load: s => load(G.version === 1 ? old(s) : s), source, photos: () => files.filter(f => f.appProperties?.photo), records: () => { const f = files.find(f => f.appProperties?.kind === 'records'); return f && JSON.parse(f.bytes).records; } };
+  const source = fs.readFileSync(__dirname + '/../docs/script/Code.gs', 'utf8'), two = s => s.replace(', calendar: true', '').replace(/.*q\.action === 'event'.*\n/, ''), old = s => two(s).replace(/.*q\.action === 'token'.*\n/, '');
+  const G = { props: {}, cals: {}, events: () => Object.values(G.cals).flatMap(c => Object.values(c)).filter(e => e.status !== 'cancelled'), files, calls, mode: 'ok', lose: 0, version, load: s => load(G.version === 1 ? old(s) : G.version === 2 ? two(s) : s), source, photos: () => files.filter(f => f.appProperties?.photo), records: () => { const f = files.find(f => f.appProperties?.kind === 'records'); return f && JSON.parse(f.bytes).records; } };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
   G.route = async rt => {
     const q = rt.request(), u = new URL(q.url()), m = q.method(); if (G.mode === 'down') return rt.abort();
     const say = (o, status = 200) => rt.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: Buffer.isBuffer(o) ? o : JSON.stringify(o) });
     if (m === 'OPTIONS') return rt.fulfill({ status: 204, headers: cors });
-    if (u.hostname === 'script.google.com') { const b = q.postData(); calls.push('script:' + JSON.parse(b).action); return rt.fulfill({ headers: cors, contentType: 'application/json', body: g.doPost({ postData: { contents: b } }).t }); }
+    if (u.hostname === 'script.google.com') { const b = q.postData(); calls.push('script:' + JSON.parse(b).action); if (G.lostEvent && JSON.parse(b).action === 'event') { G.lostEvent--; g.doPost({ postData: { contents: b } }); return rt.abort(); } return rt.fulfill({ headers: cors, contentType: 'application/json', body: g.doPost({ postData: { contents: b } }).t }); }
     if (u.hostname === 'generativelanguage.googleapis.com') { calls.push('ai'); G.prompt = q.postDataJSON().contents[0].parts[0].text; if (G.wait) await G.wait; if (G.spent && u.pathname.includes(G.spent)) return rt.fulfill({ status: 429, body: JSON.stringify({ error: { code: 429, details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', quotaValue: '15' }] }] } }) }); if (G.once) { const s = G.once; G.once = 0; return rt.fulfill({ status: s, body: '{}' }); } if (G.down) return rt.fulfill({ status: G.down, body: '{}' }); return say({ candidates: [{ content: { parts: [{ text: JSON.stringify(/^Read this property/.test(G.prompt) ? (G.listing ? G.listing(G.prompt) : {}) : /^This is a screenshot/.test(G.prompt) ? G.chat() : /^Read these papers/.test(G.prompt) ? (G.sent = q.postDataJSON().contents[0].parts.slice(1), G.papers()) : /^These/.test(G.prompt) ? { kinds: G.kinds(q.postDataJSON().contents[0].parts.length - 1) } : { updates: G.answer(G.prompt) }) }] } }] }); }
     if (q.headers().authorization !== 'Bearer TOKEN2') return say({}, 401);
     calls.push(m + ' ' + u.pathname);
