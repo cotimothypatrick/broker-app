@@ -2,7 +2,27 @@
 const AI = (() => {
   // Best reader first. On Google's free plan the first two answer about 20 times a day each and the last one far more often, so small jobs start with the last one.
   const BEST = ['gemini-4-hydrogen', { thinkingLevel: 'medium' }], GOOD = ['gemini-3.8-flash'], MANY = ['gemini-3.5-flash-lite', { thinkingLevel: 'medium' }];
+  // About how many readings a day Google gives for free. Google can change this, so when it says the limit is reached, its own number is used.
+  const FREE = { 'gemini-4-hydrogen': 20, 'gemini-3.8-flash': 20, 'gemini-3.5-flash-lite': 500 };
   const resting = new Map(); let lastModel = '';
+  // Google does not say how much is left, so this device counts its own readings. The count starts again at midnight in California, like Google's.
+  const california = (o, t = Date.now()) => new Date(t).toLocaleString('en-CA', { timeZone: 'America/Los_Angeles', ...o }), quotaDay = () => california({ year: 'numeric', month: '2-digit', day: '2-digit' });
+  const resetsAt = () => { const hour = 36e5; let t = Math.ceil((Date.now() + 1) / hour) * hour; for (let i = 0; i < 26 && Number(california({ hour: 'numeric', hourCycle: 'h23' }, t)) !== 0; i++) t += hour; return t; };
+  let spent = { day: '', n: {}, max: {}, out: {} };
+  const fresh = () => { const d = quotaDay(); if (spent.day !== d) { for (const m in spent.out) resting.delete(m); spent = { day: d, n: {}, max: spent.max || {}, out: {} }; } return spent; };
+  const loadUse = async () => { const was = await Store.get('aiuse'); if (was) spent = { ...spent, ...was }; fresh(); for (const m in spent.out) resting.set(m, resetsAt()); };
+  const saveUse = () => Store.set('aiuse', spent).catch(() => {});
+  const count = m => { fresh().n[m] = (spent.n[m] || 0) + 1; delete spent.out[m]; saveUse(); };
+  // Google's answer says whether the limit is for the day or only for the minute.
+  const full = (m, why) => {
+    fresh(); const daily = /PerDay/i.test(why), minute = /PerMinute/i.test(why) && !daily, value = daily && Number(why.match(/"quotaValue"\s*:\s*"?(\d+)/)?.[1]);
+    if (value > 0) spent.max[m] = value; if (daily || (!minute && (spent.n[m] || 0) >= (spent.max[m] || FREE[m]) * .8)) spent.out[m] = true;
+    resting.set(m, daily ? resetsAt() : Date.now() + (minute ? 1 : 10) * 60000); saveUse();
+  };
+  function usage() {
+    fresh(); const one = m => { const max = spent.max[m] || FREE[m], out = !!spent.out[m]; return { used: out ? max : Math.min(spent.n[m] || 0, max), max, out }; }, main = one(BEST[0]), a = one(GOOD[0]), b = one(MANY[0]);
+    return { main, backup: { used: a.used + b.used, max: a.max + b.max, out: a.out && b.out }, resets: resetsAt() };
+  }
   const day = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   function prompt(note) {
     const people = Data.list('person').slice(0, 300).map(p => ({ id: p.id, name: p.name, role: p.role }));
@@ -48,7 +68,7 @@ Note: ${JSON.stringify(note)}`;
   }
   let trouble = [];
   async function call(parts, key, use, limit = 45000, models = [GOOD, MANY]) {
-    let last = 'Google AI did not answer', again = ''; const note = m => trouble.push(m + ': ' + last); trouble = [];
+    fresh(); let last = 'Google AI did not answer', again = ''; const note = m => trouble.push(m + ': ' + last); trouble = [];
     const awake = models.filter(([m]) => !(resting.get(m) > Date.now()));
     const line = [...(awake.length ? awake : models.slice(-1))];
     // The best reader gets a second try when Google is only busy for a moment, before a weaker one takes over.
@@ -62,9 +82,10 @@ Note: ${JSON.stringify(note)}`;
           body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', ...(thinkingConfig ? { thinkingConfig } : {}) } }),
         });
       } catch (e) { last = e.name === 'TimeoutError' ? 'Google AI took too long' : 'No connection to Google AI'; note(m); continue; }
+      if (r.ok || r.status >= 500) count(m);
       // A 400 can also mean that this model does not know a setting. Only a bad key stops here.
       if ([400, 401, 403].includes(r.status)) { const why = await r.text().catch(() => ''); if (r.status === 401 || /api[ _]?key/i.test(why)) throw new Error('Google AI did not accept the key'); last = 'Google AI refused (' + r.status + ')'; note(m); continue; }
-      if (r.status === 429) { const why = await r.text().catch(() => ''); resting.set(m, Date.now() + (/PerMinute/i.test(why) && !/PerDay/i.test(why) ? 1 : 10) * 60000); last = 'The free limit is used up for now'; note(m); continue; }
+      if (r.status === 429) { full(m, await r.text().catch(() => '')); last = 'The free limit is used up for now'; note(m); continue; }
       if (!r.ok) { last = 'Google AI is busy (' + r.status + ')'; await retry(now); continue; }
       const o = await r.json();
       try { const got = use((o.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('')); lastModel = m; return got; } catch (e) { last = e instanceof SyntaxError ? 'The answer could not be read' : e.message; await retry(now); }
@@ -130,5 +151,5 @@ Message: ${JSON.stringify(note.slice(0, 6000))}`;
   };
   // Understands a pasted message. The app then checks the numbers against the message.
   const listing = (note, key) => call([{ text: listingPrompt(note) }], key, readListing, 40000, [BEST, GOOD, MANY]);
-  return { prompt, read, ask, sort, chat, listing, listingPrompt, day, model: () => lastModel, trouble: () => trouble.join(', ') };
+  return { prompt, read, ask, sort, chat, listing, listingPrompt, day, usage, loadUse, model: () => lastModel, trouble: () => trouble.join(', ') };
 })();

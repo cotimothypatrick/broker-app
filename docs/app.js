@@ -596,13 +596,15 @@ function form(id, d, waiting) {
   F.rent.placeholder = '90K';
   const titleRow = h('div', {}, field('Whose name is the TCT under?', F.titleHolder), field('What is the status of the land title?', F.titleNote, 'Hidden unless you tick it when sending.'), field('What is the lowest price the owner will take?', money('lastPrice'), 'Private. The app never sends this.'));
   // The rules fill the form at once. With a Google AI key, Google then reads the message too and corrects it.
+  const spentNote = h('p', { class: 'mut spent', role: 'status', hidden: true }), drawSpent = () => { const u = aiKey && !id && AI.usage(); spentNote.hidden = !u || !u.main.out; if (u && u.main.out) spentNote.textContent = `${u.backup.out ? 'Today’s free AI readings are used up, so the app fills this in by itself' : 'The main AI is used up for today, so the backup AI is reading'} until ${resetText()}. Check the details closely.`; };
+  drawSpent();
   const thinking = h('span', { class: 'mut', role: 'status', hidden: true }); let wait = 0, asking = null, reply = null, told = false;
   const refine = () => {
     clearTimeout(wait); if (job) return; const text = F.raw.value.trim(); if (!aiKey || text.length < 25 || d.aiText === text || d.failed === text) return;
     wait = setTimeout(() => {
       thinking.hidden = false; thinking.textContent = 'Google AI is reading it…';
       const job_ = reply = AI.listing(text, aiKey), run = asking = job_.then(got => { if (!here() || F.raw.value.trim() !== text) return; d.aiText = text; d.aiGot = got; d.failed = ''; fill(); })
-        .catch(e => { if (!here()) return; if (F.raw.value.trim() === text && !d.check?.length) { d.failed = text; fill(); } if (!told) { told = true; toast(e.message + '. The app filled this in by itself, so check it closely.'); } }).finally(() => { if (asking === run) { asking = null; thinking.hidden = true; } });
+        .catch(e => { if (!here()) return; if (F.raw.value.trim() === text && !d.check?.length) { d.failed = text; fill(); } if (!told) { told = true; toast(e.message + '. The app filled this in by itself, so check it closely.'); } }).finally(() => { if (asking === run) { asking = null; thinking.hidden = true; } drawSpent(); });
     }, 900);
   };
   const fill = () => {
@@ -629,7 +631,7 @@ function form(id, d, waiting) {
   const grow = () => { if (F.raw && !CSS.supports('field-sizing', 'content')) { F.raw.style.height = 'auto'; F.raw.style.height = F.raw.scrollHeight + 'px'; } };
   // The filled-in details are shown from the top after a paste.
   if (F.raw) F.raw.onpaste = e => { setTimeout(() => here() && scrollTo({ top: 0, behavior: 'smooth' }), 60); const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
-  const out = [bar(id ? 'Edit listing' : 'New listing', !id && h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), reader, source, asks, ask, numbers, placeAsk, warn,
+  const out = [bar(id ? 'Edit listing' : 'New listing', !id && h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), spentNote, reader, source, asks, ask, numbers, placeAsk, warn,
     h('h2', {}, id ? 'Details' : 'Filled In for You'), h('div', { class: 'pair' }, field('Type', F.type), field('Listed', F.deal)), priceRow, rentRow, basisRow, payBox,
     h('div', { class: 'pair unit' }, field('Unit', inp('unit', { placeholder: 'D' })), field('Street address', inp('address', { placeholder: '123 Sample St.' }))), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Block and lot', inp('block', { placeholder: 'Block 1, Lot 2' }))), field('Google Maps link', inp('pin', { inputmode: 'url' })), mapNote,
     details,
@@ -912,10 +914,18 @@ function viewConnect() {
     } }, field('Web app address, or the code from another device', code), msg, b)];
 }
 const driveState = () => { const s = Data.status; return s.old ? 'Photos are saving to Drive. Your listings, people and notes are only on this device until you do one short update.' : s.sync === 'error' ? 'Not up to date. ' + s.error + '.' : s.sync === 'done' ? 'Everything is saved in Drive.' : 'Checking…'; };
+// How much of Google's free readings is used today. An estimate, because Google does not tell the app what is left.
+const resetText = () => { const d = new Date(AI.usage().resets), day = dayText(AI.day(d)); return clock(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`) + (day === 'Today' ? ' today' : ' ' + low(day)); };
+function aiMeter() {
+  const u = AI.usage(), left = u.main.max - u.main.used, bar_ = h('div', { class: 'meter' + (u.main.out || left <= 0 ? ' full' : left <= 5 ? ' low' : ''), role: 'progressbar', 'aria-label': 'Free readings used today', 'aria-valuemin': 0, 'aria-valuemax': u.main.max, 'aria-valuenow': u.main.used }, h('i')); bar_.firstChild.style.width = Math.round(u.main.used / u.main.max * 100) + '%';
+  return h('div', { class: 'use' }, h('div', { class: 'usehead' }, h('b', {}, 'Main AI'), h('span', {}, `${u.main.out ? '' : 'About '}${u.main.used} of ${u.main.max} used today`)), bar_,
+    h('p', { class: 'mut' }, `${u.main.out ? u.backup.out ? 'Both limits are used up. The app reads by itself until ' : 'Used up. The backup AI is reading until ' : 'The main AI is reading. Resets at '}${resetText()}.`), h('p', { class: 'mut' }, `Backup AI: about ${u.backup.used} of ${u.backup.max} used.`),
+    h('p', { class: 'mut' }, 'This is an estimate. It counts readings on this device only. ', h('a', { href: 'https://aistudio.google.com/rate-limit', target: '_blank', rel: 'noopener' }, 'See Google’s own count')));
+}
 function viewSettings() {
   const s = Data.status, closingBox = h('textarea', { rows: 2, value: me().closing ?? CLOSING }), signBox = h('textarea', { rows: 3, value: me().sign || '' });
   return [bar('Settings'), h('h2', {}, 'Google Drive'), h('p', { id: 'drive-state' }, driveState()),
-    s.old ? btn('Do the update', () => go('update')) : btn('Sync now', () => Data.sync(), 'soft'), h('h2', {}, 'Google AI'), h('p', {}, aiKey ? 'Google’s free AI is connected.' : 'Connect Google’s free AI to read messages, screenshots and notes.'), btn(aiKey ? 'Change the key' : 'Connect it', () => go('ai'), 'soft'),
+    s.old ? btn('Do the update', () => go('update')) : btn('Sync now', () => Data.sync(), 'soft'), h('h2', {}, 'Google AI'), h('p', {}, aiKey ? 'Google’s free AI is connected.' : 'Connect Google’s free AI to read messages, screenshots and notes.'), aiKey && aiMeter(), btn(aiKey ? 'Change the key' : 'Connect it', () => go('ai'), 'soft'),
     h('h2', {}, 'End of your messages'), field('Closing line', closingBox), field('Your name, number and license', signBox), btn('Save', async () => { await Data.save({ id: 'me', kind: 'me', closing: closingBox.value.trim(), sign: signBox.value.trim() }); document.activeElement?.blur(); toast('Saved.'); }, 'soft'),
     h('h2', {}, 'This device'), btn('Copy code for another device', async () => { try { await navigator.clipboard.writeText(btoa(JSON.stringify({ ...link, ai: aiKey }))); toast('Copied. Keep this code private. It works like a password.'); } catch { toast('Copying was blocked on this device.'); } }, 'soft'),
     btn('Disconnect this device', () => sheet(h('h2', {}, 'Disconnect this device?'), h('p', { class: 'mut' }, s.old || s.sync === 'error' || s.left ? 'Some things are not in Drive yet. They stay on this device, and go to Drive when you connect again.' : 'Everything stays in Drive.'), btn('Disconnect', async () => { closeSheet(); await Store.set('newKey', link.key); await Store.set('link', undefined); link = null; Data.connect(null); render(); }), btn('Cancel', closeSheet, 'plain')), 'plain')];
@@ -938,7 +948,7 @@ async function viewTest() {
   const text = () => { const all = Object.entries(saved), n = r => all.filter(x => x[1].result === r).length; return [`${all.length} of ${Samples.LIST.length} messages tested. Right: ${n('right')}. Asked me to check: ${n('asked')}. Wrong without asking: ${n('wrong')}.`, ...all.map(([id, x]) => `${id} (${x.model}${x.why ? ', after ' + x.why : ''}): ${x.result}${x.miss.length ? '. ' + x.miss.join('; ') : ''}`)].join('\n'); };
   const draw = () => {
     const all = Object.values(saved), n = r => all.filter(x => x.result === r).length;
-    box.replaceChildren(...[all.length > 0 && h('div', {}, facts([['Tested', `${all.length} of ${Samples.LIST.length}`], ['Right', String(n('right'))], ['Asked you to check', String(n('asked'))], ['Wrong without asking', String(n('wrong'))]]), btn('Copy the result', async () => { try { await navigator.clipboard.writeText(text()); toast('Copied. Paste it to Claude in your project.'); } catch { toast('Copying was blocked here.'); } }, 'soft', 'copy')),
+    box.replaceChildren(...[aiMeter(), all.length > 0 && h('div', {}, facts([['Tested', `${all.length} of ${Samples.LIST.length}`], ['Right', String(n('right'))], ['Asked you to check', String(n('asked'))], ['Wrong without asking', String(n('wrong'))]]), btn('Copy the result', async () => { try { await navigator.clipboard.writeText(text()); toast('Copied. Paste it to Claude in your project.'); } catch { toast('Copying was blocked here.'); } }, 'soft', 'copy')),
       testing && h('p', { class: 'mut' }, testing), left().length > 0 && !testing && btn(all.length ? `Test ${Math.min(SET, left().length)} more` : `Test ${SET} messages`, run), all.length > 0 && !testing && btn('Start over', async () => { for (const k in saved) delete saved[k]; await Store.set('aitest', saved); draw(); }, 'plain')].filter(Boolean));
   };
   const run = async () => {
@@ -1023,7 +1033,7 @@ addEventListener('online', () => link && Data.sync());
 
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  link = await Store.get('link') || null; aiKey = await Store.get('ai') || '';
+  link = await Store.get('link') || null; aiKey = await Store.get('ai') || ''; await AI.loadUse();
   await Data.start(link);
   const q = new URLSearchParams(location.search), missed = q.get('missed');
   if (q.has('shared') || missed) history.replaceState(null, '', './#add'); else if (!location.hash) history.replaceState(null, '', './#today');
