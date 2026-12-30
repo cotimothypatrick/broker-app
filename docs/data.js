@@ -210,13 +210,15 @@ const Data = (() => {
   // The name of an appointment, in the app and in the calendar.
   const visitName = t => {
     const l = t.listing && recs.get(t.listing), p = t.person && recs.get(t.person), who = p && !p.deleted && p.name;
-    if (t.meet) return who ? 'Meeting With ' + who : t.what ? 'Meeting: ' + t.what : l ? 'Meeting About ' + title(l) : 'Meeting';
-    return l ? (l.address || l.block ? 'Viewing at ' : 'Viewing of ') + title(l) : who ? 'Viewing With ' + who : t.what ? 'Viewing: ' + t.what : 'Viewing';
+    const more = l && t.listings?.length > 1 ? ', and ' + (t.listings.length - 1) + ' More' : '';
+    if (t.meet) return who ? 'Meeting With ' + who : t.what ? 'Meeting: ' + gist(t.what) : l ? 'Meeting About ' + title(l) : 'Meeting';
+    return l ? (l.address || l.block ? 'Viewing at ' : 'Viewing of ') + title(l) + more : who ? 'Viewing With ' + who : t.what ? 'Viewing: ' + gist(t.what) : 'Viewing';
   };
+  const gist = x => { const line = (x || '').trim().split('\n')[0]; return line.length > 60 ? line.slice(0, 60).replace(/\s+\S*$/, '') + '…' : line; };
+  const whereIs = l => { const at = []; for (const x of [Parse.numbered(l) ? '' : l.block, Parse.whole(l), l.village || l.brgy, l.city]) if (x && !Parse.flat(at.join(' ')).includes(Parse.flat(x))) at.push(x); return at.join(', '); };
   function eventOf(t) {
-    const l = t.listing && recs.get(t.listing), p = t.person && recs.get(t.person), at = [];
-    if (l && !t.meet) for (const x of [Parse.numbered(l) ? '' : l.block, Parse.whole(l), l.village || l.brgy, l.city]) if (x && !Parse.flat(at.join(' ')).includes(Parse.flat(x))) at.push(x);
-    return { title: visitName(t), date: t.date, time: t.time || '', place: at.join(', '), notes: [p && [p.name, p.phone].filter(Boolean).join(', '), t.what, l && t.meet && title(l), l?.pin].filter(Boolean).join('\n') };
+    const l = t.listing && recs.get(t.listing), p = t.person && recs.get(t.person), stops = (t.listings || []).length > 1 ? t.listings.map(id => recs.get(id)).filter(Boolean) : [];
+    return { title: visitName(t), date: t.date, time: t.time || '', place: l && !t.meet ? whereIs(l) : '', notes: [p && [p.name, p.phone].filter(Boolean).join(', '), ...(stops.length ? stops.map((x, i) => [`${i + 1}. ${whereIs(x) || title(x)}`, x.pin].filter(Boolean).join('\n')) : [l && t.meet && title(l), l?.pin]), t.what].filter(Boolean).join('\n') };
   }
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   // What the calendar should show, or empty when it should show nothing. The last one that got there is kept in t.inCal.
@@ -303,7 +305,7 @@ const Data = (() => {
     return l.title || [word || (l.type === 'House and lot' ? 'House & Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property'), area].filter(Boolean).join(' in ');
   };
   return {
-    status, visitName, calWaits, renew: () => { pass = null; }, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
+    status, visitName, gist, calWaits, renew: () => { pass = null; }, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
     onChange: f => listeners.push(f),
     connect(l) { link = l; pass = null; fileId = null; seen = null; rootAsk = null; ids = []; return l ? sync() : null; },
     async start(l) { link = l; recs = new Map((await DB.all()).map(r => [r.id, r])); if (l && typeof document !== 'undefined') sync(); }, reload,
