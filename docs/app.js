@@ -27,25 +27,27 @@ const atHouse = Parse.numbered, fullAddress = l => [l.unit, !atHouse(l) && l.blo
 // Every detail a listing can have: its name, whether it is a number, and how it reads in a short message.
 const FIELDS = {
   lot: ['Lot Area', 1, v => v + ' sqm Lot', ' sqm'], floor: ['Floor Area', 1, v => v + ' sqm Floor', ' sqm'], beds: ['Bedrooms', 1, v => v + ' BR'], baths: ['Toilet & Bath', 1, v => v + ' T&B'], powder: ['Powder Room', 1, v => plural(v, 'Powder Room')], maid: ['Maid’s Room', 1, v => plural(v, 'Maid’s Room')], cars: ['Parking', 1, v => v + '-Car Garage', ' cars'],
-  floors: ['Number of Floors', 1, v => plural(v, 'Storey')], structure: ['Structure', 0], class: ['Classification', 0], gate: ['Gate or Compound', 0], guard: ['Guard', 0], condition: ['Condition', 0], furnish: ['Furnishing', 0], building: ['Building', 0], level: ['Floor Level', 0], dues: ['Monthly Dues', 1, v => 'Dues ' + full(v)],
+  floors: ['Number of Floors', 1, v => plural(v, 'Storey')], class: ['Classification', 0], gate: ['Gate or Compound', 0], guard: ['Guard', 0], condition: ['Condition', 0], furnish: ['Furnishing', 0], building: ['Building', 0], level: ['Floor Level', 0], dues: ['Monthly Dues', 1, v => 'Dues ' + full(v)],
   repairs: ['Repairs & Renovation', 0], upfront: ['Advance & Deposit', 0], term: ['Minimum Lease', 0], movein: ['Move-In', 0],
   front: ['Frontage', 1, v => v + ' m Frontage', ' m'], shape: ['Shape', 0], facing: ['Facing', 0, v => 'Facing ' + v], zoning: ['Zoning', 0], tenants: ['Occupancy', 0], taxes: ['Taxes', 0], other: ['Other Details', 0],
 };
 // These are picked from a list, with "Not Stated" first.
-const CHOICES = { furnish: ['Bare', 'Unfurnished', 'Semi-furnished', 'Furnished', 'Fully furnished', 'As-is, where-is'], class: Parse.CLASSES, gate: Parse.GATES, guard: Parse.GUARDS, structure: Parse.STRUCTURES };
+const CHOICES = { furnish: ['Bare', 'Unfurnished', 'Semi-furnished', 'Furnished', 'Fully furnished', 'As-is, where-is'], class: Parse.CLASSES, gate: Parse.GATES, guard: Parse.GUARDS };
 // A house and lot and a townhouse always show the same fields.
 const HOUSE = ['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'gate', 'dues', 'furnish', 'front', 'shape', 'facing', 'condition', 'tenants'];
-const BY_TYPE = { '': ['lot', 'floor', 'beds', 'baths', 'cars'], Lot: ['lot', 'structure', 'class', 'front', 'shape', 'facing', 'dues', 'tenants'], 'House and lot': HOUSE, Townhouse: HOUSE, Condo: ['building', 'level', 'floor', 'cars', 'beds', 'baths', 'powder', 'maid', 'furnish', 'facing', 'dues', 'condition', 'tenants'], Commercial: ['building', 'level', 'lot', 'floor', 'floors', 'cars', 'front', 'shape', 'zoning', 'dues', 'furnish', 'baths', 'condition', 'tenants'] };
+const BY_TYPE = { '': ['lot', 'floor', 'beds', 'baths', 'cars'], Lot: ['lot', 'class', 'front', 'shape', 'facing', 'dues', 'tenants'], 'House and lot': HOUSE, Townhouse: HOUSE, Condo: ['building', 'level', 'floor', 'cars', 'beds', 'baths', 'powder', 'maid', 'furnish', 'facing', 'dues', 'condition', 'tenants'], Commercial: ['building', 'level', 'lot', 'floor', 'floors', 'cars', 'front', 'shape', 'zoning', 'dues', 'furnish', 'baths', 'condition', 'tenants'] };
 // The usual fields for the type, then anything else that was filled in, so no detail is ever hidden.
+// A house that adds nothing to the price is a House & Lot, but buyers compare it like a lot.
+const isLand = l => l.type === 'Lot' || !!l.landOnly, LAND_FIELDS = ['lot', 'front', 'shape', 'facing', 'dues', 'tenants'];
 const RENT_FIELDS = ['term', 'repairs', 'upfront', 'movein'];
 // For Sale is the normal case, so only a rental says so. "both" is for sale and for rent.
 const DEALS = [['', 'For Sale'], ['rent', 'For Rent'], ['both', 'For Sale or Rent']], sells = l => l.deal !== 'rent', rents = l => l.deal === 'rent' || l.deal === 'both';
 const monthly = v => full(v) + '/Month', cost = (l, f = short) => [sells(l) && l.price && f(l.price), rents(l) && l.rent && monthly(l.rent)].filter(Boolean).join(' or ') || (l.deal === 'rent' ? 'No rent yet' : 'No price yet');
-const fieldsOf = l => { const usual = BY_TYPE[l.type || ''] || BY_TYPE[''], base = [...(usual === HOUSE && /compound/i.test(l.gate || '') ? HOUSE.flatMap(k => k === 'gate' ? ['gate', 'guard'] : k) : usual).filter(k => k !== 'furnish' || !rents(l)), ...(rents(l) ? ['furnish', ...RENT_FIELDS] : [])]; return [...base, ...Object.keys(FIELDS).filter(k => !['other', 'class'].includes(k) && !base.includes(k) && l[k]), 'other']; };
-const WIDE = ['structure', 'repairs', 'upfront', 'movein', 'condition', 'tenants', 'taxes', 'other'];
+const fieldsOf = l => { const usual = l.landOnly ? LAND_FIELDS : BY_TYPE[l.type || ''] || BY_TYPE[''], base = [...(usual === HOUSE && /compound/i.test(l.gate || '') ? HOUSE.flatMap(k => k === 'gate' ? ['gate', 'guard'] : k) : usual).filter(k => k !== 'furnish' || !rents(l)), ...(rents(l) ? ['furnish', ...RENT_FIELDS] : [])]; return [...base, ...Object.keys(FIELDS).filter(k => !['other', 'class'].includes(k) && !base.includes(k) && l[k]), 'other']; };
+const WIDE = ['repairs', 'upfront', 'movein', 'condition', 'tenants', 'taxes', 'other'];
 const nameOf = (k, l) => k === 'furnish' && rents(l) ? 'Turnover' : ({ Condo: { floor: 'Unit Area', cars: 'Parking Slots' }, Commercial: { cars: 'Parking Slots' } })[l.type]?.[k] || FIELDS[k][0];
 const valueOf = (k, l) => !l[k] ? '' : k === 'tenants' ? nice(Parse.occupancy(l[k])) : k === 'dues' ? full(l[k]) : k === 'cars' ? plural(l[k], ['Condo', 'Commercial'].includes(l.type) ? 'Slot' : 'Car') : FIELDS[k][1] ? size(k, l) + (FIELDS[k][3] || '') : nice(l[k]);
-const each = l => sells(l) && l.type === 'Lot' && l.lot && l.price ? full(Math.round(l.price / l.lot)) : '';
+const each = l => sells(l) && isLand(l) && l.lot && l.price ? full(Math.round(l.price / l.lot)) : '';
 // How the broker uses these words. Gross: usually the seller pays their tax and the broker's fee, and the buyer pays to move the title to their name. Net: the buyer pays everything.
 // What the message says, or a line changed by hand, comes first. A later expense computation can start from payOf().
 const BASIS = { gross: 'Gross', net: 'Net', mixed: 'Mixed' };
@@ -206,7 +208,7 @@ function taskRow(t) {
 // ---- What a listing is still missing ----
 // What buyers ask first, for each type. Each one: a key, a short name, and the question for whoever gave the listing. The ones marked 1 are worth a follow-up by themselves.
 function gaps(l) {
-  const built = l.type && l.type !== 'Lot', home = ['House and lot', 'Townhouse', 'Condo'].includes(l.type), condo = l.type === 'Condo', out = [], add = (on, ...x) => { if (on) out.push(x); }, placed = l.village || l.brgy || l.address, sale = sells(l), deed = condo ? 'CCT' : 'TCT', notes = [l.remarks, l.taxes, l.other].join(' ');
+  const built = l.type && !isLand(l), home = !l.landOnly && ['House and lot', 'Townhouse', 'Condo'].includes(l.type), condo = l.type === 'Condo', out = [], add = (on, ...x) => { if (on) out.push(x); }, placed = l.village || l.brgy || l.address, sale = sells(l), deed = condo ? 'CCT' : 'TCT', notes = [l.remarks, l.taxes, l.other].join(' ');
   for (const x of l.check || []) { const q = x.match(/^[^?]*\?/)?.[0]; if (q && !/^(?:please check|the message|is [₱\d])/i.test(x)) add(true, 'check', 'one unclear point', q, 1); }
   add(!l.type, 'type', 'the type', 'What type of property is it?', 1);
   add(sale && !l.price, 'price', 'the price', 'What is the asking price?', 1);
@@ -218,7 +220,7 @@ function gaps(l) {
   add(home && !l.baths, 'baths', 'the T&B', 'How many toilets and baths does it have?', 1);
   const whereabouts = () => {
     if (placed && condo) add(!l.building && !atHouse(l), 'building', 'the building', 'Which building is it in?', 1);
-    if (placed && !condo) { const none = !atHouse(l) && !l.block; add(none, 'address', 'the exact address', 'What is the exact address?', 1); add(!none && !atHouse(l) && (l.type !== 'Lot' || /old house/i.test(l.structure || '')), 'house', 'the house number', 'What is the house number?', 1); }
+    if (placed && !condo) { const none = !atHouse(l) && !l.block; add(none, 'address', 'the exact address', 'What is the exact address?', 1); add(!none && !atHouse(l) && l.type !== 'Lot', 'house', 'the house number', 'What is the house number?', 1); }
   };
   if (!rents(l)) whereabouts();
   if (rents(l)) {
@@ -246,11 +248,10 @@ function gaps(l) {
   add(home && !l.cars, 'cars', 'parking', condo ? 'How many parking slots come with it?' : 'How many cars fit in the garage?');
   add(l.type === 'Townhouse' && !l.gate, 'gate', 'the gate', 'Does it have its own gate, or is it inside a compound?');
   add(built && !l.condition, 'condition', 'the age and condition', `How old is ${condo ? 'the unit' : 'it'}, and has it been renovated?`);
-  add(built && !l.tenants && !rents(l), 'tenants', 'the occupancy', 'Is it vacant now, or is someone living there?');
+  add((built || l.landOnly) && !l.tenants && !rents(l), 'tenants', 'the occupancy', 'Is it vacant now, or is someone living there?');
   add(condo && !l.furnish && !rents(l), 'furnish', 'the furnishing', 'Does it come furnished?');
-  add(l.type === 'Lot' && !l.structure, 'structure', 'whether there is an old house', 'Is the lot vacant, or does an old house come with it?');
   add(l.type === 'Lot' && !l.class, 'class', 'the classification', 'Is the lot residential or commercial?');
-  add(l.type === 'Lot' && !l.front, 'front', 'the frontage', 'How many meters is the frontage?');
+  add(isLand(l) && !l.front, 'front', 'the frontage', 'How many meters is the frontage?');
   add(!l.photos?.length, 'photos', 'photos', `Do you have photos I can share with ${rents(l) ? 'clients' : 'buyers'}?`);
   return out;
 }
@@ -287,7 +288,7 @@ function viewAsk(id) {
       const value = k === 'pays' ? { ...l.pays, ...Object.fromEntries(Object.entries(v).filter(x => x[1] !== 'unknown')) } : ['other', 'remarks'].includes(k) ? [l[k], ...Parse.cutUp(v).filter(x => !Parse.flat(l[k] || '').includes(Parse.flat(x)))].filter(Boolean).join('. ') : v;
       if (k === 'address' && (!v || (l.address && Parse.flat(l.address).startsWith(Parse.flat(v))))) continue;
       if (same(value, l[k]) || (k === 'pays' && !Object.keys(value).length)) continue; news.push([k, value, ['other', 'remarks'].includes(k) ? v : value]); }
-    const nameIt = k => ({ deal: 'Listed', price: 'Price', rent: 'Monthly Rent', lastPrice: 'Lowest Price', basis: 'Price Is', nego: 'Negotiable', pays: 'Who Pays', titleHolder: 'Whose Name on the Title', titleNote: 'Land Title', remarks: 'Private Notes', village: 'Village', brgy: 'Barangay', city: 'City', house: 'House Number', address: 'Street', unit: 'Unit', block: 'Block and Lot', type: 'Type', ejs: 'EJS', pin: 'Map' })[k] || (FIELDS[k] ? nameOf(k, l) : k);
+    const nameIt = k => ({ deal: 'Listed', price: 'Price', rent: 'Monthly Rent', lastPrice: 'Lowest Price', basis: 'Price Is', nego: 'Negotiable', pays: 'Who Pays', titleHolder: 'Whose Name on the Title', titleNote: 'Land Title', remarks: 'Private Notes', village: 'Village', brgy: 'Barangay', city: 'City', house: 'House Number', address: 'Street', unit: 'Unit', block: 'Block and Lot', landOnly: 'Lot Value Only', type: 'Type', ejs: 'EJS', pin: 'Map' })[k] || (FIELDS[k] ? nameOf(k, l) : k);
     const showIt = (k, v) => k === 'pays' ? whoText({ ...l, pays: v }) : ['price', 'rent', 'lastPrice', 'dues'].includes(k) ? full(v) : k === 'deal' ? DEALS.find(x => x[0] === v)[1] : k === 'basis' ? BASIS[v] : v === true ? 'Yes' : String(v);
     if (!news.length) return found.replaceChildren(h('p', { class: 'mut' }, 'Nothing new was found in the reply. You can fill it in with Edit.'));
     const rows = news.map(x => [x, h('input', { type: 'checkbox', checked: true })]);
@@ -376,9 +377,9 @@ function viewToday() {
 // ---- Listings ----
 let filter = 'All', query = '', picked = null;
 // A few quick choices stay in sight. Everything else is behind Filter, so the row never grows with every new village.
-const QUICK = { All: () => true, Lots: l => l.type === 'Lot', Houses: l => ['House and lot', 'Townhouse'].includes(l.type), Condos: l => l.type === 'Condo' };
+const QUICK = { All: () => true, Lots: isLand, Houses: l => ['House and lot', 'Townhouse'].includes(l.type), Condos: l => l.type === 'Condo' };
 const NONE = { type: '', deal: '', place: '', min: undefined, max: undefined, off: false }; let more = { ...NONE };
-const passes = (l, m = more) => (m.off === 'hold' ? held(l) : m.off ? !listed(l) : listed(l)) && (!m.type || l.type === m.type) && (!m.deal || (m.deal === 'rent' ? rents(l) : sells(l))) && (!m.place || (m.place[0] === 'c' ? l.city : l.village || l.brgy) === m.place.slice(2)) && (![m.min, m.max].some(Boolean) || [m.deal !== 'rent' && sells(l) && l.price, m.deal === 'rent' && l.rent].some(v => v && v >= (m.min || 0) && v <= (m.max || Infinity)));
+const passes = (l, m = more) => (m.off === 'hold' ? held(l) : m.off ? !listed(l) : listed(l)) && (!m.type || l.type === m.type || (m.type === 'Lot' && isLand(l))) && (!m.deal || (m.deal === 'rent' ? rents(l) : sells(l))) && (!m.place || (m.place[0] === 'c' ? l.city : l.village || l.brgy) === m.place.slice(2)) && (![m.min, m.max].some(Boolean) || [m.deal !== 'rent' && sells(l) && l.price, m.deal === 'rent' && l.rent].some(v => v && v >= (m.min || 0) && v <= (m.max || Infinity)));
 function filterSheet(done) {
   const m = { ...more }, all = listings(), tally = f => Object.entries(all.reduce((o, l) => { const k = f(l); if (k) o[k] = (o[k] || 0) + 1; return o; }, {})).sort((a, b) => a[0].localeCompare(b[0])), body = h('div');
   const row = (name, key, options) => [h('h3', {}, name), h('div', { class: 'chips wrap' }, options.map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String(m[key] === v), onclick: () => { m[key] = v; if (key === 'deal') m.min = m.max = undefined; draw(); } }, n)))];
@@ -399,7 +400,7 @@ function viewListings() {
     chipBar.replaceChildren(h('button', { type: 'button', class: 'filter', 'aria-pressed': String(used.length > 0), onclick: () => filterSheet(draw) }, ic('gear'), 'Filter'), ...used.map(([n, o]) => h('button', { type: 'button', class: 'using', 'aria-label': `Remove filter ${n}`, onclick: () => { more = { ...more, ...o }; draw(); } }, n + ' ✕')), ...quick.map(c => h('button', { type: 'button', 'aria-pressed': String(c === filter), onclick: () => { filter = c; draw(); } }, c)));
     const words = Parse.flat(query).split(' ').filter(Boolean);
     const show = all.filter(l => QUICK[filter](l) && passes(l) && words.every(w => Parse.flat([titled(l), kind(l), l.city, tag(l), l.gate, l.guard, l.block, l.house, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.city, l.address, l.source, cost(l), rents(l) && 'rent lease', l.repairs, l.furnish, l.lot, l.remarks].join(' ')).includes(w)));
-    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, cost(l)), h('span', {}, Data.title(l, tag(l))), held(l) && h('small', { class: 'held' }, 'On Hold'), h('small', {}, listed(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : gone(l)), listed(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)))));
+    box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, cost(l)), h('span', {}, Data.title(l, tag(l))), held(l) && h('small', { class: 'held' }, 'On Hold'), h('small', {}, listed(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : gone(l)), listed(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)), listed(l) && l.landOnly && h('small', {}, 'Lot Value Only'))));
     if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap Add and paste one the way you received it.'));
     foot.replaceChildren(...(picked ? [btn(picked.size ? `Send ${plural(picked.size, 'listing')}` : 'Select the listings to send', () => { if (picked.size) { const ids = [...picked]; picked = null; go('send-' + ids.join(',')); } }), btn('Cancel', () => { picked = null; draw(); }, 'plain')] : []));
     foot.hidden = !picked; select.hidden = !!picked;
@@ -434,7 +435,7 @@ function viewListing(id) {
     held(l) && h('div', { class: 'warnbox onhold' }, h('div', {}, h('b', {}, 'On Hold'), h('span', {}, [l.holdNote, l.holdUntil ? 'Check again ' + low(dayText(l.holdUntil)) : 'No reminder set'].filter(Boolean).join('. ') + '.')), btn('Change', () => holdSheet(id), 'small'), btn('Make Active', () => setStatus(id, 'active'), 'small')),
     checkBox(l.check, () => Data.save({ id, check: undefined })),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
-    facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [nameOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['House number', l.house], ['Street', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
+    facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [nameOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : valueOf(k, l)]), ['Lot value only', l.landOnly && 'Yes'], ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['House number', l.house], ['Street', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Notes', l.remarks],
       ['Map', l.pin && /^https:\/\//.test(l.pin) && h('a', { href: l.pin, target: '_blank', rel: 'noopener' }, 'Open Map')], ['Folder', l.folder && h('a', { href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(l.folder), target: '_blank', rel: 'noopener' }, 'Open in Drive')]]),
     active(l) && mustAsk(l) && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, someOf(vital(l).map(g => g[1]), 6).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, l.source ? 'Ask ' + l.source.split(' ')[0] : 'Ask')),
     fit.length > 0 && [h('h2', {}, sells(l) ? 'Buyers this may fit' : 'Clients this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
@@ -533,7 +534,7 @@ function form(id, d, waiting) {
   };
   const read = () => {
     const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, span = k => { const m = F[k].value.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/); return m && +m[2] > +m[1] ? { [k]: +m[1], [k + 'Max']: +m[2] } : { [k + 'Max']: undefined }; }, at = placed(), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
-    return onlyOne({ type: F.type.value || undefined, v: 6, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, house: at.house || undefined, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), ...(n('baths') > 1 && n('baths') % 1 ? { baths: Math.floor(n('baths')), powder: n('powder') || 1 } : {}), deal: F.deal.value || undefined, price: Parse.amount(F.price.value), rent: Parse.monthly(F.rent.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, check: d.check?.length ? d.check : undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk });
+    return onlyOne({ type: F.type.value || undefined, v: 7, landOnly: (F.type.value === 'House and lot' && F.deal.value !== 'rent' && F.landOnly.checked) || undefined, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, house: at.house || undefined, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), ...(n('baths') > 1 && n('baths') % 1 ? { baths: Math.floor(n('baths')), powder: n('powder') || 1 } : {}), deal: F.deal.value || undefined, price: Parse.amount(F.price.value), rent: Parse.monthly(F.rent.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, check: d.check?.length ? d.check : undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk });
   };
   let oddNow = '', oddSeen = '';
   const look = () => {
@@ -679,11 +680,12 @@ function form(id, d, waiting) {
   const range = k => { F[k].value = d[k + 'Max'] && typeof d[k] === 'number' ? d[k] + '-' + d[k + 'Max'] : d[k] ?? ''; }; for (const k of ['lot', 'floor']) range(k);
   const details = h('div', { class: 'pair' });
   let laid = '';
-  const layout = () => { const ks = fieldsOf(d), key = d.type + (d.deal || '') + ks; for (const [el, on] of [[basisRow, sells(d)], [rentRow, rents(d)], [payBox, sells(d)], [titleRow, sells(d)], [priceRow, sells(d)]]) el.hidden = !on; negoRow.parentElement !== (sells(d) ? basisRow : rentRow) && (sells(d) ? basisRow : rentRow).append(negoRow); if (key === laid) return; laid = key; F.furnish.setAttribute('aria-label', nameOf('furnish', d)); details.replaceChildren(...ks.map(k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
+  const layout = () => { const ks = fieldsOf(d), key = d.type + (d.deal || '') + !!d.landOnly + ks; for (const [el, on] of [[basisRow, sells(d)], [rentRow, rents(d)], [payBox, sells(d)], [titleRow, sells(d)], [priceRow, sells(d)], [landRow, sells(d) && d.type === 'House and lot']]) el.hidden = !on; negoRow.parentElement !== (sells(d) ? basisRow : rentRow) && (sells(d) ? basisRow : rentRow).append(negoRow); if (key === laid) return; laid = key; F.furnish.setAttribute('aria-label', nameOf('furnish', d)); details.replaceChildren(...ks.map(k => field(nameOf(k, d) + ({ ' sqm': ', sqm', ' m': ', meters' }[FIELDS[k][3]] || ''), F[k]))); };
   F.deal = choose(DEALS, d.deal || ''); F.deal.setAttribute('aria-label', 'Listed'); F.deal.onchange = () => { d.deal = F.deal.value; look(); layout(); };
   F.via = choose(VIAS, d.via, 'Choose'); F.via.onchange = () => { d.via = F.via.value; };
   F.titleHolder = choose(HOLDERS, d.titleHolder, 'Not sure'); F.titleHolder.onchange = () => { d.titleHolder = F.titleHolder.value; };
   F.titleNote = choose([...new Set([...LAND_TITLES, ...(d.titleNote ? [d.titleNote] : [])])].map(t => [t, caps(t)]), d.titleNote, 'Not sure'); F.titleNote.onchange = () => { d.titleNote = F.titleNote.value; };
+  F.landOnly = h('input', { type: 'checkbox', checked: !!d.landOnly, onchange: () => { d.landOnly = F.landOnly.checked || undefined; look(); layout(); } }); const landRow = h('label', { class: 'check' }, F.landOnly, 'Lot Value Only');
   F.nego = h('input', { type: 'checkbox', checked: !!d.nego, onchange: () => { d.nego = F.nego.checked; } });
   F.basis = choose(Object.entries(BASIS), d.basis, 'Not stated'); F.basis.setAttribute('aria-label', 'Price Is'); F.basis.onchange = () => { d.basis = F.basis.value; if (d.basis === 'mixed') payBox.open = true; look(); };
   F.ejs = h('input', { type: 'checkbox', checked: !!d.ejs, onchange: () => { d.ejs = F.ejs.checked; look(); } });
@@ -714,7 +716,7 @@ function form(id, d, waiting) {
     for (const k of Object.keys(auto)) if (!(k in got) && d[k] === auto[k]) { delete d[k]; }
     for (const [k, v] of Object.entries(got)) if (d[k] === undefined || d[k] === '' || d[k] === auto[k]) { d[k] = v; }
     d.auto = auto = got;
-    for (const k of Object.keys(F)) { if (k === 'raw') continue; if (k === 'nego' || k === 'ejs') F[k].checked = !!d[k]; else F[k].value = typeof d[k] === 'number' && /rice|^rent$/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
+    for (const k of Object.keys(F)) { if (k === 'raw') continue; if (['nego', 'ejs', 'landOnly'].includes(k)) F[k].checked = !!d[k]; else F[k].value = typeof d[k] === 'number' && /rice|^rent$/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
     if (d.pays || d.taxKind || d.ejs) payBox.open = true;
     range('lot'); range('floor'); look(); layout(); refine();
   };
@@ -734,7 +736,7 @@ function form(id, d, waiting) {
   // The filled-in details are shown from the top after a paste.
   if (F.raw) F.raw.onpaste = e => { setTimeout(() => here() && scrollTo({ top: 0, behavior: 'smooth' }), 60); const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
   const out = [bar(id ? 'Edit listing' : 'New listing', !id && h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), spentNote, reader, source, asks, ask, numbers, placeAsk, warn,
-    h('h2', {}, id ? 'Details' : 'Filled In for You'), h('div', { class: 'pair' }, field('Type', F.type), field('Listed', F.deal)), priceRow, rentRow, basisRow, payBox,
+    h('h2', {}, id ? 'Details' : 'Filled In for You'), h('div', { class: 'pair' }, field('Type', F.type), field('Listed', F.deal)), landRow, priceRow, rentRow, basisRow, payBox,
     h('div', { class: 'pair' }, field('House number', inp('house', { placeholder: '123' })), field('Unit', inp('unit', { placeholder: 'D' }))), field('Street', inp('address', { placeholder: 'Sample St.' })), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Block and lot', inp('block', { placeholder: 'Block 1, Lot 2' }))), field('Google Maps link', inp('pin', { inputmode: 'url' })), mapNote,
     details,
     h('h2', {}, 'Who gave it to you?'), h('div', { class: 'pair' }, field('Name', inp('source', { list: 'people', onchange: () => { const p = person(F.source.value); if (p?.via && !F.via.value) { F.via.value = d.via = p.via; } } })), field('Where you talk', F.via)),
@@ -775,7 +777,7 @@ function form(id, d, waiting) {
 // ---- Send ----
 let sendTo = '';
 // Details that can go out. The ones marked 0 start hidden every single time.
-const PARTS = [['price', 'Price', 1, l => sells(l) && l.price], ['rent', 'Monthly Rent', 1, l => rents(l) && l.rent], ...Object.entries(FIELDS).filter(([k]) => k !== 'class').map(([k, f]) => [k, f[0], 1, l => l[k]]), ['who', 'Who Pays', 1, l => whoText(l)], ['each', 'Price per Sqm', 1, each], ['photos', 'Photos', 1, l => l.photos?.length], ['pin', 'Map Pin', 0, l => l.pin], ['ejs', 'EJS', 0, l => l.ejs], ['titleNote', 'Land Title', 0, l => titleOf(l)]];
+const PARTS = [['price', 'Price', 1, l => sells(l) && l.price], ['rent', 'Monthly Rent', 1, l => rents(l) && l.rent], ...Object.entries(FIELDS).filter(([k]) => k !== 'class').map(([k, f]) => [k, f[0], 1, l => l[k]]), ['landOnly', 'Lot Value Only', 1, l => l.landOnly], ['who', 'Who Pays', 1, l => whoText(l)], ['each', 'Price per Sqm', 1, each], ['photos', 'Photos', 1, l => l.photos?.length], ['pin', 'Map Pin', 0, l => l.pin], ['ejs', 'EJS', 0, l => l.ejs], ['titleNote', 'Land Title', 0, l => titleOf(l)]];
 const STYLES = [['labels', 'Labels'], ['short', 'Short'], ['line', 'Quick List']];
 const CLOSING = 'Message me for more details or to schedule a viewing.';
 // Your closing line and sign-off are kept in Drive with everything else, never in this public code.
@@ -816,6 +818,7 @@ const sameTaxes = l => { const got = Parse.whoPays(l.taxes || ''); return !!got.
 function message(ls, on, style, closing, level = 'village') {
   const has = (k, l) => on[k] && (!['each', 'who'].includes(k) || on.price) && !(k === 'taxes' && ((on.who && on.price && sameTaxes(l)) || (!on.ejs && /\bejs\b|extra[- ]?judicial|estate tax/i.test(l.taxes || '')))) && PARTS.find(p => p[0] === k)[3](l), value = (k, l) => FIELDS[k][2] ? FIELDS[k][2](['lot', 'floor'].includes(k) ? size(k, l) : caps(l[k])) : nice(l[k]);
   const head = l => headline(l, level), told = l => { const g = has('cars', l) && has('other', l) ? garage(l) : { extra: '', facts: Parse.cutUp(l.other) }; return { extra: g.extra, facts: has('other', l) ? g.facts.map(neatly) : [] }; };
+  const land = l => has('landOnly', l) && 'Lot Value Only';
   const nego = l => (['gross', 'net'].includes(l.basis) ? ' ' + BASIS[l.basis] : '') + (l.nego ? (['gross', 'net'].includes(l.basis) ? ', Negotiable' : ' Negotiable') : '') , join = (a, by) => a.filter(Boolean).join(by);
   const payers = l => { if (!has('who', l)) return ''; const w = whoLines(l); return [w.seller && 'Seller Pays: ' + w.seller, w.buyer && 'Buyer Pays: ' + w.buyer].filter(Boolean).join('\n'); };
   // Says what is really in the message: hide the sale price of a listing that is for sale or rent, and it goes out as a rental.
@@ -824,11 +827,11 @@ function message(ls, on, style, closing, level = 'village') {
   const one = (l, i) => {
     const no = i === undefined ? '' : i + 1 + '. ' + (mixed ? word(l) + ': ' : ''), ks = fieldsOf(l).filter(k => k !== 'class' && has(k, l)), extra = [has('ejs', l) && 'EJS: Extrajudicial Settlement' + (whoText(l, EJS_LINES) ? ` (${whoText(l, EJS_LINES)})` : ''), has('titleNote', l) && 'Title: ' + titleOf(l), has('pin', l) && 'Map: ' + l.pin];
     const { extra: more, facts } = told(l), slots = k => k === 'cars' ? (['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l)) + more : value(k, l), sizing = ks.filter(k => ['lot', 'floor'].includes(k)), text = k => neatly(k === 'tenants' ? Parse.occupancy(l[k]) : l[k]);
-    if (style === 'line') return join([no + head(l), join([...sizing.map(k => `${k === 'lot' ? 'LA' : 'FA'}: ${size(k, l)} sqm`), rooms(Object.fromEntries(['type', 'beds', 'baths', 'powder', 'cars'].filter(k => k === 'type' || has(k, l)).map(k => [k, l[k]]))), has('price', l) && short(l.price) + (BASIS[l.basis] && l.basis !== 'mixed' ? ' ' + BASIS[l.basis] : ''), rentText(l)], ' | '), ...extra], '\n');
+    if (style === 'line') return join([no + head(l), join([...sizing.map(k => `${k === 'lot' ? 'LA' : 'FA'}: ${size(k, l)} sqm`), rooms(Object.fromEntries(['type', 'beds', 'baths', 'powder', 'cars'].filter(k => k === 'type' || has(k, l)).map(k => [k, l[k]]))), land(l), has('price', l) && short(l.price) + (BASIS[l.basis] && l.basis !== 'mixed' ? ' ' + BASIS[l.basis] : ''), rentText(l)], ' | '), ...extra], '\n');
     // Numbers and short facts share a line. Anything that reads as a sentence gets its own.
     const words = ks.filter(k => WIDE.includes(k) && k !== 'other');
-    if (style === 'short') return join([no + head(l), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k) && !words.includes(k) && k !== 'other').map(slots).join(' | '), ...words.map(text), ...facts, has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), rentText(l), payers(l), ...extra], '\n');
-    return join([no + (ls.length > 1 ? '' : word(l) + ': ') + head(l), ks.filter(k => k !== 'other' || facts.length).map(k => ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'other' ? facts.join('. ') : k === 'cars' ? (['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l)) + more : words.includes(k) ? text(k) : valueOf(k, l))).join('\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l), has('rent', l) && 'Monthly Rent: ' + rentText(l).replace('/Month', ''), payers(l)], '\n'), join(extra, '\n')], '\n\n');
+    if (style === 'short') return join([no + head(l), join([...sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)), land(l)], ' | '), ks.filter(k => !sizing.includes(k) && !words.includes(k) && k !== 'other').map(slots).join(' | '), ...words.map(text), ...facts, has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), rentText(l), payers(l), ...extra], '\n');
+    return join([no + (ls.length > 1 ? '' : word(l) + ': ') + head(l), [...ks.filter(k => sizing.includes(k)), land(l) && 'landOnly', ...ks.filter(k => !sizing.includes(k))].filter(k => k && (k !== 'other' || facts.length)).map(k => k === 'landOnly' ? land(l) : ['gate', 'guard'].includes(k) ? l[k] : nameOf(k, l) + ': ' + (k === 'other' ? facts.join('. ') : k === 'cars' ? (['Condo', 'Commercial'].includes(l.type) ? l.cars : valueOf(k, l)) + more : words.includes(k) ? text(k) : valueOf(k, l))).join('\n'), join([has('price', l) && 'Price: ' + full(l.price) + nego(l), has('each', l) && 'Price per Sqm: ' + each(l), has('rent', l) && 'Monthly Rent: ' + rentText(l).replace('/Month', ''), payers(l)], '\n'), join(extra, '\n')], '\n\n');
   };
   return join([ls.length > 1 ? (mixed ? '' : heads[0] + '\n\n') + ls.map(one).join('\n\n') : one(ls[0]), closing], '\n\n');
 }
@@ -1095,8 +1098,10 @@ function tidy() {
   for (const t of Data.list('task')) if (t.ask && !t.done) { const l = Data.get(t.listing); if (l && !mustAsk(l)) Data.save({ id: t.id }, o => o.done ? {} : { done: Date.now(), closed: true }); }
   // Saved details that lost their subject, such as "Can be transformed to 4 cars".
   for (const l of Data.list('listing')) if (l.v === 4) Data.save({ id: l.id }, o => o.v === 4 ? { v: 5, ...(o.other ? { other: Parse.clear(o.other, o) } : {}) } : {});
-  // The house number gets its own field, and an old house on a lot gets its own line. Only the first number of the street moves.
-  for (const l of Data.list('listing')) if (l.v === 5) Data.save({ id: l.id }, o => { if (o.v !== 5) return {}; const n = Parse.stored(o); return { v: 6, house: n.house, address: n.address || undefined, structure: n.structure, other: n.other, condition: n.condition }; });
+  // The house number gets its own field, only the first number of the street moves.
+  for (const l of Data.list('listing')) if (l.v === 5) Data.save({ id: l.id }, o => { if (o.v !== 5) return {}; const n = Parse.stored(o); return { v: 6, house: n.house, address: n.address || undefined }; });
+  // A lot with an old house on it is a House & Lot now, sold at lot value.
+  for (const l of Data.list('listing')) if (l.v === 6) Data.save({ id: l.id }, o => { if (o.v !== 6) return {}; const n = Parse.resettle(o); return { v: 7, structure: undefined, type: n.type, class: n.class, landOnly: n.landOnly, other: n.other, condition: n.condition, remarks: n.remarks }; });
   for (const l of Data.list('listing')) if (l.gross) Data.save({ id: l.id }, o => o.gross ? { gross: undefined, basis: o.basis || 'gross' } : {});
   for (const l of Data.list('listing')) if (l.carsNote) Data.save({ id: l.id }, o => o.carsNote ? { carsNote: undefined, other: [o.other, o.carsNote].filter(Boolean).join('. ') } : {});
   for (const l of Data.list('listing')) if (!l.v) {

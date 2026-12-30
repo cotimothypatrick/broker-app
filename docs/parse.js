@@ -34,17 +34,30 @@ const Parse = (() => {
   const whole = l => [l.house, l.address].filter(Boolean).join(' ');
   // Listings saved before had the number inside the street.
   const numbered_ = l => !!l.house || (!(l.v >= 6) && /\d/.test((l.address || '').replace(/\b\d{1,3}(?:st|nd|rd|th)\b/gi, '')));
-  // An old house that comes with the land and adds nothing to the price.
-  const STRUCTURES = ['Old house included, price is for the land only', 'Old house for demolition, price is for the land only', 'Vacant lot'];
-  const OLD = /\b(?:old|existing|dilapidated)\b[^.]{0,24}\b(?:house|structure|bungalow|building|home)\b|\b(?:house|structure|bungalow|building)\b[^.]{0,24}\b(?:demoli\w+|tear(?:ing)?[- ]?down|torn down)|\bfor demolition\b|\btear[- ]?down\b/i;
-  function structure(o) {
-    if (o.type !== 'Lot' || o.structure) return { ...o }; const out = { ...o };
-    for (const k of ['other', 'condition']) { const all = cutUp(o[k]), hit = all.filter(x => OLD.test(x) && !/\bno (?:old|existing)\b/i.test(x)); if (!hit.length) continue;
-      if (out.structure !== STRUCTURES[1]) out.structure = STRUCTURES[hit.some(x => /demoli|tear|torn/i.test(x)) ? 1 : 0]; const left = all.filter(x => !hit.includes(x) || x.split(/\s+/).length > 6); if (left.length < all.length) out[k] = left.join('. ') || undefined; }
-    return out;
+  // Any house on the property makes it a House & Lot, however old. When only the land is being paid for, it is "Lot Value Only".
+  // Whether the house will be torn down is an assumption, so that stays in the private notes.
+  const TORN = /\bdemoli\w*|\btear(?:ing)?[- ]?down\b|\btorn[- ]?down\b|\bpa-?giba\b|\bgi(?:gi)?bain\b/i, OLD = /\b(?:old(?! (?:balara|sta\b|santa|capitol))|existing|dilapidated|unliv\w+|abandoned|lumang)\b[^.\n]{0,24}\b(?:house|bungalow|home|residence|structure|bahay)\b|\bbahay na luma\b/i, NOT_HOME = /warehouse|bodega|building|bldg|factory|pabrika/i;
+  const VALUE = /\b(?:lot|land) value\b|\bsold as (?:a |the )?(?:lot|land)\b|\b(?:house|structure|bungalow)\b[^.\n]{0,20}\bno value\b|\b(?:price|value|presyo)\b[^.\n]{0,20}\b(?:lot|land|lote|lupa) (?:only|lang)\b/i;
+  const AS_LOT = /(?<!\b(?:house|bahay|h)\s*(?:and|&|at|n|\/)\s*)\b(?:lot|land|lote|lupa) (?:for sale|sa|in|only)\b|\b(?:for sale|fs|selling|benta|binebenta|ibinebenta)\b[^.\n\w]*(?:(?:po|ang|an?|this) )*(?:lot|land|lote|lupa)\b/i;
+  function landed(o, raw = '', told = false) {
+    if (o.type && !['Lot', 'House and lot'].includes(o.type) || o.deal === 'rent') return o;
+    const all = [raw, o.other, o.condition].filter(Boolean).join('\n'), torn = (all.match(/[^\n.;•]+/g) || []).filter(x => TORN.test(x)).some(x => /\bhouse\b|bahay|bungalow/i.test(x) || !NOT_HOME.test(x)), old = OLD.test(all) && !/\b(?:no|without|walang?) (?:old|existing|lumang)\b/i.test(all), value = VALUE.test(all);
+    if (!torn && !old && !value && !told) return o;
+    if (torn || value || told || o.type === 'Lot' || (old && AS_LOT.test(all))) o.landOnly = true;
+    if (/^(?:Commercial|Industrial)$/.test(o.class || '')) o.other = [o.class + ' lot', o.other].filter(Boolean).join('. ');
+    o.type = 'House and lot'; delete o.class; if (!o.landOnly) return o;
+    const moved = []; for (const k of ['other', 'condition']) { const left = cutUp(o[k]).filter(x => !(TORN.test(x) || OLD.test(x) || VALUE.test(x)) || (NOT_HOME.test(x) && !/\bhouse\b/i.test(x)) || !moved.push(x)); if (left.length) o[k] = left.join('. '); else delete o[k]; }
+    const notes = [o.remarks, ...moved.filter(x => !(VALUE.test(x) && x.split(/\s+/).length < 7) && !flat(o.remarks || '').includes(flat(x)))].filter(Boolean).join('. '), seen = /\b(?:old|existing|dilapidated|demoli\w*|torn|tear)\b/i.test(notes);
+    const full = [notes, !seen && (torn ? 'Old house for demolition' : old && 'Old house on the lot')].filter(Boolean).join('. '); if (full) o.remarks = full;
+    return o;
+  }
+  // Listings saved while an old house was a line on a Lot.
+  function resettle(o) {
+    const { structure, ...x } = o; if (x.type !== 'Lot') return x; const s = structure || '';
+    return /^old house/i.test(s) ? landed({ ...x, other: [x.other, /demolition/i.test(s) ? 'Old house for demolition' : 'Old house on the lot'].filter(Boolean).join('. ') }) : /^vacant/i.test(s) ? x : landed({ ...x }, x.raw);
   }
   // What a message says, the way a listing is saved.
-  const stored = (o, raw = '') => { const x = structure(o); if (x.type === 'Lot' && !x.structure && /\bvacant lot\b|\bbakanteng lote\b/i.test(raw)) x.structure = STRUCTURES[2]; return x.address && !x.house ? { ...x, ...apart(x.address) } : x; };
+  const stored = x => x.address && !x.house ? { ...x, ...apart(x.address) } : { ...x };
   function split(address = '') {
     let m = address.match(/^\s*unit\s*#?\s*([\w-]+)\s*,?\s+(?=\S)(.*)$/i);
     if (m) return { unit: 'Unit ' + m[1].toUpperCase(), address: m[2].trim() };
@@ -139,7 +152,7 @@ const Parse = (() => {
     if (/(?:\bplus|\+)[ \t]*(?:12%[ \t]*)?vat\b|\bvat[- ]ex|\bexclusive of vat/i.test(t)) o.other = [o.other, 'Plus VAT'].filter(Boolean).join('. ');
   }
   // What belongs to a sale stays out of a rental, and the other way around. The two amounts are never swapped.
-  const SALE_ONLY = ['price', 'priceNote', 'lastPrice', 'basis', 'pays', 'taxKind', 'ejs', 'titleHolder', 'titleNote', 'taxes'], RENT_ONLY = ['rent', 'upfront', 'term', 'movein', 'repairs'];
+  const SALE_ONLY = ['price', 'priceNote', 'lastPrice', 'basis', 'pays', 'taxKind', 'ejs', 'titleHolder', 'titleNote', 'taxes', 'landOnly'], RENT_ONLY = ['rent', 'upfront', 'term', 'movein', 'repairs'];
   const sided = o => { for (const k of o.deal === 'rent' ? SALE_ONLY : o.deal === 'both' ? [] : RENT_ONLY) delete o[k]; return o; };
 
   function listing(raw, deal = dealOf(raw)) {
@@ -165,7 +178,7 @@ const Parse = (() => {
     // "Lot Area" says nothing about the type. If the message does not say what it is, the app asks.
     const T = [['Townhouse', /town\s*(?:house|home)|\bth\b/i], ['Condo', /condo|penthouse|\bstudio (?:unit|type)\b/i], ['House and lot', /\bh\s*(?:&|and|\/|n)\s*l\b|\bhouse\b|\bduplex|\bbungalow|\bvillas?\b/i], ['Commercial', /commercial|\bbuilding|\bbldg|warehouse|\boffice\b/i], ['Lot', /\blot\b(?!\s*(?:area|size|cut|[:=\-–]?\s*\d))|\bvacant (?:land|lots?)\b(?!\s*(?:area|size))|\bland for sale\b/i]];
     o.type = (T.find(([, re]) => re.test(t)) || [])[0];
-    // A house to be torn down is sold for its land.
+    // Land with a building to be torn down. If it is a house, landed() makes it a House & Lot.
     if (demolish) o.type = 'Lot';
     // A commercial, industrial or farm lot is a lot. "Commercial" is for buildings, offices and shops.
     const near = t.replace(NEAR, ' '), land = /\blots?\b(?!\s*(?:area|size|[:=\-–]?\s*\d))/i.test(near) || LAND.test(near);
@@ -243,7 +256,7 @@ const Parse = (() => {
     if (tx) o.taxes = first(tx[0]);
     Object.assign(o, whoPays(raw)); if (!o.basis && o.pays && new Set(LINES.concat('vat').map(k => o.pays[k]).filter(x => x && x !== 'unknown')).size > 1) o.basis = 'mixed';
     if (deal) { const low = t.match(/\b(?:last|lowest|sagad)\b[^.\n;]{0,25}\d[\d,.]*\s*k?\b/i); if (low) o.remarks = [o.remarks, low[0].trim()].filter(Boolean).join('. '); o.deal = deal; o.rent = rentIn(t, deal, o); terms(t, o); if (o.price && o.price === o.rent) delete o.price; if (o.tenants && o.tenants === o.movein) delete o.tenants; if (deal === 'rent' && o.taxes && !/plus vat/i.test(o.other || '')) o.other = [o.other, o.taxes].filter(Boolean).join('. '); }
-    sided(o);
+    sided(o); landed(o, t);
     for (const k in o) if (o[k] === undefined) delete o[k];
     return o;
   }
@@ -286,7 +299,7 @@ const Parse = (() => {
     if ((l.status || 'active') !== 'active') return false;
     const any = want.types?.length || want.rent || want.areas || want.max || want.minLot || want.maxLot;
     if (!any) return false;
-    if (want.types?.length && !want.types.includes(l.type) && !(l.type === 'Lot' && l.class === 'Commercial' && want.types.includes('Commercial'))) return false;
+    if (want.types?.length && !want.types.includes(l.type) && !(l.landOnly && want.types.includes('Lot')) && !(l.type === 'Lot' && l.class === 'Commercial' && want.types.includes('Commercial'))) return false;
     if (want.areas) { const here = flat([l.village, l.brgy, l.area, l.city, l.address].filter(Boolean).join(' ')); if (!want.areas.split(/,| or |\//).some(a => flat(a) && (here.includes(flat(a)) || here.includes(flat(place.canon(a)))))) return false; }
     if (want.rent ? !['rent', 'both'].includes(l.deal) : l.deal === 'rent') return false;
     const cost = want.rent ? l.rent : l.price; if (want.max && cost && cost > want.max) return false;
@@ -313,7 +326,7 @@ const Parse = (() => {
     const o = listing(raw, deal || dealOf(raw)), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw, o.deal);
     const other = uniq([o.other, ...about(raw), ...gated(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
     if (other) o.other = other; if (remarks) o.remarks = remarks; const two = twoPrices(raw, o.price); if (two) o.check = [two];
-    return neat(o);
+    return landed(neat(o), raw);
   }
   // "Occupant till mid 2028" reads "Occupied until mid 2028".
   const occupancy = t => (t || '').replace(/^(?:currently[ \t]+)?(?:(?:with|has)[ \t]+)?(?:an?[ \t]+)?(?:existing[ \t]+)?(occupants?|occupied|tenants?|tenanted|leased(?:[ \t]+out)?|rented(?:[ \t]+out)?)[\s,:-]*(?:until|till?|'til|up to|hanggang)[ \t]+/i, (m, w) => (/^occ/i.test(w) ? 'Occupied' : /^ten/i.test(w) ? 'Tenanted' : /^lea/i.test(w) ? 'Leased' : 'Rented') + ' until ');
@@ -484,7 +497,7 @@ const Parse = (() => {
     if (ai.other === undefined && r.other) o.other = r.other; else if (show.length) o.other = show.join('. ');
     if (hide.length) o.remarks = hide.join('. '); else if (ai.private === undefined && r.remarks) o.remarks = r.remarks;
     if (deal === 'rent' && fair(ai.taxes)) o.other = [o.other, clean(ai.taxes)].filter(Boolean).join('. ');
-    if (o.price && o.price === o.rent) delete o.price; sided(o); neat(o);
+    if (o.price && o.price === o.rent) delete o.price; sided(o); neat(o); landed(o, raw, ai.landOnly === true && (TORN.test(raw) || OLD.test(raw) || VALUE.test(raw) || /\bluma|\bsira/i.test(raw)));
     const asked = [ai.check].flat().filter(x => x && typeof x.ask === 'string' && x.ask.trim() && x.ask.length < 220 && (typeof x.from !== 'string' || !x.from.trim() || real(x.from, .7))).map(x => x.ask.trim()), rank = k => { const i = ['price', 'pays', 'lot', 'floor'].indexOf(k); return i < 0 ? 9 : i; };
     const ours = flags.sort((x, y) => rank(x[0]) - rank(y[0])).filter(([k]) => !asked.some(y => k === 'price' ? /price|₱/i.test(y) : k === 'pays' ? /pay|tax|fee|commission/i.test(y) : false)).map(x => x[1]);
     // Two prices always come first, unless Google already asked about those same two.
@@ -495,6 +508,6 @@ const Parse = (() => {
   }
 
   const monthly = s => { const v = amount(s); return v && /^\D*\d{1,3}(?:\.\d+)?\s*$/.test(String(s)) ? v / 1000 : v; };
-  return { apart, whole, numbered: numbered_, structure, stored, STRUCTURES, occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
+  return { apart, whole, numbered: numbered_, resettle, stored, occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;
