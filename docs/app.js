@@ -7,7 +7,7 @@ const label = t => typeof t !== 'string' || /[?.…!:]$|[.?!] /.test(t) ? t : ca
 // Short values get capital letters. Longer ones read as a sentence.
 const nice = v => typeof v === 'string' && v.split(/\s+/).length > 3 ? v[0].toUpperCase() + v.slice(1) : caps(v);
 // A size can be a range, such as 250-300.
-const size = (k, l) => l[k] && Number(l[k]).toLocaleString('en-US') + (l[k + 'Max'] ? '-' + Number(l[k + 'Max']).toLocaleString('en-US') : '');
+const size = (k, l) => l[k] && Number(l[k]).toLocaleString('en-US') + (l[k + 'Max'] ? ' - ' + Number(l[k + 'Max']).toLocaleString('en-US') : '');
 const kind = l => l.type === 'House and lot' ? 'House & Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property';
 // T's shorthand, for the cards on the Listings page only. Every other screen and message uses the full words.
 const tag = l => l.type === 'House and lot' ? 'H&L' : l.type === 'Townhouse' ? 'TH' + ({ [Parse.GATES[0]]: '-G', [Parse.GATES[1]]: '-C', [Parse.GATES[2]]: '-C/G' }[l.gate] || '') : kind(l);
@@ -728,12 +728,12 @@ function streetOf(address = '') {
   const plain = address.replace(/\b(?:unit|blk|block|lot|no|house)\b\.?\s*#?\s*\w+(?:-\w+)*\b/gi, ',').replace(/#?\b\d[\w-]*/g, ',');
   return plain.match(new RegExp("[a-zñ][a-zñ.'’-]*(?:\\s+[a-zñ][a-zñ.'’-]*){0,4}?\\s+" + kind, 'i'))?.[0] || '';
 }
-// "House & Lot in Valle Verde 1". A village stands alone, and a barangay comes with its city. It never says more than the Location choice allows.
+// "House & Lot in Valle Verde 1". A village or barangay comes with its city: "in Valle Verde 1, Pasig". It never says more than the Location choice allows.
 function headline(l, level) {
   const has = x => x && !Parse.flat(road).includes(Parse.flat(x)), unit = (l.unit || '').replace(/^unit\s*/i, ''); let road = '';
   if (level === 'full') road = l.address && unit && /^#?\d+\s/.test(l.address) && /^[a-z]$/i.test(unit) ? l.address.replace(/^(#?\d+)\s+/, `$1-${unit} `) : [l.unit, !atHouse(l) && l.block, l.address].filter(Boolean).join(', ');
   if (level === 'street') road = streetOf(l.address);
-  const area = l.village && ['full', 'street', 'village'].includes(level) ? [l.village] : level === 'city' ? [l.city] : [l.brgy, l.city], at = [road, ...area.filter(has)].filter(Boolean).join(', ');
+  const area = l.village && ['full', 'street', 'village'].includes(level) ? [l.village, l.city] : level === 'city' ? [l.city] : [l.brgy, l.city], at = [road, ...area.filter(has)].filter(Boolean).join(', ');
   return kind(l) + (at ? (road ? level === 'street' ? ' along ' : ' at ' : ' in ') + at : '');
 }
 // "2-car garage, can be converted to a 4-car garage" goes with the parking, so the garage is not named twice.
@@ -756,7 +756,7 @@ function message(ls, on, style, closing, level = 'village') {
   const one = (l, i) => {
     const no = i === undefined ? '' : i + 1 + '. ' + (mixed ? word(l) + ': ' : ''), ks = fieldsOf(l).filter(k => k !== 'class' && has(k, l)), extra = [has('ejs', l) && 'EJS: Extrajudicial Settlement' + (whoText(l, EJS_LINES) ? ` (${whoText(l, EJS_LINES)})` : ''), has('titleNote', l) && 'Title: ' + titleOf(l), has('pin', l) && 'Map: ' + l.pin];
     const { extra: more, facts } = told(l), slots = k => k === 'cars' ? (['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l)) + more : value(k, l), sizing = ks.filter(k => ['lot', 'floor'].includes(k)), text = k => neatly(k === 'tenants' ? Parse.occupancy(l[k]) : l[k]);
-    if (style === 'line') return join([no + head(l), join([...sizing.map(k => l.type === 'Condo' ? size(k, l) + ' sqm' : value(k, l)), has('beds', l) && value('beds', l), has('price', l) && short(l.price) + (BASIS[l.basis] && l.basis !== 'mixed' ? ' ' + BASIS[l.basis] : ''), rentText(l)], ' | '), ...extra], '\n');
+    if (style === 'line') return join([no + head(l), join([...sizing.map(k => `${k === 'lot' ? 'LA' : 'FA'}: ${size(k, l)} sqm`), rooms(Object.fromEntries(['type', 'beds', 'baths', 'powder', 'cars'].filter(k => k === 'type' || has(k, l)).map(k => [k, l[k]]))), has('price', l) && short(l.price) + (BASIS[l.basis] && l.basis !== 'mixed' ? ' ' + BASIS[l.basis] : ''), rentText(l)], ' | '), ...extra], '\n');
     // Numbers and short facts share a line. Anything that reads as a sentence gets its own.
     const words = ks.filter(k => WIDE.includes(k) && k !== 'other');
     if (style === 'short') return join([no + head(l), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k) && !words.includes(k) && k !== 'other').map(slots).join(' | '), ...words.map(text), ...facts, has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), rentText(l), payers(l), ...extra], '\n');
@@ -780,7 +780,7 @@ async function viewSend(ids) {
   const text = h('textarea', { rows: 13, class: 'msg', 'aria-label': 'Message', oninput: () => { edited = true; } });
   const hidden = h('p', { class: 'mut' }), who = h('input', { type: 'text', value: sendTo, list: 'people', autocomplete: 'off', placeholder: 'Name or group' }), remind = h('input', { type: 'checkbox', checked: true }); sendTo = '';
   const count = ls.reduce((n, l) => n + (l.photos?.length || 0), 0);
-  const draw = () => { if (!edited) text.value = message(ls, on, style, closing, level); const off = has.filter(p => !on[p[0]] && !p[2]).map(p => p[1]); hidden.textContent = [style === 'line' && 'Quick List shows only the size, bedrooms and price.', off.length && 'Hidden: ' + off.join(', ') + '.'].filter(Boolean).join(' '); };
+  const draw = () => { if (!edited) text.value = message(ls, on, style, closing, level); const off = has.filter(p => !on[p[0]] && !p[2]).map(p => p[1]); hidden.textContent = [style === 'line' && 'Quick List shows only the size, rooms, parking and price.', off.length && 'Hidden: ' + off.join(', ') + '.'].filter(Boolean).join(' '); };
   // Chrome allows at most 10 files and 50 MB in one share, documents included. You pick which photos go, starting from your last choice, or the first ones of each listing.
   const MOST = 10, ready = new Map(), shots = ls.flatMap(l => l.photos || []), chosen = new Set(), papersOn = () => more ? [] : papers.map(p => p[0]).filter(d => on['doc-' + d.id]);
   // Starred photos come first, then your last choice, or the first ones of each listing.
