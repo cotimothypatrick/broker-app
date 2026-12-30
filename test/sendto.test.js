@@ -8,6 +8,9 @@ const { chromium } = require(process.env.PW || 'playwright'), assert = require('
 
   const id = await p.evaluate(async () => { await Data.make('person', { name: 'Ana Sample', role: 'Cobroker', via: 'Viber', phone: '0900 000 0000', last: Date.now() }); return (await Data.make('listing', { v: 8, type: 'Lot', village: 'Kapitolyo', city: 'Pasig', lot: 605, price: 21e7, basis: 'gross', status: 'active', photos: [] })).id; }), sent = () => p.evaluate(id => (Data.get(id).sent || []).map(s => [s.to, s.kind ?? '', s.via ?? ''].join('/')), id), names = p.getByLabel('Sending To (Optional)'), rows = p.locator('main .tolist > li');
   const todo = () => p.evaluate(() => Data.list('task').filter(t => !t.done).map(t => [t.fill ? 'fill' : 'follow', t.person ? Data.get(t.person).name : '', (t.people || []).map(x => Data.get(x).name).join('+'), (t.groups || []).join('+')].join('/')).sort());
+  // The note box stays on Today after a fresh start, also when a sync finds nothing new
+  await p.goto(HOME); await p.locator('h1', { hasText: 'Today' }).waitFor(); const note = p.getByPlaceholder('What just happened?'); await p.waitForTimeout(1200); assert(await note.isVisible()); await p.evaluate(() => render(true)); await p.evaluate(() => render(true)); assert(await note.isVisible(), 'note box');
+  assert.deepEqual(await p.evaluate(() => [{ baths: 3, powder: 1, beds: 1, cars: 1 }, { baths: 1, beds: 2 }].map(l => keyFacts({ type: 'Townhouse', ...l }).map(x => x[1] + ' ' + x[2]).join())), ['1 BR,3.5 T&Bs,1 Car', '2 BRs,1 T&B']);
   // Left blank, nothing is asked or noted
   await p.goto(HOME + '#send-' + id); await names.waitFor(); assert(!await p.getByLabel('Remind me to follow up in 2 days').isVisible()); await tap('Copy text'); await p.getByText('Copied. Paste it').waitFor(); assert.deepEqual([await sent(), await todo()], [[], []]);
   // A saved person fills in by themselves. New names are asked once, and one answer covers them all

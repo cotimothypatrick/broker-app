@@ -219,11 +219,11 @@ function holdSheet(id) {
 }
 // The main facts, each with an icon. Only what is known, and a listing with few facts also gets its frontage and price per sqm.
 function keyFacts(l) {
-  const many = ['lot', 'floor', 'beds', 'baths', 'cars'].filter(k => l[k]).length > 4, slot = ['Condo', 'Commercial'].includes(l.type) ? 'slot' : 'car', span = k => size(k, l).replace(' - ', '-');
-  const out = [['lot', 'size', 'sqm lot'], ['floor', 'floor', 'sqm floor'], ['beds', 'bed', many ? 'bed' : 'bedroom'], ['baths', 'bath', 'bath'], ['cars', 'car', slot]].filter(([k]) => l[k]).map(([k, i, n]) => [i, k === 'baths' ? String(bathsOf(l)) : span(k), /sqm/.test(n) || String(k === 'baths' ? bathsOf(l) : l[k]) === '1' ? n : n + 's']);
-  if (out.length < 3 && l.front) out.push(['front', span('front'), 'm frontage']); if (out.length < 3 && each(l)) out.push(['tag', each(l), 'per sqm']); return out;
+  const span = k => size(k, l).replace(' - ', '-');
+  const out = [['lot', 'size', 'Lot Area'], ['floor', 'floor', 'Floor Area'], ['beds', 'bed', 'BR'], ['baths', 'bath', 'T&B'], ['cars', 'car', 'Car']].filter(([k]) => l[k]).map(([k, i, n]) => [i, k === 'baths' ? String((l.baths || 0) + (l.powder && !(l.baths % 1) ? .5 : 0)) : span(k), /Area/.test(n) || l[k] === 1 && !(k === 'baths' && l.powder) ? n : n + 's', /Area/.test(n) && 'sqm']);
+  if (out.length < 3 && l.front) out.push(['front', span('front'), 'Frontage', 'm']); if (out.length < 3 && each(l)) out.push(['tag', each(l), 'Per Sqm']); return out;
 }
-const keyRow = l => { const f = keyFacts(l); return f.length > 0 && h('div', { class: 'keys' + (f.length > 4 ? ' five' : '') }, f.map(([i, n, t]) => h('div', {}, ic(i), h('b', {}, n), h('small', {}, t)))); };
+const keyRow = l => { const f = keyFacts(l); return f.length > 0 && h('div', { class: 'keys' + (f.length > 4 ? ' five' : '') }, f.map(([i, n, t, u]) => h('div', {}, ic(i), h('b', {}, n, u && h('i', {}, ' ' + u)), h('small', {}, t)))); };
 const basisTag = l => sells(l) && l.price && l.basis !== 'mixed' && BASIS[l.basis] && h('small', { class: 'basis' }, BASIS[l.basis]);
 const sizes = l => { const s = [l.lot && 'LA ' + size('lot', l), l.floor && 'FA ' + size('floor', l)].filter(Boolean).join(', '); return s ? s + ' sqm' : rooms(l); }, sizesOf = l => [l.lot && `Lot ${size('lot', l)} sqm`, l.floor && `Floor ${size('floor', l)} sqm`].filter(Boolean).join(', ');
 
@@ -713,7 +713,7 @@ function viewToday() {
     next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.open)) : h('p', { class: 'mut' }, soon.length || listings().length ? 'All done for today.' : 'Nothing to do yet. Tap + to add your first listing.'),
     rest.length > 0 && [h('h2', {}, 'After That', h('small', {}, String(rest.length))), h('ul', { class: 'rows' }, show.map(row))], show.length < rest.length && btn(`Show ${rest.length - show.length} More`, () => { allToday = true; render(); }, 'plain'),
     soon.length > 0 && fold('Coming up', soon.length, h('ul', { class: 'rows' }, soon.map(taskRow))),
-    h('div', { class: 'dock' }, noteCard())];
+    noteCard()];
 }
 
 // ---- Listings ----
@@ -1182,7 +1182,7 @@ function form(id, d, waiting, first) {
     if (line !== briefed) { briefed = line; brief.replaceChildren(...(!any ? [h('p', { class: 'mut' }, 'Paste a message, add photos, or fill in All Details.')] : [h('p', { class: 'cost' + (v.price || v.rent ? '' : ' none') }, sells(v) && v.price ? full(v.price) : cost(v), basisTag(v)), h('p', { class: 'at' }, kind(v) + (area ? ' in ' + area : '')), keys].filter(Boolean))); }
     const qs = any ? questions(v) : [], q = qs[0], mark = q ? JSON.stringify([qs.map(x => x.k), d.asked, q.k === 'pays' && v.pays]) : '';
     if (mark !== asked) { asked = mark; question.replaceChildren(...(q ? [h('section', { class: 'question', 'aria-label': 'To check' }, h('div', { class: 'of' }, h('small', {}, `${(d.asked || 0) + 1} of ${(d.asked || 0) + qs.length} to check`), h('button', { type: 'button', onclick: () => later(q.k) }, 'Skip')), h('p', { class: 'q' }, q.q), q.kids())] : [])); }
-    const lines = { price: whoText(v) || (v.price || v.rent ? cost(v) + (BASIS[v.basis] ? ' ' + BASIS[v.basis] : '') : ''), place: [Parse.whole(v) || v.block, v.village || v.brgy, v.city].filter(Boolean).join(', '), size: [v.type && kind(v), ...keyFacts(v).map(x => x[1] + ' ' + x[2])].filter(Boolean).join(', '), state: [v.condition, v.age, v.tenants, v.furnish].filter(Boolean).map(caps).join('. '), more: v.other, from: [v.source, v.giver].filter(Boolean).join(', '), notes: [v.remarks, v.titleNote, v.titleHolder].filter(Boolean).join('. ') };
+    const lines = { price: whoText(v) || (v.price || v.rent ? cost(v) + (BASIS[v.basis] ? ' ' + BASIS[v.basis] : '') : ''), place: [Parse.whole(v) || v.block, v.village || v.brgy, v.city].filter(Boolean).join(', '), size: [v.type && kind(v), ...keyFacts(v).map(x => [x[1], x[3] || x[2]].join(' '))].filter(Boolean).join(', '), state: [v.condition, v.age, v.tenants, v.furnish].filter(Boolean).map(caps).join('. '), more: v.other, from: [v.source, v.giver].filter(Boolean).join(', '), notes: [v.remarks, v.titleNote, v.titleHolder].filter(Boolean).join('. ') };
     for (const [k] of GROUPS) { const el = rows_[k] ||= steps.map(x => x.querySelector(`.rowto[data-to=${k}]`)).find(Boolean); if (!el) continue; const mineQ = qs.find(x => x.group === k); el.querySelector('span small').textContent = lines[k] || (mineQ ? mineQ.q : 'Nothing yet'); el.querySelector('.todo').hidden = !mineQ; }
   }, rows_ = {};
   // For browsers that do not size a text box by themselves.
@@ -1507,7 +1507,8 @@ function noteCard() {
   tools.append(run, btn('Save as a Reminder for Tomorrow', async () => { if (!noteText.trim()) return toast('Type a note first.'); await Data.make('task', { type: 'followup', person: '', what: noteText.trim(), date: inDays(1) }); clear(); toast('Saved for tomorrow.'); render(); }, 'plain'),
     h('details', {}, h('summary', {}, 'Use Claude instead'), h('p', { class: 'mut' }, 'Copy, paste into Claude, then paste its answer back here. The copy includes the names of your people and listings.'),
       btn('Copy for Claude', async () => { if (!noteText.trim()) return toast('Type a note first.'); try { await navigator.clipboard.writeText(AI.prompt(noteText)); toast('Copied. Paste it into Claude.'); } catch { toast('Copying was blocked here.'); } }, 'soft', 'copy'), answer, btn('Read the answer', () => { try { suggest(AI.read(answer.value)); } catch (e) { toast(e.message + '.'); } }, 'soft')));
-  return noteBox = h('div', {}, h('div', { class: 'composer note' }, out, h('div', { class: 'noterow' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Add a reminder or viewing', onclick: () => sheet(h('h2', {}, 'Add to Today'), btn('Reminder', () => editTask({ type: 'followup' }), 'soft'), btn('Viewing', () => editTask({ type: 'viewing' }), 'soft'), btn('Cancel', closeSheet, 'plain')) }, ic('plus')), box), tools));
+  // The whole bar is kept, not only the box, so building the page again never takes the box off the screen.
+  return noteBox = h('div', { class: 'dock' }, h('div', { class: 'composer note' }, out, h('div', { class: 'noterow' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Add a reminder or viewing', onclick: () => sheet(h('h2', {}, 'Add to Today'), btn('Reminder', () => editTask({ type: 'followup' }), 'soft'), btn('Viewing', () => editTask({ type: 'viewing' }), 'soft'), btn('Cancel', closeSheet, 'plain')) }, ic('plus')), box), tools));
 }
 
 // ---- Settings and connection ----
