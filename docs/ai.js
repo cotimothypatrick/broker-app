@@ -28,7 +28,7 @@ const AI = (() => {
   const models = () => { fresh(); return MODELS.map(m => ({ ...m, max: spent.max[m.id] || FREE[m.id], out: !!spent.out[m.id] })); };
   const day = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   function prompt(note) {
-    const people = Data.list('person').slice(0, 300).map(p => ({ id: p.id, name: p.name, role: p.role }));
+    const people = Data.list('person').slice(0, 300).map(p => ({ id: p.id, name: p.name, role: roleText(p) || undefined }));
     const listings = Data.list('listing').filter(l => ['active', 'hold'].includes(l.status || 'active')).slice(0, 300).map(l => ({ id: l.id, type: l.type, street: roadOf(l) || undefined, place: [l.village, l.brgy, l.city].filter(Boolean).join(', '), lot: l.lot, price: l.price, rent: l.rent }));
     const now = new Date();
     return `You turn a real estate broker's messy note into updates for their records. The broker works in the Philippines and mixes English and Tagalog.

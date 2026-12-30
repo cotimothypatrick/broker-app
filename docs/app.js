@@ -1,7 +1,13 @@
 // The number of this release, from the page that loaded it. It is shown in Settings.
 const VERSION = Number(document.querySelector('script[src*="app.js"]')?.src.match(/v=(\d+)/)?.[1] || 0);
 const TYPES = ['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'];
-const ROLES = ['Buyer', 'Owner', 'Cobroker', 'Past client', 'Other'];
+// Someone can be more than one of these. A buyer today can be the seller tomorrow, and it stays one record with one history.
+// People saved before the tags had one role, which reads as the matching tag. Whoever has none shows only under All.
+const TAGS = ['Buyer', 'Seller', 'Past Client', 'Cobroker'], CLIENT = TAGS.slice(0, 3), OLD_ROLES = { Buyer: 'Buyer', Owner: 'Seller', 'Past client': 'Past Client', Cobroker: 'Cobroker' };
+const tagsOf = p => p?.tags || [OLD_ROLES[p?.role]].filter(Boolean), has = (p, t) => tagsOf(p).includes(t), roleText = p => p?.role === 'Group' ? 'Group' : TAGS.filter(t => has(p, t)).join(', ');
+const addTag = (id, t) => t && !has(Data.get(id), t) ? Data.save({ id }, o => ({ tags: [...new Set([...tagsOf(o), t])] })) : Data.get(id);
+// A cobroker who is not buying for themselves brings a buyer.
+const bringsBuyer = p => has(p, 'Cobroker') && !has(p, 'Buyer');
 // Capital letters for names and labels: "newly renovated" becomes "Newly Renovated".
 const caps = t => typeof t !== 'string' ? t : t.replace(/(^|[ /-])([a-zñ])(?=([\w’'&]*))/g, (m, a, b, w) => a.trim() !== '-' && a && /^(?:sqm|per|or|and|the|of|to|in|meters|a|an|for|on|at|by|with|from|km|m|ft|pm|am|as|than)$/.test(b + w) ? m : a + b.toUpperCase());
 // Labels, buttons and headings get capital letters too. Full sentences and questions stay as they are.
@@ -130,17 +136,22 @@ const remindText = d => `I will remind you ${/^(?:Today|Tomorrow)$/.test(dayText
 const low = s => s.replace(/^(Today|Tomorrow|Yesterday)$/, x => x.toLowerCase());
 const clock = t => { if (!t) return ''; const [a, b] = t.split(':').map(Number); return (a % 12 || 12) + ':' + String(b).padStart(2, '0') + (a < 12 ? ' AM' : ' PM'); };
 const person = name => { const f = Parse.flat(name); return f && Data.list('person').find(p => Parse.flat(p.name) === f); };
-async function personFor(name, role = 'Other') { name = (name || '').replace(/^[\s,;]+|[\s,;]+$/g, ''); if (!name) return null; return person(name) || Data.make('person', { name, role, last: Date.now() }); }
-const giverOf = p => p && ({ Cobroker: 'Broker', Owner: 'Client' })[p.role];
+async function personFor(name, tag) { name = (name || '').replace(/^[\s,;]+|[\s,;]+$/g, ''); if (!name) return null; return person(name) || Data.make('person', { name, tags: tag ? [tag] : [], last: Date.now() }); }
+const giverOf = p => has(p, 'Cobroker') === has(p, 'Seller') ? undefined : has(p, 'Seller') ? 'Client' : 'Broker';
 // People follows the choice only where it did not say yet.
-async function setRole(l) { const p = person(l.source); if (p && l.giver && p.role === 'Other') await Data.save({ id: p.id, role: l.giver === 'Broker' ? 'Cobroker' : 'Owner' }); }
+// Whoever gives a listing gets the tag for it. If the answer is changed right after, only the tag that answer added goes away.
+let tagged = null;
+async function setRole(l) {
+  const p = person(l.source), t = { Broker: 'Cobroker', Client: 'Seller' }[l.giver]; if (tagged && tagged.listing === l.id && tagged.tag !== t) { const x = tagged; tagged = null; if (Data.get(x.id)) await Data.save({ id: x.id }, o => ({ tags: tagsOf(o).filter(y => y !== x.tag) })); }
+  if (p && t && !has(Data.get(p.id), t)) { await addTag(p.id, t); tagged = { listing: l.id, id: p.id, tag: t }; }
+}
 // Whoever gave a listing goes to People by itself. If the name looks like someone already there, it asks first, so nobody is in the list twice.
 const wordsOf = n => Parse.flat(n).split(' ').filter(w => !/^(?:tito|tita|sir|maam|mam|kuya|ate|atty|engr|arch|dr|mr|mrs|ms|boss)$/.test(w));
 const alike = name => { const mine = wordsOf(name); return Data.list('person').filter(p => { const w = wordsOf(p.name); return mine.length && w.length && w[0] === mine[0] && (w.every(x => mine.includes(x)) || mine.every(x => w.includes(x))); }).slice(0, 4); };
-const addPerson = async (name, role, via, made = []) => { const p = await Data.make('person', { name, role, via: via || '', last: Date.now() }), t = await Data.make('task', { type: 'followup', fill: true, person: p.id, what: '', date: inDays(0) }); made.push(p.id, t.id); return p; };
+const addPerson = async (name, tag, via, made = []) => { const p = await Data.make('person', { name, tags: tag ? [tag] : [], via: via || '', last: Date.now() }), t = await Data.make('task', { type: 'followup', fill: true, person: p.id, what: '', date: inDays(0) }); made.push(p.id, t.id); return p; };
 async function addGiver(id, say = toast, made = []) {
   const l = Data.get(id), name = (l?.source || '').trim(); if (!name) return; if (person(name)) return setRole(l);
-  const add = async () => { const p = await addPerson(name, l.giver === 'Broker' ? 'Cobroker' : l.giver === 'Client' ? 'Owner' : 'Other', l.via, made); for (const t of Data.list('task')) if (t.ask && !t.done && t.listing === id && !t.person) await Data.save({ id: t.id, person: p.id }); say(`${name} is now in People. Today will remind you to add the details.`); };
+  const add = async () => { const p = await addPerson(name, { Broker: 'Cobroker', Client: 'Seller' }[l.giver], l.via, made); if (l.giver) tagged = { listing: id, id: p.id, tag: tagsOf(p)[0] }; for (const t of Data.list('task')) if (t.ask && !t.done && t.listing === id && !t.person) await Data.save({ id: t.id, person: p.id }); say(`${name} is now in People. Today will remind you to add the details.`); };
   const near = alike(name);
   if (!near.length) return add();
   sheet(h('h2', { tabindex: -1, autofocus: true }, 'Is This Someone You Know?'), h('p', { class: 'mut' }, `${name} gave you this listing. You already have a similar name in People.`), near.map(p => btn(`Same Person as ${p.name}`, async () => { closeSheet(); const now = await Data.save({ id, source: p.name, ...(!l.giver && giverOf(p) ? { giver: giverOf(p) } : {}) }); await setRole(now); say('Saved.'); render(); }, 'soft')), btn(`No, Add ${name} as New`, async () => { closeSheet(); await add(); }, 'soft'), btn('Not Now', closeSheet, 'plain'));
@@ -164,15 +175,15 @@ function editLead(x) {
   const from = chips([[false, 'Direct'], [true, 'From a Cobroker']], () => through, v => { through = v; }), stages = chips([...STAGES.slice(0, 3)].reverse().concat('Not Interested').map(s => [s, s]), () => stage, v => { stage = v; });
   // Whoever it was sent to can be picked instead of typed again.
   const here = leadsOf(i => i.listing === l.id), sentNames = x.id || x.name ? [] : [...new Map([...(l.sent || [])].reverse().filter(s => s.to && s.kind !== 'Group').map(s => [Parse.flat(s.to), s.to])).values()].filter(n => { const p = person(n); return !p || !here.some(i => i.person === p.id || i.broker === p.id); }).slice(0, 6);
-  const pick = n => { const p = person(n); through = p?.role === 'Cobroker'; if (through) { broker.value = n; name.value = ''; } else { name.value = n; broker.value = ''; } from.draw(); show(); };
-  name.onchange = () => { const p = person(name.value); if (!p || x.id || through) return; const by = Data.list('lead').find(i => i.person === p.id && i.broker); if (p.role === 'Cobroker') pick(p.name); else if (by && !broker.value) { broker.value = personName(by.broker); through = true; from.draw(); show(); } };
-  if (x.name && !x.id && !x.again && person(x.name)?.role === 'Cobroker') pick(x.name);
+  const pick = n => { const p = person(n); through = bringsBuyer(p); if (through) { broker.value = n; name.value = ''; } else { name.value = n; broker.value = ''; } from.draw(); show(); };
+  name.onchange = () => { const p = person(name.value); if (!p || x.id || through) return; const by = Data.list('lead').find(i => i.person === p.id && i.broker); if (bringsBuyer(p)) pick(p.name); else if (by && !broker.value) { broker.value = personName(by.broker); through = true; from.draw(); show(); } };
+  if (x.name && !x.id && !x.again && bringsBuyer(person(x.name))) pick(x.name);
   show(); const noteField = field('Note (Optional)', note, 'Private. The app never sends this.');
   // Finds the person, asks if the name looks like someone already there, or adds them. Nothing comes back when the question is closed.
-  const find = async (n, role_) => { n = n.trim(); let p = person(n); const near = p ? [] : alike(n);
+  const find = async (n, tag) => { n = n.trim(); let p = person(n); const near = p ? [] : alike(n);
     if (near.length) { const got = await new Promise(ok => { const s = $('sheet'); let done = false; const end = v => { if (done) return; done = true; s.removeEventListener('close', shut); ok(v); }, shut = () => end(null);
       sheet(h('h2', { tabindex: -1, autofocus: true }, 'Is This Someone You Know?'), h('p', { class: 'mut' }, `You already have a name like ${n} in People.`), near.map(q => btn(`Same Person as ${q.name}`, () => end(q), 'soft')), btn(`No, Add ${n} as New`, () => end('new'), 'soft'), btn('Go Back', () => end(null), 'plain')); s.addEventListener('close', shut); }); if (!got) return null; if (got !== 'new') p = got; }
-    if (p) { if (p.role === 'Other') await Data.save({ id: p.id, role: role_ }); return p; } return Data.make('person', { name: n, role: role_, last: Date.now() }); };
+    if (p) return addTag(p.id, tag); return Data.make('person', { name: n, tags: [tag], last: Date.now() }); };
   const save = async () => {
     const listing = l.id;
     if (through && !broker.value.trim()) return toast('Add the cobroker’s name first.'); if (!through && !name.value.trim()) return toast('Add a name first.');
@@ -279,7 +290,7 @@ const suggest = (() => {
     hide(); const open = ['open', 'many'].includes(el.dataset.people), list = find(el.value, 5, el.dataset.people === 'many'); if (!list.length || (list.length === 1 && Parse.flat(list[0].name) === Parse.flat(el.value) && !open)) return;
     field_ = el; el.setAttribute('role', 'combobox'); el.setAttribute('aria-expanded', 'true'); el.setAttribute('aria-controls', 'names');
     const pick = p => { hide(); if (open) return el.dispatchEvent(new CustomEvent('person', { detail: p })); el.value = p.name; el.dispatchEvent(new Event('input', { bubbles: false })); el.dispatchEvent(new Event('change', { bubbles: false })); };
-    box = h('div', { class: 'names', id: 'names', role: 'listbox', 'aria-label': 'Names in People' }, list.map((p, i) => h('div', { role: 'option', id: 'name-' + i, 'aria-selected': 'false', onmousedown: e => e.preventDefault(), onclick: () => pick(p) }, h('b', {}, p.name), h('small', {}, [p.role !== 'Other' && p.role, p.phone || p.via].filter(Boolean).join(', ')))));
+    box = h('div', { class: 'names', id: 'names', role: 'listbox', 'aria-label': 'Names in People' }, list.map((p, i) => h('div', { role: 'option', id: 'name-' + i, 'aria-selected': 'false', onmousedown: e => e.preventDefault(), onclick: () => pick(p) }, h('b', {}, p.name), h('small', {}, [roleText(p), p.phone || p.via].filter(Boolean).join(', ')))));
     const dlg = el.closest('dialog'), home = dlg || document.body, r = el.getBoundingClientRect(), o = dlg ? dlg.getBoundingClientRect() : { left: -scrollX, top: -scrollY }, room = (dlg || main).getBoundingClientRect(), pad = 20, wide = Math.min(340, room.width - 2 * pad);
     box.style.width = Math.max(r.width, wide) + 'px'; box.style.left = Math.min(r.left, room.right - pad - Math.max(r.width, wide)) - o.left + 'px'; box.style.top = r.bottom - o.top + (dlg ? dlg.scrollTop : 0) + 4 + 'px';
     home.append(box); box.scrollIntoView({ block: 'nearest' });
@@ -299,7 +310,7 @@ function tasks() { return Data.list('task').filter(t => !t.done && (!t.ask || (D
 const taskRow = t => row(taskItem(t));
 // One listing sent to many people is one line in Today, and opens to the names.
 const folks = t => (t.people || []).map(id => Data.get(id)).filter(p => p && !(t.fill && p.phone));
-const lacks = p => and([!p.phone && 'a mobile number', !p.via && 'where you talk', p.role === 'Other' && 'if they are a broker or client'].filter(Boolean));
+const lacks = p => and([!p.phone && 'a mobile number', !p.via && 'where you talk', !tagsOf(p).length && 'if they are a client or cobroker'].filter(Boolean));
 async function doneOne(id, who) {
   const t = Data.get(id), p = t.people?.includes(who) && Data.get(who); if (!t) return;
   if (p && !t.fill) await Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: 'Followed up: ' + (t.what || 'done') }] }));
@@ -309,7 +320,7 @@ async function doneOne(id, who) {
 function groupSheet(t) {
   const x = taskItem(t), line = (id, name, sub, open) => h('li', {}, h('button', { type: 'button', class: 'tick', 'aria-label': 'Done: ' + name, onclick: () => doneOne(t.id, id) }, h('i')), open ? h('button', { type: 'button', class: 'body', onclick: open }, h('b', {}, name), h('small', {}, sub)) : h('div', { class: 'body' }, h('b', {}, name), h('small', {}, sub)));
   sheet(h('h2', { tabindex: -1, autofocus: true }, x.title), !t.fill && h('p', { class: 'mut' }, x.sub),
-    h('ul', { class: 'rows' }, folks(t).map(p => line(p.id, p.name, t.fill ? 'Add ' + lacks(p) + '.' : [p.role !== 'Other' && p.role, p.via].filter(Boolean).join(', '), () => { if (!t.fill) return writeTo(p, { ...t, person: p.id, people: undefined, groups: undefined, part: t.id }); closeSheet(); go('pe-' + p.id); })), (t.groups || []).map(g => line(g, g, 'Group'))), btn('Close', closeSheet, 'plain'));
+    h('ul', { class: 'rows' }, folks(t).map(p => line(p.id, p.name, t.fill ? 'Add ' + lacks(p) + '.' : [roleText(p), p.via].filter(Boolean).join(', '), () => { if (!t.fill) return writeTo(p, { ...t, person: p.id, people: undefined, groups: undefined, part: t.id }); closeSheet(); go('pe-' + p.id); })), (t.groups || []).map(g => line(g, g, 'Group'))), btn('Close', closeSheet, 'plain'));
 }
 // Everything in Today is one kind of row: a circle to finish it, and a tap to open it with the message already written.
 const row = x => h('li', {}, h('button', { type: 'button', class: 'tick', 'aria-label': 'Done: ' + x.title, onclick: x.tick }, h('i')), h('button', { type: 'button', class: 'body', onclick: x.open }, h('b', {}, x.title), h('small', {}, x.sub)), x.day && h('span', { class: x.late ? 'late' : 'day' }, x.day));
@@ -321,14 +332,14 @@ async function askLater(id, date) {
   return async () => { if (t) return Data.save({ id: t.id, ...was }); await Data.remove(made.id); await Data.save({ id, askedAt: asked }); };
 }
 const askItem = (l, day = '') => found(l) ? { title: 'Check What the Title Says', sub: titled(l) + '.', day, late: false, act: 'Check It', open: () => foundSheet(l.id), tick: () => resolve(l.id) } : ({ title: 'Resolve ' + titled(l), sub: 'Missing ' + someOf(vital(l).map(g => g[1])) + '.', day, late: false, act: 'Resolve', open: () => go('ask-' + l.id), tick: () => resolve(l.id) });
-const quietItem = p => ({ title: 'Check In With ' + p.name, sub: `${p.role}. Last contact ${low(when(p.last || p.created))}.`, act: 'See the Message', open: () => writeTo(p), tick: async () => { const was = p.last; await Data.save({ id: p.id, last: Date.now() }); toast('Done.', 'Undo', () => Data.save({ id: p.id, last: was })); } });
+const quietItem = p => ({ title: 'Check In With ' + p.name, sub: `${roleText(p)}. Last contact ${low(when(p.last || p.created))}.`, act: 'See the Message', open: () => writeTo(p), tick: async () => { const was = p.last; await Data.save({ id: p.id, last: Date.now() }); toast('Done.', 'Undo', () => Data.save({ id: p.id, last: was })); } });
 function taskItem(t) {
   if (t.people) { const n = folks(t).length, g = (t.groups || []).length, late = t.date < inDays(0), who = [n && (n > 1 ? n + ' People' : folks(t)[0].name), g && plural(g, 'Group')].filter(Boolean).join(' and ');
     return { title: t.fill ? n > 1 ? `Complete Details of ${n} People` : `Complete ${who}’s Details` : 'Follow Up With ' + who, sub: t.fill ? folks(t).slice(0, 3).map(p => p.name).join(', ') + (n > 3 ? ` and ${n - 3} more.` : '.') : t.what, late, day: late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date), tick: () => finish(t), open: () => groupSheet(t), act: 'See the Names', rank: t.fill ? 8 : 3, at: t.date }; }
   if (t.type === 'viewing') return apptItem(t);
   const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0), asking = t.ask && l, lead = t.lead && Data.get(t.lead);
   const title = lead ? 'Follow Up With ' + (p?.name || leadName(lead)) : t.fill ? `Complete ${p.name}’s Details` : asking ? 'Resolve ' + titled(l) : p ? p.name : t.hold && l ? 'Still On Hold? ' + titled(l) : t.what;
-  const sub = lead ? [titled(l), lead.broker && leadName(lead), lead.stage, lead.note].filter(Boolean).join('. ') + '.' : t.fill ? 'Add ' + lacks(p) + '.' : asking ? '' : [p && p.role !== 'Other' && p.role + '.', p && t.what, t.hold ? l?.holdNote : t.listing && Data.any(t.listing) && !(t.what || '').includes(titled(Data.any(t.listing))) && 'About ' + titled(Data.any(t.listing)) + '.'].filter(Boolean).map(x => t.hold ? x : x.replace(/[^.?!]$/, '$&.')).join(' ');
+  const sub = lead ? [titled(l), lead.broker && leadName(lead), lead.stage, lead.note].filter(Boolean).join('. ') + '.' : t.fill ? 'Add ' + lacks(p) + '.' : asking ? '' : [p && roleText(p) && roleText(p) + '.', p && t.what, t.hold ? l?.holdNote : t.listing && Data.any(t.listing) && !(t.what || '').includes(titled(Data.any(t.listing))) && 'About ' + titled(Data.any(t.listing)) + '.'].filter(Boolean).map(x => t.hold ? x : x.replace(/[^.?!]$/, '$&.')).join(' ');
   const talk = p && !t.hold && !t.fill, day = late ? 'Late' : t.date === inDays(0) ? '' : dayText(t.date);
   if (asking) return askItem(l, t.date > inDays(0) ? dayText(t.date) : '');
   return { title, sub, day, late, tick: () => finish(t), open: () => talk ? writeTo(p, t) : lead ? editLead(lead) : t.hold && l ? go('l-' + l.id) : t.fill ? go('pe-' + t.person) : editTask(t), act: talk ? 'See the Message' : t.fill ? 'Add the Details' : t.hold ? 'Open the Listing' : '',
@@ -344,7 +355,7 @@ const visitIds = t => t.listings?.length ? t.listings : t.listing ? [t.listing] 
 const marksOf = (t, box) => { const { giver, regiver, ...m } = t[box] || {}; if (giver) m['l:' + t.listing] ??= giver; if (regiver) m['rel:' + t.listing] ??= regiver; if (box === 'msgs' && t.told) m.buyer ??= 1; for (const [a, b] of [['buyer', 'b:'], ['rebuyer', 'reb:']]) if (a in m) { if (t.person) m[b + t.person] ??= m[a]; delete m[a]; } return m; };
 const keysOf = (step, re = '') => step.ls ? step.ls.map(l => re + 'l:' + l.id) : [re + step.k];
 function stepsOf(t) {
-  const ls = visitsOf(t), gs = Data.guests(t), p = gs.length === 1 && gs[0], ok = marksOf(t, 'ok'), msgs = marksOf(t, 'msgs'), side = p && p.role === 'Cobroker' ? 'Buyer’s Broker' : ls[0] && !sells(ls[0]) ? 'Client' : 'Buyer', asks = [];
+  const ls = visitsOf(t), gs = Data.guests(t), p = gs.length === 1 && gs[0], ok = marksOf(t, 'ok'), msgs = marksOf(t, 'msgs'), side = p && bringsBuyer(p) ? 'Buyer’s Broker' : ls[0] && !sells(ls[0]) ? 'Client' : 'Buyer', asks = [];
   const every = (m, keys) => keys.every(k => m[k]) ? Math.max(...keys.map(k => m[k])) : 0;
   // One step for each person who gave a listing, in visiting order. Several listings from one person are one step.
   if (!t.meet) for (const l of ls) { const who = (l.source || '').trim(), g = person(who); if (g && gs.some(x => x.id === g.id)) continue; const k = 'g:' + (g?.id || Parse.flat(who) || l.id), had = asks.find(x => x.k === k);
@@ -360,7 +371,7 @@ function stepsOf(t) {
   const many = asks.length > 1, re = asks.length > 0 && day && { k: 're', name: 'Reconfirm With ' + (asks.length > 2 ? 'Everyone' : many ? 'Both' : t.meet ? asks[0].p.name : asks[0].who ? 'the ' + asks[0].wait : 'the Owner or Cobroker'), day, on: ok.re, sent: asks.some(x => x.p) && asks.every(x => !x.p || x.resent), p: many ? null : asks[0].p, both: many };
   return { ls, asks, all, re: re || null, after: !t.meet && gs.length ? { k: 'after', name: p ? `Ask the ${side} for Feedback` : 'Ask for Feedback', day: shift(t.date, 1), p, both: !p, sent: p ? msgs.after : every(msgs, gs.map(x => 'a:' + x.id)) } : null, mine: (t.mine || []).map(x => ({ k: x.id, own: true, name: x.text, on: x.at, day: shift(t.date, -1) })) };
 }
-const giverRole = g => ({ Cobroker: 'Cobroker', Owner: 'Owner' })[g?.role];
+const giverRole = g => ({ Broker: 'Cobroker', Client: 'Owner' })[giverOf(g)];
 // The one thing to do next, and the day it shows in Today.
 function nextOf(t) {
   const s = stepsOf(t), now = inDays(0);
@@ -416,7 +427,7 @@ async function splitPerson(id, names) {
   const open = Data.list('task').filter(t => t.type === 'viewing' && !t.done && Data.guests(t).some(x => x.id === id));
   for (const n of names) { let q = person(n);
     if (!q && !tied && !kept) { kept = true; q = await Data.save({ id, name: n }); back.push(() => Data.save({ id, name: p.name })); }
-    else if (!q) { q = await Data.make('person', { name: n, role: p.role, via: p.via || '', last: Date.now() }); const made = q.id; back.push(() => Data.remove(made)); }
+    else if (!q) { q = await Data.make('person', { name: n, tags: tagsOf(p), via: p.via || '', last: Date.now() }); const made = q.id; back.push(() => Data.remove(made)); }
     ids.push(q.id); }
   for (const t of open) { const all = [...new Set(Data.guests(t).flatMap(x => x.id === id ? ids : [x.id]))], { person: a, with: b, ok, msgs, told } = t;
     await Data.save({ id: t.id, person: all[0], with: all, ok: marksOf(t, 'ok'), msgs: marksOf(t, 'msgs'), told: false }); back.push(() => Data.save({ id: t.id, person: a, with: b, ok, msgs, told })); }
@@ -466,7 +477,7 @@ function spots(ls) {
 }
 function draftFor(p, t, k = '') {
   const visit_ = t?.type === 'viewing' && k ? stepsOf(t) : null, for_ = visit_?.asks.find(x => x.k === k.replace(/^re(?=[gb]:)/, ''));
-  const ls = for_?.ls || (t ? visitsOf(t) : []), l = ls[0], lead = t?.lead && Data.get(t.lead), broker = lead ? !!lead.broker : p.role === 'Cobroker', it = l ? spots(ls) : '';
+  const ls = for_?.ls || (t ? visitsOf(t) : []), l = ls[0], lead = t?.lead && Data.get(t.lead), broker = lead ? !!lead.broker : bringsBuyer(p), it = l ? spots(ls) : '';
   const after = k === 'after' || k.startsWith('a:'), say = () => {
     if (t?.type === 'viewing' && !after && t.date >= inDays(0)) { const d = dayText(t.date), soon = /^(?:Today|Tomorrow)$/.test(d), on = (soon ? low(d) : 'on ' + d) + (t.time ? ' at ' + clock(t.time) : ''), of = it && (t.meet ? ' about ' : ' of ') + it;
       // Only the first stop starts at that time. The others are told it is after.
@@ -483,8 +494,8 @@ function draftFor(p, t, k = '') {
     if (/on our meeting/i.test(t?.what || '')) return `I am following up on our meeting${it && ' about ' + it}.`;
     if (t) return it ? `I am following up on ${it}.` : 'I am just following up.';
     const w = p.wants || {};
-    if (p.role === 'Buyer') return `Are you still looking for ${w.types?.length === 1 ? 'a ' + kind({ type: w.types[0] }).toLowerCase().replace('&', 'and') : 'a property'}${w.areas ? ' in ' + w.areas : ''}? I can send you options that fit.`;
-    if (p.role === 'Owner') return 'I am checking in about your property. Is it still available, and is the price still the same?';
+    if (has(p, 'Buyer')) return `Are you still looking for ${w.types?.length === 1 ? 'a ' + kind({ type: w.types[0] }).toLowerCase().replace('&', 'and') : 'a property'}${w.areas ? ' in ' + w.areas : ''}? I can send you options that fit.${has(p, 'Seller') ? ' And is your own property still available at the same price?' : ''}`;
+    if (has(p, 'Seller')) return 'I am checking in about your property. Is it still available, and is the price still the same?';
     return 'I hope you are well. If you or anyone you know needs help with a property, just message me.';
   };
   return `Hi${first(p.name) ? ' ' + first(p.name) : ''}, good day! ${say()}`;
@@ -492,7 +503,7 @@ function draftFor(p, t, k = '') {
 // Opens a to-do that needs a message. You read it, change it if you like, and send it yourself.
 function writeTo(p, t, k = '') {
   const box = h('textarea', { rows: 4, class: 'note-msg', 'aria-label': 'Message' }), viewing = t?.type === 'viewing', lead = t?.lead && Data.get(t.lead), name = viewing ? 'Appointment' : 'Reminder'; box.value = draftFor(p, t, k === 're' ? 're' + stepsOf(t).asks[0].k : k);
-  const fit = !t && p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [], then = f => () => { closeSheet(); f(); };
+  const fit = !t && has(p, 'Buyer') ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [], then = f => () => { closeSheet(); f(); };
   const sent = async () => { closeSheet(); if (t?.part) return doneOne(t.part, p.id); if (viewing && k !== 'after') { await Data.save({ id: t.id }, o => { const re = /^re(?=[gb]:|$)/.test(k) ? 're' : '', x = stepsOf(o).asks.find(x => k === 're' ? true : re + x.k === k); return { msgs: { ...marksOf(o, 'msgs'), ...Object.fromEntries((x ? keysOf(x, re) : [k]).map(y => [y, Date.now()])) } }; }); await Data.save({ id: p.id, last: Date.now() }); return; } if (t) return finish(Data.get(t.id)); await Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: 'Checked in.' }] })); };
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); } catch { box.select(); return toast('Press and hold the message to copy it.'); } await sent(); toast('Copied. Paste it in your chat.'); }, navigator.share ? 'soft' : 'main', 'copy');
   const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); return; } await sent(); }, 'main', 'send');
@@ -780,7 +791,7 @@ function editTask(t = {}) {
       const day = viewing ? date.value : on; if (!day) return toast('Pick a date first.');
       const names = viewing ? who.names().map(x => x.name) : [who.value.trim()].filter(Boolean);
       if (!(names.length || what.value.trim() || l.value || ids.length)) return toast(viewing ? meet ? 'Add who you are meeting first.' : 'Pick a listing or add a name first.' : 'Type what to remember first.');
-      const gs = []; for (const n of names) { const x = await personFor(n, meet ? 'Other' : 'Buyer'); if (x && !gs.some(y => y.id === x.id)) gs.push(x); } const p = gs[0], gids = gs.map(x => x.id);
+      const gs = []; for (const n of names) { const x = await personFor(n, meet ? '' : 'Buyer'); if (x && !gs.some(y => y.id === x.id)) gs.push(x); } const p = gs[0], gids = gs.map(x => x.id);
       const o = { type: t.type || 'followup', ...(viewing ? { meet, cal: cal.checked, with: gids.length > 1 ? gids : [] } : {}), person: p?.id || '', what: what.value.trim(), date: day, time: viewing ? time.value : '', listing: viewing ? ids[0] || '' : l.value, ...(viewing ? { listings: ids } : {}) };
       // A new day or time has to be confirmed again. A new person or a listing taken out only undoes their own confirmation.
       const was = t.id && viewing && Data.get(t.id), moved = was && (was.date !== day || (was.time || '') !== o.time);
@@ -803,8 +814,8 @@ function groupsSent() { const m = new Map(); for (const l of Data.list('listing'
 function namePicker(names = [], changed = () => {}, plain = null) {
   const list = [], box = h('ul', { class: 'rows tolist', hidden: true }), flat = Parse.flat; let at = null;
   const couple = n => { const two = n.split(/\s+(?:and|&)\s+/i); return two.length === 2 && two; }, input = h('input', { type: 'text', 'data-people': plain ? 'open' : 'many', autocomplete: 'off', enterkeyhint: 'done', placeholder: plain ? 'Name' : 'Name or group' });
-  const kindOf = x => x.role && x.role !== 'Other' ? x.role : x.kind;
-  const add = text => { for (const n of (text.name ? [text.name] : text.split(/[,;\n]+/)).map(x => x.trim()).filter(Boolean)) { if (list.some(x => flat(x.name) === flat(n))) continue; const p = person(n), g = !p && !plain && groupsSent().find(x => flat(x.name) === flat(n)), like = list.findLast(x => !x.saved && x.kind !== 'Group'), x = { name: p?.name || g?.name || n, saved: !!(p || g), role: p?.role, kind: g ? 'Group' : p ? undefined : like?.kind, via: (p || g ? (p || g).via : like?.via) || '' }; list.push(x); at = kindOf(x) && x.via && x.saved ? null : x; } };
+  const kindOf = x => x.role || x.kind;
+  const add = text => { for (const n of (text.name ? [text.name] : text.split(/[,;\n]+/)).map(x => x.trim()).filter(Boolean)) { if (list.some(x => flat(x.name) === flat(n))) continue; const p = person(n), g = !p && !plain && groupsSent().find(x => flat(x.name) === flat(n)), like = list.findLast(x => !x.saved && x.kind !== 'Group'), x = { name: p?.name || g?.name || n, saved: !!(p || g), role: roleText(p), kind: g ? 'Group' : p ? undefined : like?.kind, via: (p || g ? (p || g).via : like?.via) || '' }; list.push(x); at = kindOf(x) && x.via && x.saved ? null : x; } };
   const take = () => { clearTimeout(soon); const t = input.value; input.value = ''; add(t); draw(); };
   // One answer also fills the other new names that have none yet.
   const set = (x, k, v) => { x[k] = v; if (!x.saved && x.kind !== 'Group') for (const y of list) if (!y.saved && !y[k]) y[k] = v; draw(); };
@@ -812,7 +823,7 @@ function namePicker(names = [], changed = () => {}, plain = null) {
     box.replaceChildren(...list.map(x => { const same = x === at && !x.saved && x.kind !== 'Group' ? alike(x.name).filter(p => !list.some(y => flat(y.name) === flat(p.name))) : [], where = !plain && x === at && choose(VIAS, x.via, 'Where'); if (where) { where.setAttribute('aria-label', 'Where You Send It'); where.onchange = () => set(x, 'via', where.value); }
       return h('li', {}, h('div', { class: 'toname' }, h('button', { type: 'button', class: 'body', 'aria-expanded': plain ? null : String(x === at), onclick: () => { if (plain) return; at = x === at ? null : x; draw(); } }, h('b', {}, x.name), h('small', {}, plain && !x.saved ? 'New' : plain ? '' : [kindOf(x) === 'Cobroker' ? 'Broker' : kindOf(x), x.via].filter(Boolean).join(', '))), h('button', { type: 'button', class: 'small', 'aria-label': 'Remove ' + x.name, onclick: () => { list.splice(list.indexOf(x), 1); if (at === x) at = null; draw(); } }, '×')),
         plain?.split && couple(x.name) && h('div', { class: 'tomore' }, btn('Split Into Two', () => { const two = couple(x.name); list.splice(list.indexOf(x), 1); at = null; for (const n of two) add(n); draw(); }, 'plain')),
-        x === at && (!plain || same.length > 0) && h('div', { class: 'tomore' }, !plain && !(x.role && x.role !== 'Other') && h('div', { class: 'chips' }, ['Buyer', 'Broker', 'Group'].filter(k => !(x.role && k === 'Group')).map(k => h('button', { type: 'button', 'aria-pressed': String(x.kind === k), onclick: () => set(x, 'kind', k) }, k))), where, same.map(p => btn(`Same as ${p.name}`, () => { list.splice(list.indexOf(x), 1); at = null; add(p.name); draw(); }, 'plain')))); })); };
+        x === at && (!plain || same.length > 0) && h('div', { class: 'tomore' }, !plain && !x.role && h('div', { class: 'chips' }, ['Buyer', 'Broker', 'Group'].filter(k => !(x.saved && k === 'Group')).map(k => h('button', { type: 'button', 'aria-pressed': String(x.kind === k), onclick: () => set(x, 'kind', k) }, k))), where, same.map(p => btn(`Same as ${p.name}`, () => { list.splice(list.indexOf(x), 1); at = null; add(p.name); draw(); }, 'plain')))); })); };
   let soon; input.addEventListener('person', e => { input.value = e.detail.name; take(); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && input.value.trim()) { e.preventDefault(); suggest.hide(); take(); } });
   input.addEventListener('input', () => { if (/[,;\n]/.test(input.value)) { const i = Math.max(...[',', ';', '\n'].map(c => input.value.lastIndexOf(c))), rest = input.value.slice(i + 1); add(input.value.slice(0, i)); input.value = rest.trimStart(); draw(); } else changed(list.length > 0 || !!input.value.trim()); });
@@ -827,8 +838,8 @@ async function noteSent(ls, names, { parts = [], follow, at = Date.now() }) {
   if (!names.length) return '';
   for (const l of ls) await Data.save({ id: l.id }, o => ({ sent: [...(o.sent || []), ...names.map((n, i) => ({ to: n.name, at: at + i, kind: n.kind, via: n.via || undefined, parts: typeof parts === 'function' ? parts(ls.find(x => x.id === l.id)) : parts }))].sort((a, b) => a.at - b.at) }));
   const made = [], all = [], groups = names.filter(n => n.kind === 'Group').map(n => n.name), about = `Ask about ${ls.length > 1 ? plural(ls.length, 'listing') : titled(ls[0])}.`;
-  for (const n of names) { if (n.kind === 'Group') continue; const role = SENT_AS[n.kind]; let p = person(n.name);
-    if (p) await Data.save({ id: p.id, last: Date.now(), ...(p.role === 'Other' && role ? { role } : {}), ...(!p.via && n.via ? { via: n.via } : {}) }); else { p = await Data.make('person', { name: n.name, role: role || 'Other', via: n.via, last: Date.now() }); made.push(p.id); }
+  for (const n of names) { if (n.kind === 'Group') continue; const tag = SENT_AS[n.kind]; let p = person(n.name);
+    if (p) await Data.save({ id: p.id, last: Date.now(), ...(!tagsOf(p).length && tag ? { tags: [tag] } : {}), ...(!p.via && n.via ? { via: n.via } : {}) }); else { p = await Data.make('person', { name: n.name, tags: tag ? [tag] : [], via: n.via, last: Date.now() }); made.push(p.id); }
     all.push(p.id); }
   if (made.length) await Data.make('task', { type: 'followup', fill: true, what: '', date: inDays(0), ...(made.length > 1 ? { person: '', people: made } : { person: made[0] }) });
   let say = made.length > 1 ? ` ${made.length} new names are in People.` : made.length ? ` ${Data.get(made[0]).name} is now in People.` : '';
@@ -857,7 +868,7 @@ function sentTo(l) {
 }
 function quiet() {
   const busy = new Set(tasks().flatMap(t => [t.person, ...(t.people || []), ...(t.with || [])]));
-  return Data.list('person').filter(p => !busy.has(p.id) && ['Buyer', 'Past client', 'Owner'].includes(p.role) && Date.now() - (p.last || p.created) > (p.role === 'Past client' ? 90 : 21) * DAY).sort((a, b) => (a.last || a.created) - (b.last || b.created)).slice(0, 3);
+  return Data.list('person').filter(p => !busy.has(p.id) && CLIENT.some(t => has(p, t)) && Date.now() - (p.last || p.created) > (has(p, 'Buyer') || has(p, 'Seller') ? 21 : 90) * DAY).sort((a, b) => (a.last || a.created) - (b.last || b.created)).slice(0, 3);
 }
 // Every active listing with something important missing, also the ones saved before follow-ups existed. A listing you already asked about waits until its date.
 // A follow-up that closed by itself can come back when more is needed. One you cleared stays away.
@@ -935,7 +946,7 @@ function viewListing(id) {
     listed(l) && gaps(l).length > 0 && btn('Resolve Missing Details', then(() => go('ask-' + id)), 'soft'),
     ...(listed(l) ? [held(l) ? btn('Make active again', then(() => setStatus(id, 'active')), 'soft') : btn('Put on hold', () => holdSheet(id), 'soft'), sells(l) && btn('Mark sold', then(() => setStatus(id, 'sold')), 'soft'), rents(l) && btn('Mark rented', then(() => setStatus(id, 'rented')), 'soft'), btn('Off the market', then(() => setStatus(id, 'off')), 'soft')] : [btn('Put back on the market', then(() => setStatus(id, 'active')), 'soft')]),
     btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
-  const leads = leadsOf(x => x.listing === id), fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l) && !leads.some(x => x.person === p.id));
+  const leads = leadsOf(x => x.listing === id), fit = Data.list('person').filter(p => has(p, 'Buyer') && Parse.fits(p.wants || {}, l) && !leads.some(x => x.person === p.id));
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 0 && h('small', { class: 'mut' }, plural(n, 'photo') + (n > 1 ? '. Tap a photo to make it the cover.' : '.') ),
     h('h1', { class: 'price' }, cost(l, full), basisTag(l)), h('p', { class: 'lead' }, titled(l)), h('p', { class: 'mut under' }, [(l.address || l.block) && fullType(l), (l.village || l.brgy || l.address) && l.city, rents(l) && listed(l) && DEALS.find(x => x[0] === l.deal)[1], !listed(l) && gone(l)].filter(Boolean).join(', ')),
     held(l) && h('div', { class: 'warnbox onhold' }, h('div', {}, h('b', {}, 'On Hold'), h('span', {}, [l.holdNote, l.holdUntil ? 'Check again ' + low(dayText(l.holdUntil)) : 'No reminder set'].filter(Boolean).join('. ') + '.')), btn('Change', () => holdSheet(id), 'small'), btn('Make Active', () => setStatus(id, 'active'), 'small')),
@@ -1587,20 +1598,21 @@ async function viewSend(ids) {
 
 // ---- People ----
 const wantText = (w = {}) => [w.rent && 'To Rent', w.types?.map(t => fullType({ type: t })).join(' or '), w.areas && 'in ' + w.areas, w.minLot && `${w.minLot} sqm and up`, w.max && 'up to ' + (w.rent ? monthly(w.max) : short(w.max)), w.text].filter(Boolean).join(', ');
-let role = 'Buyer';
+let tab = 'All', only = '';
 let peopleQuery = '';
 function viewPeople() {
-  const list = h('div', {}), chips = h('div', { class: 'chips' }), draw = () => { const q = peopleQuery.trim(); chips.hidden = !!q; list.replaceChildren(...peopleRows(q).flat(9).filter(Boolean)); };
-  chips.append(...['Buyer', 'Owner', 'Cobroker', 'Past client', 'All'].map(r => h('button', { type: 'button', 'aria-pressed': String(r === role), onclick: () => { role = r; render(); } }, r === 'All' ? r : r + 's')));
+  const list = h('div', {}), chips = h('div', { class: 'chips' }), sub = h('div', { class: 'chips sub', role: 'group', 'aria-label': 'Kind of client' }), draw = () => { const q = peopleQuery.trim(); chips.hidden = !!q; sub.hidden = !!q || tab !== 'Clients'; list.replaceChildren(...peopleRows(q).flat(9).filter(Boolean)); };
+  chips.append(...['All', 'Clients', 'Cobrokers'].map(r => h('button', { type: 'button', 'aria-pressed': String(r === tab), onclick: () => { tab = r; only = ''; render(); } }, r)));
+  sub.append(...CLIENT.map(t => h('button', { type: 'button', 'aria-pressed': String(t === only), onclick: () => { only = only === t ? '' : t; render(); } }, t + 's')));
   const search = h('input', { type: 'search', value: peopleQuery, placeholder: 'Search a name or number', 'aria-label': 'Search people', oninput: e => { peopleQuery = e.target.value; draw(); } }); draw();
-  return [head('People', iconBtn('plus', 'Add a person', () => go('pe-new'))), search, chips, list];
+  return [head('People', iconBtn('plus', 'Add a person', () => go('pe-new'))), search, chips, sub, list];
 }
 function peopleRows(q) {
-  const all = Data.list('person').sort((a, b) => a.name.localeCompare(b.name)), show = q ? suggest.find(q, 100) : all.filter(p => role === 'All' || p.role === role);
-  return [!show.length && h('p', { class: 'mut' }, q ? 'Nobody by that name.' : role === 'Buyer' ? 'No buyers yet. Tap + and write what they want. Listings that fit will show here.' : 'Nobody here yet.'),
+  const all = Data.list('person').sort((a, b) => a.name.localeCompare(b.name)), show = q ? suggest.find(q, 100) : all.filter(p => tab === 'All' || (tab === 'Cobrokers' ? has(p, 'Cobroker') : only ? has(p, only) : CLIENT.some(t => has(p, t))));
+  return [!show.length && h('p', { class: 'mut' }, q ? 'Nobody by that name.' : tab === 'Clients' && only === 'Buyer' ? 'No buyers yet. Tap + and write what they want. Listings that fit will show here.' : 'Nobody here yet.'),
     h('div', {}, show.map(p => {
-      const fit = p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [];
-      return h('section', { class: 'person' }, h('button', { type: 'button', class: 'body', onclick: () => go('p-' + p.id) }, h('b', {}, p.name), h('small', {}, wantText(p.wants) || (q || role === 'All' ? p.role : p.phone || 'Last contact ' + when(p.last || p.created)))),
+      const fit = has(p, 'Buyer') ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [];
+      return h('section', { class: 'person' }, h('button', { type: 'button', class: 'body', onclick: () => go('p-' + p.id) }, h('b', {}, p.name), h('small', {}, [!only && tab !== 'Cobrokers' && roleText(p), has(p, 'Buyer') && wantText(p.wants)].filter(Boolean).join('. ') || p.phone || 'Last contact ' + when(p.last || p.created))),
         fit.length > 0 && h('div', { class: 'fit' }, fit.slice(0, 3).map(l => h('button', { type: 'button', 'aria-label': titled(l), onclick: () => go('l-' + l.id) }, picture(l))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'link')));
     }))];
 }
@@ -1608,28 +1620,28 @@ function viewPerson(id) {
   const p = Data.get(id);
   if (!p) return [bar('Person'), h('p', { class: 'mut' }, 'This person is not here any more.')];
   const leads = leadsOf(x => x.person === id || x.broker === id), mine = tasks().filter(t => (t.person === id || t.people?.includes(id) || t.with?.includes(id)) && !t.lead), sent = listings().flatMap(l => (l.sent || []).filter(s => Parse.flat(s.to) === Parse.flat(p.name)).map(s => [titled(l), stamp(s.at), s.at])).sort((a, b) => b[2] - a[2]);
-  const fit = p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l) && !leads.some(x => x.listing === l.id)) : [], tel = (p.phone || '').replace(/[^\d+]/g, '');
-  return [bar('', btn('Edit', () => go('pe-' + id), 'small')), h('h1', {}, p.name), h('p', { class: 'lead' }, p.role), facts([['Wants', wantText(p.wants)], ['Phone', tel && h('a', { href: 'tel:' + tel }, p.phone)], ['Where you talk', p.via], ['Last contact', when(p.last || p.created)]]),
-    leads.length > 0 && [h('h2', {}, p.role === 'Cobroker' ? 'Listings Their Buyers Want' : 'Listings They Want'), h('ul', { class: 'rows' }, leads.map(x => leadRow(x, id)))],
+  const fit = has(p, 'Buyer') ? listings().filter(l => Parse.fits(p.wants || {}, l) && !leads.some(x => x.listing === l.id)) : [], tel = (p.phone || '').replace(/[^\d+]/g, '');
+  return [bar('', btn('Edit', () => go('pe-' + id), 'small')), h('h1', {}, p.name), roleText(p) && h('p', { class: 'lead' }, roleText(p)), facts([['Wants', has(p, 'Buyer') && wantText(p.wants)], ['Phone', tel && h('a', { href: 'tel:' + tel }, p.phone)], ['Where you talk', p.via], ['Last contact', when(p.last || p.created)]]),
+    leads.length > 0 && [h('h2', {}, leads.every(x => x.broker === id) ? 'Listings Their Buyers Want' : 'Listings They Want'), h('ul', { class: 'rows' }, leads.map(x => leadRow(x, id)))],
     fit.length > 0 && [h('h2', {}, 'Listings that fit'), h('div', { class: 'grid cards' }, fit.map(l => h('button', { type: 'button', class: 'card', onclick: () => go('l-' + l.id) }, picture(l), h('b', {}, cost(l)), h('span', {}, titled(l))))), btn(`Send ${plural(fit.length, 'listing')}`, () => { sendTo = p.name; go('send-' + fit.map(l => l.id).join(',')); }, 'soft', 'send')],
     mine.length > 0 && [h('h2', {}, 'Next'), h('ul', { class: 'rows' }, mine.map(taskRow))], sent.length > 0 && [h('h2', {}, 'You sent'), facts(sent.slice(0, 10))],
     p.log?.length > 0 && [h('h2', {}, 'Notes'), h('ul', { class: 'log' }, [...p.log].reverse().slice(0, 30).map(x => h('li', {}, h('small', {}, when(x.at)), x.text)))],
     h('div', { class: 'foot two' }, btn('Appointment', () => editTask({ type: 'viewing', person: id }), 'soft', 'plus'), btn('Reminder', () => editTask({ type: 'followup', person: id }), 'main', 'plus'))];
 }
 function viewEditPerson(id) {
-  const p = id === 'new' ? { role: role === 'All' ? 'Buyer' : role } : Data.get(id); if (!p) return viewPerson(id);
+  const p = id === 'new' ? { tags: tab === 'Cobrokers' ? ['Cobroker'] : tab === 'Clients' ? [only || 'Buyer'] : [] } : Data.get(id); if (!p) return viewPerson(id);
   const w = p.wants || {}, t = (v, o = {}) => h('input', { type: 'text', autocomplete: 'off', value: v ?? '', ...o });
   const name = t(p.name, id === 'new' ? { 'data-people': 'open' } : {}); name.addEventListener('person', e => { history.replaceState(null, '', '#pe-' + e.detail.id); render(); toast(e.detail.name + ' is already in People. You can edit the details here.'); });
-  const r = choose(ROLES, p.role), phone = t(p.phone, { inputmode: 'tel' }), via = choose(VIAS, p.via, 'Choose'), areas = t(w.areas, { placeholder: 'San Juan, Addition Hills' }), max = t(w.max?.toLocaleString('en-US'), { placeholder: '90M' }), min = t(w.minLot, { inputmode: 'decimal' }), other = t(w.text, { placeholder: 'Bigger garden' }), types = TYPES.map(x => [x, h('input', { type: 'checkbox', checked: w.types?.includes(x) })]);
+  const mine = new Set(tagsOf(p)), kinds = h('div', { class: 'chips', role: 'group', 'aria-label': 'They are' }, TAGS.map(x => h('button', { type: 'button', 'aria-pressed': String(mine.has(x)), onclick: e => { mine.has(x) ? mine.delete(x) : mine.add(x); e.currentTarget.setAttribute('aria-pressed', String(mine.has(x))); show(); } }, x === 'Seller' ? 'Seller or Lessor' : x))), phone = t(p.phone, { inputmode: 'tel' }), via = choose(VIAS, p.via, 'Choose'), areas = t(w.areas, { placeholder: 'San Juan, Addition Hills' }), max = t(w.max?.toLocaleString('en-US'), { placeholder: '90M' }), min = t(w.minLot, { inputmode: 'decimal' }), other = t(w.text, { placeholder: 'Bigger garden' }), types = TYPES.map(x => [x, h('input', { type: 'checkbox', checked: w.types?.includes(x) })]);
   const lease = h('input', { type: 'checkbox', checked: !!w.rent, onchange: () => { most.firstChild.textContent = lease.checked ? 'Highest Monthly Rent' : 'Highest Price'; max.placeholder = lease.checked ? '90K' : '90M'; } }), most = field(w.rent ? 'Highest monthly rent' : 'Highest price', max); if (w.rent) max.placeholder = '90K';
   const wants = h('div', {}, h('h2', {}, 'What they want'), h('label', { class: 'check' }, lease, 'Looking to rent, not buy'), h('div', { class: 'ticks' }, types.map(([x, i]) => h('label', { class: 'check' }, i, fullType({ type: x })))), field('Areas', areas, 'Use commas for more than one.'), h('div', { class: 'pair' }, most, field('Smallest lot, sqm', min)), field('Other wishes', other));
-  const show = () => { wants.hidden = r.value !== 'Buyer'; }; r.onchange = show; show();
-  return [bar(id === 'new' ? 'New person' : 'Edit person'), field('Name', name), h('div', { class: 'pair' }, field('They are a', r), field('Where you talk', via)), field('Phone (optional)', phone), wants,
+  const show = () => { wants.hidden = !mine.has('Buyer'); }; show();
+  return [bar(id === 'new' ? 'New person' : 'Edit person'), field('Name', name), h('div', { class: 'field' }, h('span', {}, 'They Are (Tap All That Fit)')), kinds, h('div', { class: 'pair' }, field('Phone (optional)', phone), field('Where you talk', via)), wants,
     id !== 'new' && btn('Delete this person', () => sheet(h('h2', {}, `Delete ${p.name}?`), btn('Delete', async () => { closeSheet(); await Data.remove(id); history.replaceState(null, '', '#buyers'); render(); }), btn('Cancel', closeSheet, 'plain')), 'plain'),
     h('div', { class: 'foot' }, btn('Save', async () => {
       const n = name.value.trim(), m = (lease.checked ? Parse.monthly : Parse.amount)(max.value); if (!n) return toast('Add a name first.'); if (max.value.trim() && !m) return toast(lease.checked ? 'Check the monthly rent. Try 90K.' : 'Check the price. Try 90M.');
       const twin = person(n); if (twin && twin.id !== id) return toast('You already have someone with that name. Add a last initial.');
-      const o = { name: n, role: r.value, phone: phone.value.trim(), via: via.value, wants: r.value === 'Buyer' ? { types: types.filter(x => x[1].checked).map(x => x[0]), rent: lease.checked || undefined, areas: areas.value.trim(), max: m, minLot: Number(min.value) || undefined, text: other.value.trim() } : p.wants };
+      const o = { name: n, tags: TAGS.filter(x => mine.has(x)), phone: phone.value.trim(), via: via.value, wants: mine.has('Buyer') ? { types: types.filter(x => x[1].checked).map(x => x[0]), rent: lease.checked || undefined, areas: areas.value.trim(), max: m, minLot: Number(min.value) || undefined, text: other.value.trim() } : p.wants };
       const s = id === 'new' ? await Data.make('person', { ...o, last: Date.now() }) : await Data.save({ id, ...o });
       history.replaceState(null, '', '#p-' + s.id); render();
     }))];
@@ -1648,9 +1660,10 @@ function describe(u) {
 async function apply(u) {
   if (u.do === 'listing' && u.field === 'status') return setStatus(u.listing, u.value);
   if (u.do === 'listing') return Data.save({ id: u.listing }, o => ({ [u.field]: u.field === 'remarks' && o.remarks ? o.remarks + '. ' + u.value : u.value }));
-  const gs = []; if (u.do === 'viewing' && !person(u.who)) for (const n of (u.who || '').split(/[,;]+/)) { const x = await personFor(n, u.meet ? 'Other' : 'Buyer'); if (x && !gs.includes(x.id)) gs.push(x.id); }
+  const gs = []; if (u.do === 'viewing' && !person(u.who)) for (const n of (u.who || '').split(/[,;]+/)) { const x = await personFor(n, u.meet ? '' : 'Buyer'); if (x && !gs.includes(x.id)) gs.push(x.id); }
   const p = gs.length ? { id: gs[0] } : await personFor(u.who, 'Buyer');
   if (u.do === 'log') return Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: u.text }] }));
+  if (u.do === 'wants') await addTag(p.id, 'Buyer');
   if (u.do === 'wants') return Data.save({ id: p.id }, o => ({ wants: { ...o.wants, ...Object.fromEntries(Object.entries({ types: u.types.length ? u.types : undefined, rent: u.rent, areas: u.areas, max: u.max, minLot: u.minLot, text: u.text }).filter(x => x[1])) } }));
   return Data.make('task', { type: u.do, ...(u.do === 'viewing' ? { meet: !!u.meet, cal: true, with: gs.length > 1 ? gs : [] } : {}), person: p?.id || '', listing: u.listing || '', what: u.what, date: u.date, time: u.time || '' });
 }
