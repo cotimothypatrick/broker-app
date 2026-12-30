@@ -98,7 +98,7 @@ const ICON = {
   size: 'M5.500 5.500l13 13M5 10V5h5M19 14v5h-5', bed: 'M4 5v14M4 16h16v3M20 16v-3a3 3 0 0 0-3-3h-6v6M7.500 12h.01', bath: 'M3 12h18v1.500a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM6 12V6a2 2 0 0 1 4 0M7 18.500L6 21M17 18.500l1 2.500', car: 'M4 13l2-6.500h12l2 6.500v5H4zM4 13h16M6 18v2.500M18 18v2.500',
   tag: 'M4 4h8l8.500 8.500-7.500 7.500L4 12zM8 8h.01', pin: 'M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', list: 'M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01', next: 'M9 5l7 7-7 7',
   today: 'M4 6h16M4 12h16M4 18h10', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
-  plus: 'M12 5v14M5 12h14', up: 'M12 19V5M6 11l6-6 6 6', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
+  plus: 'M12 5v14M5 12h14', floor: 'M4 4h16v16H4zM4 11h7M11 4v4M11 14v6M14 13h6', front: 'M3 8v8M21 8v8M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3', up: 'M12 19V5M6 11l6-6 6 6', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
   camera: 'M8.500 6l1.500-2h4l1.500 2H18a2.500 2.500 0 0 1 2.500 2.500v8A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500v-8A2.500 2.500 0 0 1 6 6zM12 15.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', image: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l4.500-5 9 9M15.500 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z', file: 'M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 18v-5M9.500 15L12 12.500l2.500 2.500',
   deal: 'M7 3h10a1.500 1.500 0 0 1 1.500 1.500V21l-3.200-2-3.300 2-3.300-2-3.200 2V4.500A1.500 1.500 0 0 1 7 3zM9 8h6M9 12h6',
   send: 'M12 15V4M7.500 8L12 3.500 16.500 8M5 13v7h14v-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', note: 'M5 20l1-4L17 5l3 3L9 19z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
@@ -217,6 +217,14 @@ function holdSheet(id) {
     h('h3', {}, 'Remind Me to Check'), dayChips(until, v => { until = v; }, [['In 1 Week', 7], ['In 2 Weeks', 14], ['In 1 Month', 30]], 'No Reminder').el,
     btn(held(l) ? 'Save' : 'Put On Hold', async () => { const was = held(l); closeSheet(); await setStatus(id, 'hold', { holdNote: note.value.trim() || undefined, holdUntil: until || undefined }); toast(was ? 'Saved.' : 'On hold.' + (until ? ' ' + remindText(until) : '')); }), held(l) && btn('Make Active Again', () => { closeSheet(); setStatus(id, 'active'); }, 'soft'), btn('Cancel', closeSheet, 'plain'));
 }
+// The main facts, each with an icon. Only what is known, and a listing with few facts also gets its frontage and price per sqm.
+function keyFacts(l) {
+  const many = ['lot', 'floor', 'beds', 'baths', 'cars'].filter(k => l[k]).length > 4, slot = ['Condo', 'Commercial'].includes(l.type) ? 'slot' : 'car', span = k => size(k, l).replace(' - ', '-');
+  const out = [['lot', 'size', 'sqm lot'], ['floor', 'floor', 'sqm floor'], ['beds', 'bed', many ? 'bed' : 'bedroom'], ['baths', 'bath', 'bath'], ['cars', 'car', slot]].filter(([k]) => l[k]).map(([k, i, n]) => [i, k === 'baths' ? String(bathsOf(l)) : span(k), /sqm/.test(n) || String(k === 'baths' ? bathsOf(l) : l[k]) === '1' ? n : n + 's']);
+  if (out.length < 3 && l.front) out.push(['front', span('front'), 'm frontage']); if (out.length < 3 && each(l)) out.push(['tag', each(l), 'per sqm']); return out;
+}
+const keyRow = l => { const f = keyFacts(l); return f.length > 0 && h('div', { class: 'keys' + (f.length > 4 ? ' five' : '') }, f.map(([i, n, t]) => h('div', {}, ic(i), h('b', {}, n), h('small', {}, t)))); };
+const basisTag = l => sells(l) && l.price && l.basis !== 'mixed' && BASIS[l.basis] && h('small', { class: 'basis' }, BASIS[l.basis]);
 const sizes = l => { const s = [l.lot && 'LA ' + size('lot', l), l.floor && 'FA ' + size('floor', l)].filter(Boolean).join(', '); return s ? s + ' sqm' : rooms(l); }, sizesOf = l => [l.lot && `Lot ${size('lot', l)} sqm`, l.floor && `Floor ${size('floor', l)} sqm`].filter(Boolean).join(', ');
 
 // ---- pictures ----
@@ -416,11 +424,11 @@ async function addAsk(id) {
   await Data.save({ id, askedAt: Date.now() }); await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: inDays(1) }); return true;
 }
 // ---- What the uploaded papers already answer ----
-// Google AI reads the title, tax declaration and lot plan once for each set of files. What it finds waits on the listing until you check it.
+// Google AI reads the title, tax declaration and lot plan only when you tap Read Documents With AI. What it finds waits on the listing until you check it.
 const PAPERS = ['TCT', 'CCT', 'Tax Declaration', 'Lot Plan'], papersOf = l => (l.docs || []).filter(d => PAPERS.includes(d.kind) && !d.check).sort((a, b) => PAPERS.indexOf(a.kind) - PAPERS.indexOf(b.kind)).slice(0, 12), papersKey = l => papersOf(l).map(d => d.id).sort().join();
 const readingNow = new Map(), readError = new Map(); let sortingDocs = 0;
 function found(l) {
-  if (!l.papers || l.papers.done || l.papers.key !== papersKey(l) || !sells(l)) return null;
+  if (!l.papers || l.papers.done || !l.papers.key.split(',').every(x => papersOf(l).some(d => d.id === x)) || !sells(l)) return null;
   const { titles, tax, plan, missing } = l.papers.got, rows = [], flags = [], condo = l.type === 'Condo', deeds = papersOf(l).some(d => /^[TC]CT$/.test(d.kind)), one = titles.length === 1 ? titles[0] : null, all = k => titles.length && titles.every(t => t[k] && t[k] === titles[0][k]) ? titles[0][k] : '';
   // Something new is ticked. Something different from the listing is shown, but you have to tick it.
   const add = (k, name, value, was, note) => { if (value) rows.push({ k, name, value, was: was || '', note, on: !was }); };
@@ -450,20 +458,22 @@ async function readPapers(id) {
   const job = (async () => {
     try {
       const files = []; let size_ = 0;
-      for (const d of papersOf(l)) { const f = await Data.original(d); let b = f; if (f.type.startsWith('image/')) try { b = await Data.small(f, i => 2200 / Math.max(i.width, i.height)); } catch {} if ((size_ += b.size) > 14e6) throw new Error('The files are too big to read together'); files.push({ type: b.type || d.type || 'image/jpeg', data: await base64(b) }); }
+      for (const d of papersOf(l)) { const f = await Promise.race([Data.original(d), new Promise((_, no) => setTimeout(() => no(new Error('The files took too long to load')), 60000))]); let b = f; if (f.type.startsWith('image/')) try { b = await Data.small(f, i => 2200 / Math.max(i.width, i.height)); } catch {} if ((size_ += b.size) > 14e6) throw new Error('The files are too big to read together'); files.push({ type: b.type || d.type || 'image/jpeg', data: await base64(b) }); }
       const got = await AI.papers(files, aiKey); readError.delete(id); readingNow.delete(id); await Data.save({ id }, now => papersKey(now) === key ? { papers: { key, at: Date.now(), got } } : {});
     } catch (e) { readError.set(id, [key, e.message]); } finally { readingNow.delete(id); }
   })(); readingNow.set(id, job); return job;
 }
-// One card, in place of the questions the papers answer. It reads by itself, once.
+// Offered only while a title detail is missing, and never started by the app.
+const readable = l => !!aiKey && active(l) && sells(l) && !!papersKey(l) && l.papers?.key !== papersKey(l) && !found(l) && !readingNow.has(l.id) && vital(l).some(g => /^title/.test(g[0]));
+const readButton = (l, again) => readable(l) && btn('Read Documents With AI', () => { readError.delete(l.id); readPapers(l.id); again(); }, 'soft');
+// One card, in place of the questions the papers answer.
 function papersCard(id, after) {
   const box = h('div', { role: 'status' }), row = (name, text, act, f) => h('button', { type: 'button', class: 'missing', onclick: f }, h('span', {}, h('b', {}, name), h('small', {}, text)), h('span', { class: 'day' }, act));
-  const draw = () => { const l = Data.get(id), key = l && active(l) && sells(l) && papersKey(l), f = key && found(l), error = readError.get(id); if (!key) return box.replaceChildren();
+  const draw = () => { const l = Data.get(id), key = l && active(l) && sells(l) && papersKey(l), f = key && found(l), error = readError.get(id), job = readingNow.get(id); if (!key) return box.replaceChildren();
     if (f) { const names = f.rows.filter(r => r.k !== 'remarks').map(r => r.name); return box.replaceChildren(row('Found in Your Documents', names.length ? and(names) : f.flags[0] || 'Private notes', 'Check', () => foundSheet(id))); }
-    if (l.papers?.key === key || !aiKey) return box.replaceChildren();
-    if (error?.[0] === key) return box.replaceChildren(...(l.titleHolder && l.titleNote ? [] : [row('Your Documents Were Not Read', error[1] + '.', 'Try Again', () => { readError.delete(id); draw(); })]));
-    if (sortingDocs) return box.replaceChildren();
-    const job = readPapers(id); box.replaceChildren(h('p', { class: 'reading mut' }, h('i', { class: 'spin', 'aria-hidden': 'true' }), 'Reading your documents…')); job.then(() => { draw(); after?.(); }); };
+    if (job) { const names = [...new Set(papersOf(l).map(d => /^[TC]CT$/.test(d.kind) ? d.kind : d.kind.toLowerCase()))]; box.replaceChildren(h('p', { class: 'reading mut' }, h('i', { class: 'spin', 'aria-hidden': 'true' }), `Reading your ${and(names)} for the title details…`)); job.then(() => { if (!box.isConnected) return; draw(); after?.(); }); return; }
+    if (error?.[0] === key) return box.replaceChildren(...(l.titleHolder && l.titleNote ? [] : [row('Your Documents Were Not Read', error[1] + '.', 'Try Again', () => { readError.delete(id); readPapers(id); draw(); })]));
+    box.replaceChildren(); };
   draw(); return box;
 }
 function foundSheet(id) {
@@ -514,6 +524,7 @@ function viewAsk(id) {
   if (askOpen === id) askBox.open = true; askBox.ontoggle = () => { askOpen = askBox.open ? id : ''; };
   leave = { hash: '#ask-' + id, dirty: () => answers.id === id && (Object.values(answers.v).some(x => x.value) || !!answers.text.trim()), ask: () => sheet(h('h2', { tabindex: -1, autofocus: true }, 'Save Your Answers?'), btn('Resolve', () => { closeSheet(); done.click(); }), btn('Discard Answers', () => { closeSheet(); leave = null; answers = { id: '', v: {}, text: '' }; history.back(); }, 'soft bad'), btn('Keep Answering', closeSheet, 'plain')) };
   return [bar('Resolve'), h('p', { class: 'lead' }, titled(l)), papersCard(id, () => { if (!ticks.isConnected || edited || leave?.dirty()) return; render(); }),
+    readButton(l, () => render(true)),
     must.length > 0 ? must.map(block) : h('p', { class: 'mut' }, known.size ? 'Your documents answer the rest.' : 'Nothing important is missing.'), h('div', { class: 'reply' }, composer, found_),
     more.length > 0 && fold('More details', more.length, more.map(block)), all.length > 0 && askBox, h('div', { class: 'foot' }, done)];
 }
@@ -764,12 +775,12 @@ function viewListing(id) {
     btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
   const leads = leadsOf(x => x.listing === id), fit = Data.list('person').filter(p => p.role === 'Buyer' && Parse.fits(p.wants || {}, l) && !leads.some(x => x.person === p.id));
   return [bar('', btn('Edit', () => go('edit-' + id), 'small')), strip, n > 0 && h('small', { class: 'mut' }, plural(n, 'photo') + (n > 1 ? '. Tap a photo to make it the cover.' : '.') ),
-    h('h1', { class: 'price' }, cost(l, full)), h('p', { class: 'lead' }, titled(l)), h('p', { class: 'mut under' }, [(l.address || l.block) && fullType(l), (l.village || l.brgy || l.address) && l.city, rents(l) && listed(l) && DEALS.find(x => x[0] === l.deal)[1], !listed(l) && gone(l)].filter(Boolean).join(', ')),
+    h('h1', { class: 'price' }, cost(l, full), basisTag(l)), h('p', { class: 'lead' }, titled(l)), h('p', { class: 'mut under' }, [(l.address || l.block) && fullType(l), (l.village || l.brgy || l.address) && l.city, rents(l) && listed(l) && DEALS.find(x => x[0] === l.deal)[1], !listed(l) && gone(l)].filter(Boolean).join(', ')),
     held(l) && h('div', { class: 'warnbox onhold' }, h('div', {}, h('b', {}, 'On Hold'), h('span', {}, [l.holdNote, l.holdUntil ? 'Check again ' + low(dayText(l.holdUntil)) : 'No reminder set'].filter(Boolean).join('. ') + '.')), btn('Change', () => holdSheet(id), 'small'), btn('Make Active', () => setStatus(id, 'active'), 'small')),
     checkBox(l.check, () => Data.save({ id, check: undefined })),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
-    h('p', { class: 'keys' }, [sizesOf(l), [rooms(l), l.basis !== 'mixed' && BASIS[l.basis]].filter(Boolean).join(' · ')].filter(Boolean).map(x => h('span', {}, x))),
-    papersCard(id),
+    keyRow(l),
+    papersCard(id, () => { if (shown === 'l-' + id && !$('sheet').open) render(true); }),
     active(l) && vital(l).length > 0 && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, someOf(vital(l).map(g => g[1]), 6).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, 'Resolve')),
     fit.length > 0 && [h('h2', {}, sells(l) ? 'Buyers this may fit' : 'Clients this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
     h('h2', {}, sells(l) ? 'Buyers' : 'Clients', leads.length > 0 && h('small', {}, String(leads.length))), leads.length > 0 && h('ul', { class: 'rows' }, leads.map(x => leadRow(x))), btn(sells(l) ? 'Add a Buyer' : 'Add a Client', () => editLead({ listing: id }), 'plain add', 'plus'),
@@ -812,7 +823,7 @@ function documents(l) {
   };
   // Chat screenshots sit with the message they came from, so Documents holds only papers.
   const chats = (l.docs || []).filter(isChat), papers = (l.docs || []).filter(d => !isChat(d)), rows = a => a.length > 0 && h('ul', { class: 'rows docs' }, a.map(row));
-  const box = fold('Documents', papers.length, h('p', { class: 'mut' }, 'Private unless you tick them when sending.'), rows(papers), pick); if (papers.some(d => d.check)) box.open = true;
+  const box = fold('Documents', papers.length, h('p', { class: 'mut' }, 'Private unless you tick them when sending.'), rows(papers), readButton(l, () => render(true)), pick); if (papers.some(d => d.check)) box.open = true;
   return [box, (l.raw || chats.length > 0) && h('details', { class: 'source fold' }, h('summary', {}, 'Original message', chats.length > 0 && h('small', { class: 'mut' }, plural(chats.length, 'screenshot'))), l.raw && h('p', { class: 'raw' }, l.raw), rows(chats))];
 }
 
@@ -829,7 +840,7 @@ function modelPicker(after) {
 }
 const arrowButton = act => h('button', { type: 'button', class: 'round go', 'aria-label': 'Read with AI', onclick: act }, ic('up'));
 // Reads with the model you picked, and says which one answered.
-async function readWithAI(text) { const want = modelNow(), got = await AI.listing(text, aiKey, want.id), by = AI.model(); return { got, note: `${by === want.id ? 'Read by ' + want.name : `${want.name} was not available, so ${modelName(by)} read it`}. ${plural(AI.tries(), 'reading')} used.` }; }
+async function readWithAI(text, extra = 0) { const want = modelNow(), got = await AI.listing(text, aiKey, want.id), by = AI.model(); return { got, note: `${by === want.id ? 'Read by ' + want.name : `${want.name} was not available, so ${modelName(by)} read it`}. ${plural(AI.tries() + extra, 'reading')} used.` }; }
 // A small menu above or below its button.
 function popUp(box, button, menu) {
   const outside = e => { if (!box.contains(e.target)) close(); }, esc = e => { if (e.key === 'Escape') { close(); button.focus(); } };
@@ -905,64 +916,46 @@ function form(id, d, waiting, first) {
   // Only a sure property photo joins the photos. The rest stays private until someone says otherwise.
   const source = h('div', {}), sorting = h('p', { class: 'state', role: 'status', hidden: true }), groups = h('p', { class: 'mut', hidden: true }), isPhoto = p => p.sort?.kind === 'photo', isPdf = p => p.type === 'application/pdf';
   const mine = shownForm = {}, here = () => shownForm === mine, blobOf = p => new Blob([p.data], { type: p.type });
-  let job = null; const used = d.used ||= [], tried = new Set(), toRead = p => p.sort?.kind === 'Screenshot' && !p.sort.ai && !tried.has(p.id);
+  let job = null; const used = d.used ||= [], unread = () => waiting.filter(p => p.sort?.kind === 'Screenshot' && !p.sort.ai);
   const nameSave = t => { saver.lastChild.textContent = t; };
   let saver = null; const mapNote = h('div'), reader = h('div', { class: 'reader', role: 'status', hidden: true });
   const keep = async p => { if (!gone && waiting.includes(p)) await Store.putPhoto(p); };
-  // Screenshots are read first, and the fields fill in as soon as the phone has read one. Google AI then reads it better, while the other pictures are sorted.
-  let inflight = 0, unsureNow = false, trouble = '', anyway = false, skip = null, filled = false, gone = false; const line = [];
+  // Screenshots are read first, on this phone, and the fields fill in as soon as one is read. Google AI reads them only when you tap the arrow.
+  let trouble = '', anyway = false, filled = false, gone = false;
   const typed = () => (F.raw?.value || '').replace(d.seen || '\n\n', '').trim(), unsorted = () => waiting.filter(p => !p.sort);
-  const reading = () => !id && !anyway && !!job && (inflight > 0 || (!typed() && unsorted().some(p => p.tall)) || (!F.raw?.value.trim() && (unsureNow || unsorted().length > 0)));
+  const reading = () => !id && !anyway && !!job && ((!typed() && unsorted().some(p => p.tall)) || (!F.raw?.value.trim() && unsorted().length > 0));
   // Says at the top what is happening, so an empty form is never a mystery.
   function progress() {
     if (!here() || !saver) return; const on = reading(), shots = waiting.filter(p => p.sort?.kind === 'Screenshot').length;
     main.classList.toggle('filling', on); if (!saver.disabled) nameSave(on ? 'Reading…' : id ? 'Save Changes' : 'Save Listing'); saver.classList.toggle('later', on);
     reader.hidden = !on && !trouble; reader.className = 'reader' + (!on && trouble ? ' warnbox askbox' : '');
-    if (on) reader.replaceChildren(h('i', { class: 'spin', 'aria-hidden': 'true' }), h('div', {}, h('b', {}, filled ? 'Filled in. Google AI is double-checking it' : shots ? `Reading your ${shots > 1 ? 'screenshots' : 'screenshot'}` : 'Looking at your pictures'), h('span', {}, filled ? 'A few details below may still change.' : shots ? 'The details below will fill in by themselves.' : 'If one is a screenshot of a listing, the details below will fill in by themselves.')));
-    else if (trouble) reader.replaceChildren(h('div', {}, h('b', {}, trouble), waiting.some(p => tried.has(p.id)) && h('div', { class: 'chips' }, h('button', { type: 'button', onclick: () => { tried.clear(); trouble = ''; sortAll(); } }, 'Try again'))));
+    if (on) reader.replaceChildren(h('i', { class: 'spin', 'aria-hidden': 'true' }), h('div', {}, h('b', {}, filled ? 'Filled in. Still looking at the other pictures' : shots ? `Reading your ${shots > 1 ? 'screenshots' : 'screenshot'}` : 'Looking at your pictures'), h('span', {}, filled ? 'A few details below may still change.' : shots ? 'The details below will fill in by themselves.' : 'If one is a screenshot of a listing, the details below will fill in by themselves.')));
+    else if (trouble) reader.replaceChildren(h('div', {}, h('b', {}, trouble)));
   }
   const tallOne = async p => { if (isPdf(p)) return false; if (/screenshot/i.test(p.name)) return true; const i = new Image(), u = URL.createObjectURL(blobOf(p)); try { return await new Promise(ok => { i.onload = () => ok(i.naturalHeight / i.naturalWidth > 1.9); i.onerror = () => ok(false); i.src = u; }); } finally { URL.revokeObjectURL(u); } };
-  // Up to three screenshots at a time go to Google AI.
-  function chat(p) {
-    tried.add(p.id); inflight++;
-    const run = (line.length >= 3 ? line[line.length - 3] : Promise.resolve()).then(async () => {
-      if (!here() || anyway) return;
-      const got = await AI.chat(await base64(await Data.small(blobOf(p), b => 1080 / b.width)), aiKey); if (!here() || anyway || !waiting.includes(p)) return;
-      // An answer without a listing does not replace what the phone could read.
-      tried.delete(p.id); p.sort = { ...p.sort, ...got, listings: got.listings.length ? got.listings : p.sort.listings || [], ai: true }; const at = used.indexOf(p.id); if (at >= 0) used.splice(at, 1); await keep(p); takeDetails(true);
-    }).catch(e => e.message).finally(() => { inflight--; progress(); });
-    line.push(run); return run;
+  // Google AI copies the words of a screenshot, after a tap. What it read stays with the picture, even if you leave.
+  async function chat(p) {
+    const got = await AI.chat(await base64(await Data.small(blobOf(p), b => 1080 / b.width)), aiKey), n = AI.tries(); if (gone || !waiting.includes(p)) return n;
+    // An answer without a listing does not replace what the phone could read.
+    p.sort = { ...p.sort, ...got, listings: got.listings.length ? got.listings : p.sort.listings || [], ai: true }; const at = used.indexOf(p.id); if (at >= 0) used.splice(at, 1); await keep(p); return n;
   }
   function sortAll() {
     return job ??= (async () => {
-      const total = () => unsorted().length, asks = [], send = () => { if (aiKey && !id) for (const p of waiting.filter(toRead).slice(0, 10 - asks.length)) asks.push(chat(p)); }; let n = 0, failed = false; line.length = 0; trouble = ''; filled = false;
-      const skipped = new Promise(ok => { skip = ok; });
+      const total = () => unsorted().length; let n = 0, failed = false; trouble = ''; filled = false;
       // The rest of the form is built first.
-      await 0; for (const p of unsorted()) p.tall ??= await tallOne(p); send(); progress(); if (reading()) scrollTo({ top: 0, behavior: 'smooth' });
+      await 0; for (const p of unsorted()) p.tall ??= await tallOne(p); progress(); if (reading()) scrollTo({ top: 0, behavior: 'smooth' });
       if (total() && !await Store.get('reader')) toast('Getting the picture reader ready. Only the first time takes longer.');
       for (let p; here() && (p = waiting.find(x => !x.sort && x.tall) || waiting.find(x => !x.sort));) {
         sorting.hidden = false; sorting.textContent = `Sorting ${++n} of ${n - 1 + total()}…`;
-        try { p.sort = isPdf(p) ? { kind: 'Other', sure: true } : await Reader.sort(blobOf(p)); if (!isPdf(p)) await Store.set('reader', true); } catch { failed = true; p.sort = { kind: 'Other', sure: false }; }
-        await keep(p); if (here()) { send(); drawThumbs(); takeDetails(true); progress(); }
+        try { p.sort = isPdf(p) ? { kind: 'Other', sure: true } : await Reader.sort(blobOf(p)).then(x => p.sort || x); if (!isPdf(p)) await Store.set('reader', true); } catch { failed = true; p.sort = { kind: 'Other', sure: false }; }
+        await keep(p); if (here()) { drawThumbs(); takeDetails(true); progress(); }
       }
-      const unsure = waiting.filter(p => p.sort && !p.sort.sure && !p.sort.asked);
-      if (here() && aiKey && unsure.length && !anyway) {
-        sorting.hidden = false; sorting.textContent = 'Asking Google AI about ' + plural(unsure.length, 'picture') + '…'; unsureNow = true; progress();
-        try {
-          const jpegs = []; for (const p of unsure.slice(0, 12)) jpegs.push(await base64(await Data.small(blobOf(p))));
-          const kinds = await Promise.race([AI.sort(jpegs, aiKey), skipped]); for (const [i, k] of (kinds || []).entries()) { unsure[i].sort = { ...unsure[i].sort, kind: k, sure: k !== 'Other', asked: true }; await keep(unsure[i]); }
-        } catch {}
-        unsureNow = false; if (here()) { send(); drawThumbs(); }
-      }
-      if (asks.length && here()) { sorting.hidden = false; sorting.textContent = 'Google AI is reading…'; }
-      const errors = await Promise.race([Promise.all(asks), skipped]);
       sorting.hidden = true; job = null; if (!here()) return; drawThumbs();
       if (anyway) return progress();
       if (failed) toast('Some pictures could not be sorted, so they are under Documents. Tap one to change it.');
       if (!id) {
-        const error = (errors || []).find(Boolean), shots = waiting.filter(p => p.sort.kind === 'Screenshot' && !typed()), asked = takeDetails(), v = read();
-        if (error) trouble = error + '. ' + (filled || d.seen ? 'Your phone read the screenshot instead, so check it closely.' : 'Paste the message below, or fill in the details yourself.');
-        else if (shots.length && !asked && !(v.type || v.price || v.lot || v.floor || v.village || v.brgy || v.city || v.address)) trouble = 'I could not find a listing in the ' + (shots.length > 1 ? 'screenshots' : 'screenshot') + '. Paste the message below, or fill in the details yourself.';
+        const shots = waiting.filter(p => p.sort.kind === 'Screenshot' && !typed()), asked = takeDetails(), v = read();
+        if (shots.length && !asked && !(v.type || v.price || v.lot || v.floor || v.village || v.brgy || v.city || v.address)) trouble = 'I could not find a listing in the ' + (shots.length > 1 ? 'screenshots' : 'screenshot') + (aiKey ? '. Tap the arrow to read with AI, or paste the message.' : '. Paste the message below, or fill in the details yourself.');
         if (filled && !asked && !trouble) toast('Filled in from the screenshot. Please check the details before saving.');
       }
       progress();
@@ -1025,7 +1018,7 @@ function form(id, d, waiting, first) {
     });
   }
   const old = h('div', { hidden: true }, id ? '' : btn('Add these to a listing I already have', () => {
-    const finish = l => async () => { closeSheet(); anyway = true; skip?.(); progress(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; keepDraft(); toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
+    const finish = l => async () => { closeSheet(); anyway = true; progress(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; keepDraft(); toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
     sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(listed).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [cost(l), sizesOf(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
   }, 'plain'));
   F.type = choose(TYPES.map(t => [t, fullType({ type: t })]), d.type, 'Choose'); F.type.setAttribute('aria-label', 'Type'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
@@ -1116,15 +1109,18 @@ function form(id, d, waiting, first) {
   };
   // The line in the box says who filled in the form, and points to the arrow when something important is missing.
   const tell = () => {
-    if (!smart || !arrow || !ready_) return; const text = F.raw.value.trim(), v = read(), open = !pending.hidden, can = !!text && !d.reading && d.aiText !== text;
+    if (!smart || !arrow || !ready_) return; const text = F.raw.value.trim(), v = read(), open = !pending.hidden, shots = unread().length, can = !d.reading && (shots > 0 || (!!text && d.aiText !== text));
     const miss = [!v.price && !v.rent && 'price', !v.lot && !v.floor && 'size', !(v.village || v.brgy || v.city || v.address || v.block) && 'location'].filter(Boolean);
     arrow.disabled = !can; const lead = can && !open; arrow.classList.toggle('dark', lead); next.classList.toggle('main', !lead); next.classList.toggle('soft', lead);
-    const say = d.reading ? `Reading with ${d.reading}…` : !text ? '' : d.aiText === text || d.noteFor === text ? d.note : oddNow ? 'Some numbers look odd. Tap the arrow to read with AI.' : miss.length ? `No ${and(miss)} found. Tap the arrow to read with AI.` : Parse.isTagalog(text) ? 'Some of it is in Tagalog. Tap the arrow to read with AI.' : 'Filled in by the app. Tap the arrow to read with AI.';
+    const say = d.reading ? `Reading with ${d.reading}…` : shots && d.noteFor !== text ? `${text ? 'Your phone read' : 'Your phone could not read'} the screenshot. Tap the arrow to read it with AI.` : !text ? '' : d.aiText === text || d.noteFor === text ? d.note : oddNow ? 'Some numbers look odd. Tap the arrow to read with AI.' : miss.length ? `No ${and(miss)} found. Tap the arrow to read with AI.` : Parse.isTagalog(text) ? 'Some of it is in Tagalog. Tap the arrow to read with AI.' : 'Filled in by the app. Tap the arrow to read with AI.';
     state.hidden = !say; if (state.textContent !== say) state.replaceChildren(...(d.reading ? [h('i', { class: 'spin', 'aria-hidden': 'true' }), say] : [say || '']));
   };
   const readAI = async () => {
-    const text = F.raw.value.trim(); if (!text || d.reading || d.aiText === text) return; F.raw.blur(); d.reading = modelNow().name; d.noteFor = ''; tell(); let ok = false;
-    try { const { got, note } = await readWithAI(text); const has = Parse.flat(text), words = Object.fromEntries(Object.entries(got.words && typeof got.words === 'object' ? got.words : {}).filter(([, w]) => typeof w === 'string' && w.trim() && has.includes(Parse.flat(w))).map(([k, w]) => [k, w.trim()])); d.ai = { got: Parse.stored(Parse.merge(text, got), text), on: {}, words, text }; d.aiText = text; d.note = note; ok = true; } catch (e) { d.note = e.message + '. Tap the arrow to try again.'; d.noteFor = text; } d.reading = '';
+    let text = F.raw.value.trim(), extra = 0; const shots = unread().slice(0, 10); if (d.reading || (!shots.length && (!text || d.aiText === text))) return; F.raw.blur(); d.reading = modelNow().name; d.noteFor = ''; trouble = ''; tell(); let ok = false;
+    try {
+      // Screenshots first, then the whole message, all from this one tap.
+      if (shots.length) { for (const p of shots) extra += await chat(p); if (!here()) { d.reading = ''; return toast('AI has read your screenshot.', 'Look', () => go('add')); } drawThumbs(); if (takeDetails()) { d.reading = ''; return tell(); } text = F.raw.value.trim(); if (!text) throw new Error('No listing was found in the screenshot'); d.reading = modelNow().name; tell(); if (d.aiText === text) { d.reading = ''; return tell(); } }
+      const { got, note } = await readWithAI(text, extra); const has = Parse.flat(text), words = Object.fromEntries(Object.entries(got.words && typeof got.words === 'object' ? got.words : {}).filter(([, w]) => typeof w === 'string' && w.trim() && has.includes(Parse.flat(w))).map(([k, w]) => [k, w.trim()])); d.ai = { got: Parse.stored(Parse.merge(text, got), text), on: {}, words, text }; d.aiText = text; d.note = note; ok = true; } catch (e) { d.note = e.message + '. Tap the arrow to try again.'; d.noteFor = text; if (!text) { trouble = d.note; progress(); } } d.reading = '';
     if (draft !== d) return; draftSoon(); if (shownForm?.gotAI) shownForm.gotAI(ok); else if (ok) toast('AI has read your unfinished listing.', 'Look', () => go('add'));
   };
   mine.gotAI = ok => { drawCheck(); if (ok && pending.hidden) { d.ai = null; d.note = 'The AI agrees with the app.'; } tell(); if (!ok || pending.hidden) return; if (at === 'write' && !document.activeElement?.matches('input,textarea,select')) open('check'); else toast('The AI has read the message.', 'Look', () => open('check')); };
@@ -1162,7 +1158,6 @@ function form(id, d, waiting, first) {
   const rowTo = (icon, name, step, tint) => h('button', { type: 'button', class: 'rowto' + (tint ? ' tinted' : ''), 'data-to': step, onclick: () => open(step) }, ic(icon), h('span', {}, h('b', {}, name), h('small', {})), h('i', { class: 'todo', hidden: true, role: 'img', 'aria-label': 'Something to check' }), ic('next'));
   const hero = h('div', { class: 'hero', hidden: true }), brief = h('div', { class: 'brief' }), question = h('div'), pending = rowTo('check', 'Check the Details', 'check', true); pending.hidden = true;
   const drawHero = () => { const pics = waiting.filter(isPhoto), n = h('span', { class: 'n' }, `1 of ${pics.length}`), reel = h('div', { class: 'reel', tabindex: 0, 'aria-label': plural(pics.length, 'photo'), onscroll: () => { n.textContent = `${Math.min(pics.length, Math.round(reel.scrollLeft / (reel.clientWidth || 1)) + 1)} of ${pics.length}`; } }, pics.map(p => { const u = URL.createObjectURL(blobOf(p)); urls.push(u); return h('img', { src: u, alt: p.name }); })); hero.hidden = !pics.length; hero.replaceChildren(...(pics.length ? [reel, n] : [])); };
-  const keyFacts = v => [['lot', 'size', 'sqm lot'], ['beds', 'bed', 'bedroom'], ['baths', 'bath', 'bath'], ['cars', 'car', v.type === 'Condo' || v.type === 'Commercial' ? 'slot' : 'car'], ['floor', 'size', 'sqm floor'], ['front', 'size', 'm front']].filter(([k]) => v[k]).slice(0, 4).map(([k, i, n]) => [i, k === 'baths' ? bathsOf(v) : size(k, v), /sqm|front/.test(n) || v[k] === 1 ? n : n + 's']);
   // One question at a time. What only the broker or the owner can answer is asked later, from the saved listing.
   const setNow = o => { for (const [k, x] of Object.entries(o)) change(k, x); d.asked = (d.asked || 0) + 1; put(); settle(); };
   const later = k => { (d.skip ||= {})[k] = 1; d.asked = (d.asked || 0) + 1; look(); };
@@ -1183,11 +1178,11 @@ function form(id, d, waiting, first) {
   };
   let asked = '', briefed = '';
   const drawLook = v => {
-    if (id) return; const any = begun(d) || waiting.length > 0, area = [v.village || v.brgy, v.city].filter(Boolean).join(', '), keys = keyFacts(v), line = any && JSON.stringify([cost(v), kind(v), area, keys]); next.disabled = !any;
-    if (line !== briefed) { briefed = line; brief.replaceChildren(...(!any ? [h('p', { class: 'mut' }, 'Paste a message, add photos, or fill in All Details.')] : [h('p', { class: 'cost' + (v.price || v.rent ? '' : ' none') }, sells(v) && v.price ? full(v.price) : cost(v)), h('p', { class: 'at' }, kind(v) + (area ? ' in ' + area : '')), keys.length > 0 && h('div', { class: 'keys' }, keys.map(([i, n, t]) => h('div', {}, ic(i), h('b', {}, n), h('small', {}, t))))].filter(Boolean))); }
+    if (id) return; const any = begun(d) || waiting.length > 0, area = [v.village || v.brgy, v.city].filter(Boolean).join(', '), keys = keyRow(v), line = any && JSON.stringify([cost(v), v.basis, kind(v), area, keyFacts(v)]); next.disabled = !any;
+    if (line !== briefed) { briefed = line; brief.replaceChildren(...(!any ? [h('p', { class: 'mut' }, 'Paste a message, add photos, or fill in All Details.')] : [h('p', { class: 'cost' + (v.price || v.rent ? '' : ' none') }, sells(v) && v.price ? full(v.price) : cost(v), basisTag(v)), h('p', { class: 'at' }, kind(v) + (area ? ' in ' + area : '')), keys].filter(Boolean))); }
     const qs = any ? questions(v) : [], q = qs[0], mark = q ? JSON.stringify([qs.map(x => x.k), d.asked, q.k === 'pays' && v.pays]) : '';
     if (mark !== asked) { asked = mark; question.replaceChildren(...(q ? [h('section', { class: 'question', 'aria-label': 'To check' }, h('div', { class: 'of' }, h('small', {}, `${(d.asked || 0) + 1} of ${(d.asked || 0) + qs.length} to check`), h('button', { type: 'button', onclick: () => later(q.k) }, 'Skip')), h('p', { class: 'q' }, q.q), q.kids())] : [])); }
-    const lines = { price: whoText(v) || (v.price || v.rent ? cost(v) + (BASIS[v.basis] ? ' ' + BASIS[v.basis] : '') : ''), place: [Parse.whole(v) || v.block, v.village || v.brgy, v.city].filter(Boolean).join(', '), size: [v.type && kind(v), ...keys.map(x => x[1] + ' ' + x[2])].filter(Boolean).join(', '), state: [v.condition, v.age, v.tenants, v.furnish].filter(Boolean).map(caps).join('. '), more: v.other, from: [v.source, v.giver].filter(Boolean).join(', '), notes: [v.remarks, v.titleNote, v.titleHolder].filter(Boolean).join('. ') };
+    const lines = { price: whoText(v) || (v.price || v.rent ? cost(v) + (BASIS[v.basis] ? ' ' + BASIS[v.basis] : '') : ''), place: [Parse.whole(v) || v.block, v.village || v.brgy, v.city].filter(Boolean).join(', '), size: [v.type && kind(v), ...keyFacts(v).map(x => x[1] + ' ' + x[2])].filter(Boolean).join(', '), state: [v.condition, v.age, v.tenants, v.furnish].filter(Boolean).map(caps).join('. '), more: v.other, from: [v.source, v.giver].filter(Boolean).join(', '), notes: [v.remarks, v.titleNote, v.titleHolder].filter(Boolean).join('. ') };
     for (const [k] of GROUPS) { const el = rows_[k] ||= steps.map(x => x.querySelector(`.rowto[data-to=${k}]`)).find(Boolean); if (!el) continue; const mineQ = qs.find(x => x.group === k); el.querySelector('span small').textContent = lines[k] || (mineQ ? mineQ.q : 'Nothing yet'); el.querySelector('.todo').hidden = !mineQ; }
   }, rows_ = {};
   // For browsers that do not size a text box by themselves.
@@ -1195,7 +1190,7 @@ function form(id, d, waiting, first) {
   // The filled-in details are shown from the top after a paste.
   if (F.raw) F.raw.onpaste = e => { setTimeout(() => here() && scrollTo({ top: 0, behavior: 'smooth' }), 60); const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
   saver = btn(id ? 'Save changes' : 'Save listing', async e => {
-      if (reading()) return toast('Still reading. The details will fill in soon.', 'Save anyway', () => { anyway = true; skip?.(); progress(); saver.click(); });
+      if (reading()) return toast('Still reading. The details will fill in soon.', 'Save anyway', () => { anyway = true; progress(); saver.click(); });
       const b = saver, v = read();
       if (F.price.value.trim() && !v.price) return toast('Check the price. Try 85M or 85,000,000.');
       if (F.deal.value && F.rent.value.trim() && !v.rent) return toast('Check the monthly rent. Try 90K or 90,000.');
@@ -1238,7 +1233,7 @@ function form(id, d, waiting, first) {
   ready_ = true;
   if (id && F.type) for (const k of ['price', 'rent', 'lastPrice']) if (d[k]) F[k].value = Number(d[k]).toLocaleString('en-US');
   for (const k of ['village', 'brgy', 'address', 'house']) F[k].onchange = settle;
-  setTimeout(grow, 0); drawThumbs(); if (id) settle(); else look(); layout(); if (!id) show(STEPS.includes(first) && (begun(d) || waiting.length) ? first : 'write'); if (waiting.some(p => !p.sort || (aiKey && !id && toRead(p)))) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
+  setTimeout(grow, 0); drawThumbs(); if (id) settle(); else look(); layout(); if (!id) show(STEPS.includes(first) && (begun(d) || waiting.length) ? first : 'write'); if (waiting.some(p => !p.sort)) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
   // Nothing of an edit is kept until Save is tapped.
   if (id) { const state = () => JSON.stringify([read(), Object.values(F).map(x => x.type === 'checkbox' ? x.checked : x.value)]), first = state();
     leave = { hash: '#edit-' + id, dirty: () => here() && (waiting.length > 0 || state() !== first), ask: () => sheet(h('h2', { tabindex: -1, autofocus: true }, 'Save Your Changes?'), h('p', { class: 'mut' }, 'You changed something in this listing.'), btn('Save Changes', () => { closeSheet(); saver.click(); }), btn('Discard Changes', async () => { closeSheet(); leave = null; for (const p of waiting) await Store.removePhoto(p.id); history.back(); }, 'soft bad'), btn('Keep Editing', closeSheet, 'plain')) }; }
@@ -1591,7 +1586,7 @@ async function viewTest() {
 }
 function viewAI() {
   const key = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: '' });
-  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads a message only when you tap the arrow. It reads chat screenshots, titles and pictures the app could not sort by itself. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, and pictures it could not sort, which can include titles.'),
+  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads only when you tap. The arrow reads messages and chat screenshots, and Read Documents With AI reads titles and lot plans. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, and the titles and lot plans you ask it to read.'),
     h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'Get a Key'), h('p', {}, 'Sign in and accept the terms. If a key is already there, copy it. If not, tap Create API key, then copy it.'), h('a', { class: 'button', href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Open Google AI Studio')), h('li', {}, h('b', {}, 'Paste It Here'), key,
       btn('Save the key', async () => { const k = key.value.trim(); if (!/^[\w.-]{20,500}$/.test(k)) return toast('That does not look like a full key.'); aiKey = k; await Store.set('ai', k); toast('Saved.'); go(draft?.seen ? 'add' : 'aitest'); }))), aiKey && btn('Test how well it reads', () => go('aitest'), 'soft'), aiKey && btn('Remove the key', async () => { aiKey = ''; await Store.set('ai', undefined); toast('Removed.'); render(); }, 'plain')];
 }
