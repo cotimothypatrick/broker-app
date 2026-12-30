@@ -123,3 +123,5 @@ main.today{display:flex;flex-direction:column;min-height:100dvh}main.today>*{fle
 .noterow{display:flex;gap:10px;align-items:center}.noterow .round{margin:0;flex:none}.note .noterow textarea{padding:8px 0}
 dialog .note-msg{field-sizing:content;min-height:120px;max-height:40dvh}dialog .two:has(>:only-child){grid-template-columns:1fr}
 .keys span{display:block}
+.reading{display:flex;align-items:center;gap:10px;margin:16px 0 0}.found{flex:1;padding-bottom:10px}.found select{margin:0 0 4px}
+.lead+[role=status]>.missing{margin:0 0 16px}

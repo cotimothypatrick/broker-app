@@ -22,7 +22,7 @@ const VIAS = ['Viber', 'WhatsApp', 'Telegram', 'Messenger', 'Instagram', 'WeChat
 const GIVERS = ['Broker', 'Client'];
 const HOLDERS = ['Individual/s', 'Corporation'], DOC_KINDS = ['TCT', 'CCT', 'Tax Declaration', 'Tax Receipt', 'Lot Plan', 'Subdivision Map', 'Screenshot', 'Other'];
 const titleOf = l => [caps(l.titleNote), l.titleHolder && 'under ' + (l.titleHolder === 'Corporation' ? 'a corporation' : 'individual/s')].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase());
-const LAND_TITLES = ['Clean title', 'Mortgaged', 'Being transferred', 'Estate or inherited', 'Tax declaration only'];
+const LAND_TITLES = ['Clean title', 'No annotations on title copy', 'With annotations', 'Mortgaged', 'Being transferred', 'Estate or inherited', 'Tax declaration only'];
 // Block and lot stand in for the house number when there is none.
 const atHouse = Parse.numbered, fullAddress = l => [l.unit, !atHouse(l) && l.block, Parse.whole(l)].filter(Boolean).join(', '), where = l => [l.village, l.brgy, l.city].filter(Boolean).join(', ');
 // Every detail a listing can have: its name, whether it is a number, and how it reads in a short message.
@@ -293,7 +293,7 @@ async function askLater(id, date) {
   if (!t) await Data.save({ id, askedAt: Date.now(), noAsk: undefined });
   return async () => { if (t) return Data.save({ id: t.id, ...was }); await Data.remove(made.id); await Data.save({ id, askedAt: asked }); };
 }
-const askItem = (l, day = '') => ({ title: l.source ? 'Ask ' + l.source : 'Ask About ' + titled(l), sub: (l.source ? titled(l) + ': ' : 'Needs ') + someOf(vital(l).map(g => g[1])) + '.', day, late: false, act: 'See the Message', open: () => go('ask-' + l.id), tick: async () => { const undo = await askLater(l.id, inDays(2)); toast('Asked. I will check again in 2 days.', 'Undo', undo); } });
+const askItem = (l, day = '') => found(l) ? { title: 'Check What the Title Says', sub: titled(l) + '.', day, late: false, act: 'Check It', open: () => foundSheet(l.id), tick: async () => { const undo = await askLater(l.id, inDays(2)); toast('I will show it again in 2 days.', 'Undo', undo); } } : ({ title: l.source ? 'Ask ' + l.source : 'Ask About ' + titled(l), sub: (l.source ? titled(l) + ': ' : 'Needs ') + someOf(vital(l).map(g => g[1])) + '.', day, late: false, act: 'See the Message', open: () => go('ask-' + l.id), tick: async () => { const undo = await askLater(l.id, inDays(2)); toast('Asked. I will check again in 2 days.', 'Undo', undo); } });
 const quietItem = p => ({ title: 'Check In With ' + p.name, sub: `${p.role}. Last contact ${low(when(p.last || p.created))}.`, act: 'See the Message', open: () => writeTo(p), tick: async () => { const was = p.last; await Data.save({ id: p.id, last: Date.now() }); toast('Done.', 'Undo', () => Data.save({ id: p.id, last: was })); } });
 function taskItem(t) {
   const p = t.person && Data.get(t.person), l = t.listing && Data.get(t.listing), late = t.date < inDays(0), asking = t.ask && l, lead = t.lead && Data.get(t.lead);
@@ -390,21 +390,82 @@ function gaps(l) {
   add(!l.photos?.length, 'photos', 'photos', `Do you have photos I can share with ${rents(l) ? 'clients' : 'buyers'}?`);
   return out;
 }
-const vital = l => gaps(l).filter(g => g[3]), someOf = (a, n = 4) => and(a.length > n ? [...a.slice(0, n - 1), `${a.length - n + 1} more`] : a);
+const vital = l => { const known = covered(l); return gaps(l).filter(g => g[3] && !known.has(g[0])); }, someOf = (a, n = 4) => and(a.length > n ? [...a.slice(0, n - 1), `${a.length - n + 1} more`] : a);
 const mustAsk = l => gaps(l).some(g => g[3]);
 // One follow-up for each listing, never one for each missing detail. It is added once, so clearing it keeps it away.
 async function addAsk(id) {
   const l = Data.get(id); if (!l || l.askedAt || !active(l) || !mustAsk(l)) return false;
   await Data.save({ id, askedAt: Date.now() }); await Data.make('task', { type: 'followup', ask: true, listing: id, person: person(l.source || '')?.id || '', what: '', date: inDays(1) }); return true;
 }
+// ---- What the uploaded papers already answer ----
+// Google AI reads the title, tax declaration and lot plan once for each set of files. What it finds waits on the listing until you check it.
+const PAPERS = ['TCT', 'CCT', 'Tax Declaration', 'Lot Plan'], papersOf = l => (l.docs || []).filter(d => PAPERS.includes(d.kind) && !d.check).sort((a, b) => PAPERS.indexOf(a.kind) - PAPERS.indexOf(b.kind)).slice(0, 12), papersKey = l => papersOf(l).map(d => d.id).sort().join();
+const readingNow = new Map(), readError = new Map(); let sortingDocs = 0;
+function found(l) {
+  if (!l.papers || l.papers.done || l.papers.key !== papersKey(l) || !sells(l)) return null;
+  const { titles, tax, plan, missing } = l.papers.got, rows = [], flags = [], condo = l.type === 'Condo', deeds = papersOf(l).some(d => /^[TC]CT$/.test(d.kind)), one = titles.length === 1 ? titles[0] : null, all = k => titles.length && titles.every(t => t[k] && t[k] === titles[0][k]) ? titles[0][k] : '';
+  // Something new is ticked. Something different from the listing is shown, but you have to tick it.
+  const add = (k, name, value, was, note) => { if (value) rows.push({ k, name, value, was: was || '', note, on: !was }); };
+  const holder = { individual: 'Individual/s', corporation: 'Corporation' }[all('holder')]; if (holder && holder !== l.titleHolder) add('titleHolder', condo ? 'CCT Holder' : 'TCT Holder', holder, l.titleHolder);
+  const marks = titles.flatMap(t => t.entries), live = marks.filter(e => !e.cancelled), unseen = deeds && (!titles.length || titles.some(t => t.memo === 'missing' || t.memo === 'unreadable') || missing.length > 0);
+  const status = live.some(e => e.kind === 'mortgage') ? 'Mortgaged' : live.some(e => e.kind === 'estate') ? 'Estate or inherited' : marks.length || titles.some(t => t.memo === 'entries') ? 'With annotations' : deeds && !unseen ? 'No annotations on title copy' : '';
+  if (status && status !== l.titleNote && !(l.titleNote === 'Clean title' && !marks.length && status !== 'With annotations')) add('titleNote', 'Land Title', status, l.titleNote, marks.map(e => e.say.replace(/\.$/, '') + (e.cancelled ? ' (cancelled)' : '')).join('. '));
+  if (unseen) flags.push(missing.length ? 'Not seen or not readable: ' + missing.join('; ') + '.' : 'The page for annotations was not seen or could not be read.'); if (unseen && !l.titleNote && !status) flags.push('The title status is still open.');
+  const near = (a, b) => Math.abs(a - b) < .5, k = condo ? 'floor' : 'lot', have = l[k], within = v => l[k + 'Max'] ? v >= have && v <= l[k + 'Max'] : near(v, have), sum = titles.reduce((n, t) => n + (t.area || 0), 0);
+  if (one?.area) { if (!have || !within(one.area)) add(k, condo ? 'Unit Area' : 'Lot Area', one.area, have && size(k, l) + ' sqm'); else if (l[k + 'Max']) rows.push({ k, name: condo ? 'Unit Area' : 'Lot Area', value: one.area, was: size(k, l) + ' sqm', on: true }); if (have && !within(one.area)) flags.push(`The title says ${one.area.toLocaleString('en-US')} sqm, but the listing says ${size(k, l)} sqm.`); }
+  else if (titles.length > 1 && sum) { const each_ = titles.map(t => (t.area || 0).toLocaleString('en-US') + ' sqm').join(' and '); if (!have || !within(sum)) flags.push(`There are ${titles.length} titles: ${each_}.` + (have ? ` The listing says ${size(k, l)} sqm.` : ' Please add the lot area yourself.')); }
+  const base = one?.area || (!titles.length && have && !l[k + 'Max'] ? have : 0); for (const [n, a] of [['lot plan', plan.area], ['tax declaration', tax.area]]) if (a && base && !condo && !near(a, base)) flags.push(`The ${n} says ${a.toLocaleString('en-US')} sqm, but the ${one ? 'title' : 'listing'} says ${base.toLocaleString('en-US')} sqm.`);
+  const flat = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), mine = { block: l.block?.match(/\bbl(?:oc)?k\.?\s*([\w-]+)/i)?.[1], lot: l.block?.match(/\blot\.?\s*([\w-]+)/i)?.[1] }, at = one && (one.block || one.lot) ? one : !titles.length ? plan : {}, place = [at.block && 'Block ' + at.block, at.lot && 'Lot ' + at.lot].filter(Boolean).join(', ');
+  if (!condo && place) { const odd = ['block', 'lot'].some(x => at[x] && mine[x] && flat(at[x]) !== flat(mine[x])); if (odd) flags.push(`The ${one ? 'title' : 'lot plan'} says ${place}, but the listing says ${l.block}.`); if (!l.block || odd) add('block', 'Block and Lot', place, l.block); }
+  if (one && !condo && ['block', 'lot'].some(x => plan[x] && one[x] && flat(plan[x]) !== flat(one[x]))) flags.push(`The lot plan says ${[plan.block && 'Block ' + plan.block, plan.lot && 'Lot ' + plan.lot].filter(Boolean).join(', ')}, but the title says ${place}.`);
+  if (condo && one?.unit && !l.unit) add('unit', 'Unit', /^\w*\d\w*$/.test(one.unit) ? 'Unit ' + one.unit : one.unit);
+  if (plan.front && !condo && fieldsOf(l).includes('front') && !(l.front && near(plan.front, l.front))) add('front', 'Frontage', plan.front, l.front && l.front + ' m');
+  // Names and numbers stay in the private notes, which are never sent.
+  const said = Parse.flat(l.remarks || ''), notes = [...titles.flatMap(t => [t.owner && 'Registered owner: ' + t.owner, t.number && 'Title number: ' + t.number, ...t.entries.map(e => 'On the title: ' + e.say.replace(/\.$/, '') + (e.cancelled ? ' (cancelled)' : ''))]), !titles.length && tax.owner && 'Owner on the tax declaration: ' + tax.owner].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i && !said.includes(Parse.flat(x)));
+  if (notes.length) rows.push({ k: 'remarks', name: 'Private Notes', value: notes.join('. '), was: '', on: true });
+  return rows.length || flags.length ? { rows, flags } : null;
+}
+// The questions that are answered already, once you have checked them.
+const covered = l => new Set((found(l)?.rows || []).filter(r => r.on).flatMap(r => ({ lot: ['lot', 'lotExact'], floor: ['floor', 'floorExact'], block: ['block', 'address'] })[r.k] || [r.k]));
+async function readPapers(id) {
+  const l = Data.get(id), key = l && papersKey(l); if (!key) return; const busy = readingNow.get(id); if (busy) return busy;
+  const job = (async () => {
+    try {
+      const files = []; let size_ = 0;
+      for (const d of papersOf(l)) { const f = await Data.original(d); let b = f; if (f.type.startsWith('image/')) try { b = await Data.small(f, i => 2200 / Math.max(i.width, i.height)); } catch {} if ((size_ += b.size) > 14e6) throw new Error('The files are too big to read together'); files.push({ type: b.type || d.type || 'image/jpeg', data: await base64(b) }); }
+      const got = await AI.papers(files, aiKey); readError.delete(id); readingNow.delete(id); await Data.save({ id }, now => papersKey(now) === key ? { papers: { key, at: Date.now(), got } } : {});
+    } catch (e) { readError.set(id, [key, e.message]); } finally { readingNow.delete(id); }
+  })(); readingNow.set(id, job); return job;
+}
+// One card, in place of the questions the papers answer. It reads by itself, once.
+function papersCard(id, after) {
+  const box = h('div', { role: 'status' }), row = (name, text, act, f) => h('button', { type: 'button', class: 'missing', onclick: f }, h('span', {}, h('b', {}, name), h('small', {}, text)), h('span', { class: 'day' }, act));
+  const draw = () => { const l = Data.get(id), key = l && active(l) && sells(l) && papersKey(l), f = key && found(l), error = readError.get(id); if (!key) return box.replaceChildren();
+    if (f) { const names = f.rows.filter(r => r.k !== 'remarks').map(r => r.name); return box.replaceChildren(row('Found in Your Documents', names.length ? and(names) : f.flags[0] || 'Private notes', 'Check', () => foundSheet(id))); }
+    if (l.papers?.key === key || !aiKey) return box.replaceChildren();
+    if (error?.[0] === key) return box.replaceChildren(...(l.titleHolder && l.titleNote ? [] : [row('Your Documents Were Not Read', error[1] + '.', 'Try Again', () => { readError.delete(id); draw(); })]));
+    if (sortingDocs) return box.replaceChildren();
+    const job = readPapers(id); box.replaceChildren(h('p', { class: 'reading mut' }, h('i', { class: 'spin', 'aria-hidden': 'true' }), 'Reading your documents…')); job.then(() => { draw(); after?.(); }); };
+  draw(); return box;
+}
+function foundSheet(id) {
+  const l = Data.get(id), f = l && found(l); if (!f) return;
+  const show = r => ['lot', 'floor'].includes(r.k) ? r.value.toLocaleString('en-US') + ' sqm' : r.k === 'front' ? r.value + ' meters' : r.value;
+  const rows = f.rows.map(r => { const tick = h('input', { type: 'checkbox', checked: r.on, 'aria-label': r.name }), pick = r.k === 'titleNote' && choose(LAND_TITLES.map(t => [t, caps(t)]), r.value); if (pick) { pick.setAttribute('aria-label', 'Title status'); pick.onchange = () => { tick.checked = true; }; } return { ...r, tick, pick, el: h('li', {}, h('div', { class: 'found' }, h('label', { class: 'check tall' }, tick, h('span', {}, h('b', {}, r.name), !pick && h('small', {}, show(r)), r.was && h('small', {}, 'The listing says ' + r.was + '.'), r.note && h('small', {}, r.note + '.'))), pick)) }; });
+  const save = async () => {
+    const was = Data.get(id), o = { papers: { ...was.papers, got: undefined, done: true } }; for (const r of rows) if (r.tick.checked) { if (r.k === 'remarks') o.remarks = [was.remarks?.replace(/\.$/, ''), r.value].filter(Boolean).join('. '); else o[r.k] = r.pick ? r.pick.value : r.value; if (['lot', 'floor'].includes(r.k)) o[r.k + 'Max'] = undefined; }
+    closeSheet(); await Data.save({ id, ...o }); const undo = async () => { await Data.save({ id, ...Object.fromEntries(Object.keys(o).map(k => [k, was[k]])) }); render(); }, left = vital(Data.get(id)); render(); toast(left.length ? 'Saved. Still missing: ' + someOf(left.map(g => g[1]), 3) + '.' : 'Saved. Nothing important is missing now.', 'Undo', undo);
+  };
+  sheet(h('h2', { tabindex: -1, autofocus: true }, 'Found in Your Documents'), h('p', { class: 'mut' }, 'Read by Google AI. Compare it with the title before you save.'), checkBox(f.flags), h('ul', { class: 'rows' }, rows.map(r => r.el)), btn(rows.length ? 'Save the Ticked Ones' : 'Got It', save), btn('Not Now', closeSheet, 'plain'));
+}
 const askTask = id => Data.list('task').find(t => t.ask && !t.done && t.listing === id);
 function viewAsk(id) {
   const l = Data.get(id); if (!l) return [bar('Ask for Details'), h('p', { class: 'mut' }, 'This listing is not here any more.')];
-  const all = gaps(l), t = askTask(id), ticked = new Set(all.map((g, i) => g[3] ? i : -1).filter(i => i >= 0).slice(0, 4)); let edited = false;
+  const all = gaps(l), t = askTask(id), ticked = new Set(), tickAll = () => { const known = covered(Data.get(id)); ticked.clear(); all.map((g, i) => g[3] && !known.has(g[0]) ? i : -1).filter(i => i >= 0).slice(0, 4).forEach(i => ticked.add(i)); }; tickAll(); let edited = false;
   const who = h('input', { type: 'text', value: l.source || '', 'data-people': 'on', autocomplete: 'off', placeholder: 'Name', onchange: async () => { const n = who.value.trim(); const g = !l.giver && giverOf(person(n)), via = !l.via && person(n)?.via; await Data.save({ id, source: n || undefined, ...(g ? { giver: g } : {}), ...(via ? { via } : {}) }); g ? render() : draw(); await addGiver(id); } });
   const role = h('div', { class: 'chips giver', role: 'group', 'aria-label': 'Broker or client' }, [...GIVERS, ''].map(g => h('button', { type: 'button', 'aria-pressed': String((l.giver || '') === g), onclick: async () => { await setRole(await Data.save({ id, giver: g || undefined })); render(); } }, g || 'Not Stated')));
-  const words = () => { const qs = all.filter((_, i) => ticked.has(i)).map(g => g[2]), at = l.village || l.brgy || l.city, what = l.type ? kind(l).toLowerCase().replace('&', 'and') : 'property'; return `Hi${who.value.trim() ? ' ' + first(who.value) : ''}, thank you for ${l.giver === 'Client' ? `telling me about your ${what}` : `sharing the ${what}`}${at ? ' in ' + at : ''}. I would like to offer it to my ${rents(l) ? 'clients' : 'buyers'}. May I ask ${qs.length > 1 ? 'a few things' : 'one thing'}?\n\n${qs.length > 1 ? qs.map((q, i) => `${i + 1}. ${q}`).join('\n') : qs[0] || ''}\n\nThank you!`; };
-  const box = h('textarea', { rows: 14, class: 'msg fitted', 'aria-label': 'Message', oninput: () => { edited = true; } }), draw = () => { if (!edited) box.value = words(); }; draw();
+  const words = () => { if (!ticked.size) return ''; const qs = all.filter((_, i) => ticked.has(i)).map(g => g[2]), at = l.village || l.brgy || l.city, what = l.type ? kind(l).toLowerCase().replace('&', 'and') : 'property'; return `Hi${who.value.trim() ? ' ' + first(who.value) : ''}, thank you for ${l.giver === 'Client' ? `telling me about your ${what}` : `sharing the ${what}`}${at ? ' in ' + at : ''}. I would like to offer it to my ${rents(l) ? 'clients' : 'buyers'}. May I ask ${qs.length > 1 ? 'a few things' : 'one thing'}?\n\n${qs.length > 1 ? qs.map((q, i) => `${i + 1}. ${q}`).join('\n') : qs[0] || ''}\n\nThank you!`; };
+  const box = h('textarea', { rows: 14, class: 'msg fitted', 'aria-label': 'Message', placeholder: 'Tick what you want to ask.', oninput: () => { edited = true; } }), draw = () => { if (!edited) box.value = words(); }; draw();
   const sent = async () => { const d = inDays(2); days.show(d); await askLater(id, d); const p = person(who.value); if (p) await Data.save({ id: p.id, last: Date.now() }); };
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); await sent(); toast('Copied. I will remind you in 2 days if something is still missing.'); } catch { box.select(); toast('Press and hold the message to copy it.'); } }, navigator.share ? 'soft' : 'main', 'copy');
   const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); await sent(); toast('Shared. I will remind you in 2 days if something is still missing.'); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); } }, 'main', 'send');
@@ -431,8 +492,9 @@ function viewAsk(id) {
       btn('Save the ticked ones', async e => { e.currentTarget.disabled = true; await Data.save({ id }, now => ({ ...Object.fromEntries(rows.filter(x => x[1].checked).map(([[k, v]]) => [k, v])), check: got.check, raw: [now.raw, 'Reply: ' + said].filter(Boolean).join('\n\n') })); const more = gaps(Data.get(id)); toast(mustAsk(Data.get(id)) ? 'Saved. Still missing: ' + and(more.slice(0, 3).map(g => g[1])) + '.' : 'Saved. Nothing important is missing now.'); history.replaceState(null, '', '#l-' + id); render(); }));
   }, 'soft');
   const replyBox = h('div', { class: 'reply', hidden: true }, reply, fillIn, found), paste = btn('Paste Their Reply', () => { paste.hidden = true; replyBox.hidden = false; reply.focus(); }, 'soft');
-  return [bar('Ask for Details'), h('p', { class: 'lead' }, titled(l)), field(l.source ? 'Who gave it to you' : 'Who gave it to you? Add a name, or leave it blank', who), role,
-    all.length > 0 ? [h('h2', {}, 'Still Missing'), h('div', { class: 'ticks' }, all.map((g, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ticked.has(i), onchange: e => { e.target.checked ? ticked.add(i) : ticked.delete(i); edited = false; draw(); } }), g[0] === 'check' ? g[2] : caps(g[1].replace(/^the /, ''))))), h('h2', {}, 'Your message'), box, h('div', { class: 'two' }, copy, share)] : h('p', { class: 'mut' }, 'Nothing important is missing.'),
+  const ticks = h('div', { class: 'ticks' }), drawTicks = () => { const known = covered(Data.get(id)); ticks.replaceChildren(...all.map((g, i) => known.has(g[0]) ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ticked.has(i), onchange: e => { e.target.checked ? ticked.add(i) : ticked.delete(i); edited = false; draw(); } }), g[0] === 'check' ? g[2] : caps(g[1].replace(/^the /, '')))).filter(Boolean)); }; drawTicks();
+  return [bar('Ask for Details'), h('p', { class: 'lead' }, titled(l)), papersCard(id, () => { if (edited || !ticks.isConnected) return; tickAll(); drawTicks(); draw(); }), field(l.source ? 'Who gave it to you' : 'Who gave it to you? Add a name, or leave it blank', who), role,
+    all.length > 0 ? [h('h2', {}, 'Still Missing'), ticks, h('h2', {}, 'Your message'), box, h('div', { class: 'two' }, copy, share)] : h('p', { class: 'mut' }, 'Nothing important is missing.'),
     h('h2', {}, 'When They Reply'), h('p', { class: 'mut' }, 'Paste their answer and the app fills in the listing for you.'), paste, replyBox,
     vital(l).length > 0 && [h('h2', {}, 'Remind Me to Follow Up'), days.el],
     (t || (!dismissed(l) && mustAsk(l))) && [btn('Stop Asking About This', async () => { const was = l.askedAt; await Data.save({ id, askedAt: was || Date.now(), noAsk: true }); if (t) await Data.save({ id: t.id, done: Date.now() }); toast('Cleared.', 'Undo', async () => { await Data.save({ id, askedAt: was, noAsk: undefined }); if (t) await Data.save({ id: t.id, done: 0 }); }); back(); }, 'plain'), h('p', { class: 'mut mid' }, 'This takes it off Today. The missing details still show on the listing.')]];
@@ -576,7 +638,8 @@ function viewListing(id) {
     checkBox(l.check, () => Data.save({ id, check: undefined })),
     !l.type && btn('Set the type', () => go('edit-' + id), 'soft'),
     h('p', { class: 'keys' }, [sizesOf(l), [rooms(l), l.basis !== 'mixed' && BASIS[l.basis]].filter(Boolean).join(' · ')].filter(Boolean).map(x => h('span', {}, x))),
-    active(l) && mustAsk(l) && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, someOf(vital(l).map(g => g[1]), 6).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, l.source ? 'Ask ' + l.source.split(' ')[0] : 'Ask')),
+    papersCard(id),
+    active(l) && vital(l).length > 0 && h('button', { type: 'button', class: 'missing', onclick: () => go('ask-' + id) }, h('span', {}, h('b', {}, 'Still Missing'), h('small', {}, someOf(vital(l).map(g => g[1]), 6).replace(/^./, c => c.toUpperCase()))), h('span', { class: 'day' }, l.source ? 'Ask ' + l.source.split(' ')[0] : 'Ask')),
     fit.length > 0 && [h('h2', {}, sells(l) ? 'Buyers this may fit' : 'Clients this may fit'), h('ul', { class: 'rows' }, fit.map(p => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => { sendTo = p.name; go('send-' + id); } }, h('b', {}, p.name), h('small', {}, wantText(p.wants))), h('span', { class: 'day' }, 'Send'))))],
     h('h2', {}, sells(l) ? 'Buyers' : 'Clients', leads.length > 0 && h('small', {}, String(leads.length))), leads.length > 0 && h('ul', { class: 'rows' }, leads.map(x => leadRow(x))), btn(sells(l) ? 'Add a Buyer' : 'Add a Client', () => editLead({ listing: id }), 'plain add', 'plus'),
     fold('All details', 0, facts([...fieldsOf(l).filter(k => k !== 'powder' || !l.baths).map(k => [nameOf(k, l), k === 'baths' ? l.baths && String(bathsOf(l)) : valueOf(k, l)]), ['Price per sqm', each(l)], ['Negotiable', l.nego && 'Yes'], ['Price is', l.basis !== 'mixed' && BASIS[l.basis]], ['Seller pays', pays.seller], ['Buyer pays', pays.buyer], ['Still to confirm', pays.open && 'Who pays ' + pays.open], ['EJS', l.ejs && (whoText(l, EJS_LINES) || 'Yes, not stated who pays')], ['Lowest price', l.lastPrice && full(l.lastPrice) + ' (private)'], ['Unit', l.unit], ['Block and lot', l.block], ['House number', l.house], ['Street', l.address], ['Village', l.village], ['Barangay', l.brgy], ['City', l.city], ['Land title', titleOf(l)], ['From', [l.source || l.giver, l.source && l.giver && `(${l.giver})`, l.via && 'on ' + l.via].filter(Boolean).join(' ').replace(/^on /, '')], ['Note', l.landOnly && 'Lot Value Only'], ['Private notes', l.remarks],
@@ -604,7 +667,7 @@ function documents(l) {
     const good = f.filter(x => docFiles(x) && x.size && x.size <= MAX), kept = [];
     for (const x of good) { try { kept.push(await Store.addPhoto(x, kept.length)); } catch {} }
     if (kept.length) await Data.attach(l, kept, 'docs');
-    for (const p of kept) if (p.type !== 'application/pdf') Reader.sort(new Blob([p.data], { type: p.type })).then(r => { if (DOC_KINDS.includes(r.kind) && r.kind !== 'Other') change(p.id, { kind: r.kind }, true); }).catch(() => {});
+    for (const p of kept) if (p.type !== 'application/pdf') sortingDocs++, Reader.sort(new Blob([p.data], { type: p.type })).then(r => { if (DOC_KINDS.includes(r.kind) && r.kind !== 'Other') return change(p.id, { kind: r.kind }, true); }).catch(() => {}).finally(() => { if (!--sortingDocs && shown === 'l-' + l.id) render(true); });
     toast(kept.length < f.length ? plural(f.length - kept.length, 'file') + ' could not be added. Pictures and PDFs under 30 MB work.' : 'Added. Saving to Drive in the background.');
   }, 'Add documents');
   const change = (id, o, guess) => Data.save({ id: l.id }, now => ({ docs: (now.docs || []).map(x => x.id === id && !(guess && x.kind) ? { ...x, check: undefined, ...o } : x) }));
