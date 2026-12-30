@@ -51,6 +51,23 @@ const Parse = (() => {
     const full = [notes, !seen && (torn ? 'Old house for demolition' : old && 'Old house on the lot')].filter(Boolean).join('. '); if (full) o.remarks = full;
     return o;
   }
+  // What a buyer reads about the state of a property must have been said by whoever gave the listing. Anything only implied stays in the private notes.
+  const CLAIMS = [
+    [/\b(?:old|older|aging|ageing|dated)\b/i, /\bold\b|luma|matanda|aging|dated|\d+\s*-?\s*(?:yrs?|years?|taon)|\b(?:19|20)\d\d\b|\b\d0['’]?s\b/i],
+    [/\b(?:new|newly|brand[- ]new)\b/i, /\bnew|\bbago|\brfo\b|just (?:built|finished)|turn ?over|never (?:been )?(?:used|lived)|\bbn\b/i],
+    [/\b(?:renovat|remodel|refurbish|upgrad)\w*/i, /reno|remodel|refurb|upgrad|updat|ayos|repaint|pagawa/i],
+    [/\b(?:livable|liveable|habitable|move-?in ready|well[- ](?:maintained|kept|cared)|good condition|excellent condition|presentable)\b/i, /live?able|habitable|move[- ]?in|condition|maintain|well[- ]?kept|alaga|maayos|maganda|presentable|ready|tirahan|titirhan/i],
+    [/\b(?:demoli\w*|tear[- ]?down|torn down|unliv\w*|uninhabit\w*|dilapidated|fixer|run[- ]down|poor condition|(?:needs?|for|requires?) (?:repairs?|renovation|work))\b/i, /demoli|tear|torn|giba|unliv|dilapid|fixer|repair|sira|ayos|ayus|\btlc\b|needs|bulok|reno/i],
+    [/\b(?:structurally|sturdy|solid|sound structure|no (?:leaks?|cracks?|flood\w*)|flood[- ]free)\b/i, /structur|sturdy|solid|matibay|sound|leak|tulo|crack|bitak|flood|baha/i],
+  ];
+  function unsaid(o, raw) {
+    const out = []; for (const k of ['condition', 'other']) { if (!o[k]) continue; const left = cutUp(o[k]).filter(x => !CLAIMS.some(([says, needs]) => says.test(x) && !needs.test(raw)) || !out.push(x)); if (left.length) o[k] = left.join('. '); else delete o[k]; }
+    if (out.length) o.remarks = [o.remarks, ...out.map(x => `Not stated in the message: ${x}`)].filter(Boolean).join('. '); return o;
+  }
+  // Whoever gave the listing: another broker, or the client who owns it. Only when the message makes it clear.
+  const CLIENT = /\b(?:i am|i['’]?m|we are|ako|kami)(?: po)?(?: mismo)?(?: ang| the)? (?:registered |direct )?(?:owners?|seller|may[- ]?ari)\b|\bowner here\b|\b(?:selling|leasing|ibinebenta ko|benta ko)(?: po)? (?:my|our|ang aking|ang aming)\b|(?<!\b(?:near|beside|behind|from|to|sa) )\b(?:my|our) (?:own )?(?:house|lot|property|condo|unit|townhouse|home|parents['’]? (?:house|lot))\b|\b(?:bahay|lupa|lote|condo|property) (?:ko|namin)(?: mismo)?\b|\baming (?:bahay|lupa|lote|condo)\b/i;
+  const AGENT = /\bdirect (?:po )?(?:ako )?(?:to|sa|with) (?:the )?(?:owner|seller|may[- ]?ari)|\bako(?: mismo)? (?:ang )?(?:kausap|ka-?usap) ng (?:may[- ]?ari|owner)|\bco-?\s?brok|\bcomm(?:ission)? (?:shar\w*|split)|\bshar(?:e|ing) (?:of |the )?comm|\b(?:my|our) (?:client|listing|principal)\b|\bclient ko\b|\bfellow (?:broker|agent)|\b(?:prc|reb)\b[^\n]{0,12}\d{4}|\blicensed (?:real estate )?broker\b/i;
+  const giver = raw => { const c = CLIENT.test(raw), a = AGENT.test(raw); return a === c ? undefined : a ? 'Broker' : 'Client'; };
   // Listings saved while an old house was a line on a Lot.
   function resettle(o) {
     const { structure, ...x } = o; if (x.type !== 'Lot') return x; const s = structure || '';
@@ -325,7 +342,7 @@ const Parse = (() => {
   function read(raw, deal) {
     const o = listing(raw, deal || dealOf(raw)), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw, o.deal);
     const other = uniq([o.other, ...about(raw), ...gated(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
-    if (other) o.other = other; if (remarks) o.remarks = remarks; const two = twoPrices(raw, o.price); if (two) o.check = [two];
+    if (other) o.other = other; if (remarks) o.remarks = remarks; const two = twoPrices(raw, o.price); if (two) o.check = [two]; if (giver(raw)) o.giver = giver(raw);
     return landed(neat(o), raw);
   }
   // "Occupant till mid 2028" reads "Occupied until mid 2028".
@@ -497,7 +514,7 @@ const Parse = (() => {
     if (ai.other === undefined && r.other) o.other = r.other; else if (show.length) o.other = show.join('. ');
     if (hide.length) o.remarks = hide.join('. '); else if (ai.private === undefined && r.remarks) o.remarks = r.remarks;
     if (deal === 'rent' && fair(ai.taxes)) o.other = [o.other, clean(ai.taxes)].filter(Boolean).join('. ');
-    if (o.price && o.price === o.rent) delete o.price; sided(o); neat(o); landed(o, raw, ai.landOnly === true && (TORN.test(raw) || OLD.test(raw) || VALUE.test(raw) || /\bluma|\bsira/i.test(raw)));
+    if (o.price && o.price === o.rent) delete o.price; sided(o); neat(o); unsaid(o, raw); { const g = { broker: 'Broker', client: 'Client' }[ai.giver], mine = giver(raw), hint = g === 'Client' ? /\b(?:my|our|i|we|ko|ako|namin|kami|amin|owner)\b/i : /direct|direkta|comm|brok|agent|ahente|\bpf\b|listing|client|kausap/i; if (mine) o.giver = mine; else if (g && hint.test(raw) && !(CLIENT.test(raw) && AGENT.test(raw))) o.giver = g; } landed(o, raw, ai.landOnly === true && (TORN.test(raw) || OLD.test(raw) || VALUE.test(raw) || /\bluma|\bsira/i.test(raw)));
     const asked = [ai.check].flat().filter(x => x && typeof x.ask === 'string' && x.ask.trim() && x.ask.length < 220 && (typeof x.from !== 'string' || !x.from.trim() || real(x.from, .7))).map(x => x.ask.trim()), rank = k => { const i = ['price', 'pays', 'lot', 'floor'].indexOf(k); return i < 0 ? 9 : i; };
     const ours = flags.sort((x, y) => rank(x[0]) - rank(y[0])).filter(([k]) => !asked.some(y => k === 'price' ? /price|₱/i.test(y) : k === 'pays' ? /pay|tax|fee|commission/i.test(y) : false)).map(x => x[1]);
     // Two prices always come first, unless Google already asked about those same two.
@@ -508,6 +525,6 @@ const Parse = (() => {
   }
 
   const monthly = s => { const v = amount(s); return v && /^\D*\d{1,3}(?:\.\d+)?\s*$/.test(String(s)) ? v / 1000 : v; };
-  return { apart, whole, numbered: numbered_, resettle, stored, occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
+  return { apart, whole, numbered: numbered_, resettle, giver, stored, occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;

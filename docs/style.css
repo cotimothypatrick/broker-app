@@ -113,3 +113,4 @@ main>div>details:first-child{margin-top:0;border:0}
 main.today{display:flex;flex-direction:column;min-height:100dvh}main.today>*{flex:none}main.today .dock{margin-top:auto;padding-top:28px}.note [role=status]:not(:empty){max-height:42dvh;overflow:auto;padding:0 6px 8px}.note [role=status] h2{margin-top:6px}#tabs a{padding:0;white-space:nowrap}
 #sheet h2:focus{outline:0}
 .cover{position:absolute;left:8px;bottom:8px;z-index:1;padding:3px 10px;border-radius:12px;background:rgba(15,17,21,.55);color:#fff;font-size:12px;font-weight:600;pointer-events:none}
+.giver{margin-top:-4px}
