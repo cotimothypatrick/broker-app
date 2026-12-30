@@ -114,9 +114,9 @@ const btn = (text, onclick, cls = 'main', icon) => h('button', { type: 'button',
 const iconBtn = (icon, label, onclick) => h('button', { type: 'button', class: 'icon', 'aria-label': label, onclick }, ic(icon));
 let toastTimer;
 let toastAt = 0;
-function toast(text, action, act) {
+function toast(text, ...acts) {
   const hide = () => { $('toast').className = ''; };
-  $('toast').replaceChildren(text, ...(action ? [h('button', { type: 'button', onclick: () => { hide(); act(); } }, action)] : [])); $('toast').className = action ? 'on act' : 'on'; toastAt = Date.now(); clearTimeout(toastTimer); toastTimer = setTimeout(hide, action ? 10000 : 4500);
+  const action = acts[0], both = []; for (let i = 0; i < acts.length; i += 2) if (acts[i]) both.push(h('button', { type: 'button', onclick: () => { hide(); acts[i + 1](); } }, acts[i])); $('toast').replaceChildren(text, ...both); $('toast').className = action ? 'on act' : 'on'; toastAt = Date.now(); clearTimeout(toastTimer); toastTimer = setTimeout(hide, action ? 10000 : 4500);
 }
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const short = p => !p ? 'No price yet' : p >= 1e6 ? '₱' + (p / 1e6).toFixed(p % 1e6 ? 2 : 0).replace(/(\.\d)0$/, '$1') + 'M' : '₱' + p.toLocaleString('en-US');
@@ -1499,27 +1499,31 @@ async function apply(u) {
 let noteBox = null;
 function noteCard() {
   if (noteBox) return noteBox;
-  const box = h('textarea', { rows: 1, value: noteText, placeholder: 'What just happened?', 'aria-label': 'Note', oninput: () => { noteText = box.value; tools.hidden = !noteText.trim(); } }), out = h('div', { role: 'status' });
-  const tools = h('div', { hidden: !noteText.trim() }), clear = () => { noteText = box.value = ''; tools.hidden = true; out.replaceChildren(); document.activeElement?.blur(); };
+  let busy = false;
+  const box = h('textarea', { rows: 1, value: noteText, placeholder: 'What just happened?', 'aria-label': 'Note', oninput: () => { noteText = box.value; tell(); } });
+  const write = t => { noteText = box.value = t; tell(); }, tell = () => { const none = !noteText.trim(); save.disabled = none || busy; read.disabled = none || busy; read.setAttribute('aria-label', busy ? 'Reading your note' : 'Read with AI'); read.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('spark')); };
+  // What the AI suggests opens in a sheet. Nothing is saved until you say so.
   const suggest = ups => {
-    if (!ups.length) return out.replaceChildren(h('p', { class: 'mut' }, 'Nothing to update was found. Try adding a name or a date.'));
+    if (!ups.length) return toast('Nothing to update was found. Try adding a name or a date.');
     const rows = ups.map(u => [u, h('input', { type: 'checkbox', checked: true })]);
-    out.replaceChildren(h('h2', {}, 'Suggested updates'), h('ul', { class: 'rows' }, rows.map(([u, c]) => { const [a, b] = describe(u); return h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, a), h('small', {}, b)))); })),
-      btn('Save the ticked ones', async e => { e.currentTarget.disabled = true; let n = 0; for (const [u, c] of rows) if (c.checked) { await apply(u); n++; } clear(); toast(`${plural(n, 'update')} saved.`); render(); }));
+    sheet(h('h2', { tabindex: -1, autofocus: true }, 'Suggested Updates'), h('ul', { class: 'rows' }, rows.map(([u, c]) => { const [a, b] = describe(u); return h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, a), h('small', {}, b)))); })),
+      btn('Save', async e => { e.currentTarget.disabled = true; let n = 0; for (const [u, c] of rows) if (c.checked) { await apply(u); n++; } closeSheet(); if (n) { write(''); toast(`${plural(n, 'update')} saved.`); } render(); }), btn('Cancel', closeSheet, 'plain'));
   };
-  const run = btn('Turn into updates', async () => {
-    if (!noteText.trim()) return toast('Type a note first.');
-    if (!aiKey) return go('ai');
-    run.disabled = true; out.replaceChildren(h('p', { class: 'mut' }, 'Reading your note…'));
-    try { suggest(await AI.ask(noteText, aiKey)); } catch (e) { out.replaceChildren(h('p', { class: 'bad' }, e.message + '. Your note is still here. You can use Claude below instead.')); }
-    run.disabled = false;
-  }, 'main', 'spark');
-  const answer = h('textarea', { rows: 3, 'aria-label': 'Claude’s answer', placeholder: 'Paste Claude’s answer here' });
-  tools.append(run, btn('Save as a Reminder for Tomorrow', async () => { if (!noteText.trim()) return toast('Type a note first.'); await Data.make('task', { type: 'followup', person: '', what: noteText.trim(), date: inDays(1) }); clear(); toast('Saved for tomorrow.'); render(); }, 'plain'),
-    h('details', {}, h('summary', {}, 'Use Claude instead'), h('p', { class: 'mut' }, 'Copy, paste into Claude, then paste its answer back here. The copy includes the names of your people and listings.'),
-      btn('Copy for Claude', async () => { if (!noteText.trim()) return toast('Type a note first.'); try { await navigator.clipboard.writeText(AI.prompt(noteText)); toast('Copied. Paste it into Claude.'); } catch { toast('Copying was blocked here.'); } }, 'soft', 'copy'), answer, btn('Read the answer', () => { try { suggest(AI.read(answer.value)); } catch (e) { toast(e.message + '.'); } }, 'soft')));
+  const read = arrowButton(async () => {
+    if (!noteText.trim() || busy) return; if (!aiKey) return go('ai');
+    busy = true; tell(); box.blur();
+    try { suggest(await AI.ask(noteText, aiKey)); } catch (e) { toast(e.message + '. Your note is still here.', 'Try Again', () => read.click()); }
+    busy = false; tell();
+  });
+  // The arrow keeps the note as it is, as a reminder for tomorrow.
+  const save = h('button', { type: 'button', class: 'round go dark', 'aria-label': 'Remind Me Tomorrow', onclick: async () => {
+    const text = noteText.trim(); if (!text) return; write(''); box.blur();
+    const t = await Data.make('task', { type: 'followup', person: '', what: text, date: inDays(1) }); render();
+    toast('Saved for tomorrow.', 'Change', () => editTask(Data.get(t.id)), 'Undo', async () => { await Data.remove(t.id); if (!noteText.trim()) write(text); render(); });
+  } }, ic('go'));
+  tell();
   // The whole bar is kept, not only the box, so building the page again never takes the box off the screen.
-  return noteBox = h('div', { class: 'dock' }, h('div', { class: 'composer note' }, out, h('div', { class: 'noterow' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Add a reminder or appointment', onclick: () => sheet(h('h2', {}, 'Add to Today'), btn('Reminder', () => editTask({ type: 'followup' }), 'soft'), btn('Appointment', () => editTask({ type: 'viewing' }), 'soft'), btn('Cancel', closeSheet, 'plain')) }, ic('plus')), box), tools));
+  return noteBox = h('div', { class: 'dock' }, h('div', { class: 'composer note' }, box, h('div', { class: 'tools' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Add a reminder or appointment', onclick: () => sheet(h('h2', {}, 'Add to Today'), btn('Reminder', () => editTask({ type: 'followup' }), 'soft'), btn('Appointment', () => editTask({ type: 'viewing' }), 'soft'), btn('Cancel', closeSheet, 'plain')) }, ic('plus')), h('i', { class: 'gap' }), read, save)));
 }
 
 // ---- Settings and connection ----
