@@ -44,7 +44,7 @@ ul{list-style:none;margin:0;padding:0}
 .composer{background:var(--bg);border:1.5px solid var(--line);border-radius:24px;padding:12px;box-shadow:0 2px 10px rgba(20,22,28,.06);margin-bottom:12px}.composer:focus-within{border-color:var(--mut)}
 .composer textarea{background:none;border-radius:0;padding:6px 6px 0;font-size:16px;resize:none;field-sizing:content;min-height:38px;max-height:86px;outline:0}.composer textarea:focus{max-height:min(30vh,190px)}
 .dock{position:sticky;bottom:calc(69px + env(safe-area-inset-bottom) + var(--keys,0px));z-index:3;margin:20px -10px 0;padding:0 0 10px;background:linear-gradient(transparent,var(--bg) 24px)}.dock .composer{margin:0;border-radius:24px;box-shadow:0 4px 20px rgba(20,22,28,.12)}
-.save{width:auto;min-height:44px;margin-left:auto;padding:0 20px;border-radius:24px;flex:none}.tools .mut{flex:1;font-size:14px;line-height:1.25}
+.save{width:auto;min-height:44px;margin-left:auto;padding:0 20px;border-radius:24px;flex:none}
 main:has(.dock){padding-bottom:calc(69px + env(safe-area-inset-bottom))}.warnbox,.askbox{scroll-margin-top:16px}
 .typing #tabs{display:none}.typing .dock,.typing .foot{bottom:var(--keys,0px)}.typing main{padding-bottom:0}.field-on .dock{display:none}
 .composer .thumbs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}.composer .thumb{flex:none;width:76px;height:76px;border-radius:14px}
@@ -126,3 +126,8 @@ dialog .note-msg{field-sizing:content;min-height:120px;max-height:40dvh}dialog .
 .reading{display:flex;align-items:center;gap:10px;margin:16px 0 0}.found{flex:1;padding-bottom:10px}.found select{margin:0 0 4px}
 .lead+[role=status]>.missing{margin:0 0 16px}
 .answer h3,.fold h3{margin:16px 0 8px;font-size:15px;font-weight:600}.answer .chips{margin-bottom:0}.answer input{margin:0}.main .reply,.reply{margin-top:20px}
+
+.state{display:flex;align-items:center;gap:8px;margin:4px 6px 0;font-size:13px;line-height:1.35;color:var(--mut)}.state[hidden]{display:none}.tools{gap:8px}.picker{min-width:0;flex:0 1 auto}.model{display:block;max-width:100%;min-height:44px;padding:0 14px;border-radius:24px;background:var(--soft);font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.composer .save{padding:0 16px}
+.go{margin-left:0;flex:none}.reply .go{margin-left:auto}.go.dark{background:var(--ink);color:var(--bg)}.go:disabled{opacity:.4}.menu.models{width:min(300px,calc(100vw - 92px));left:-52px}.reply .menu.models{left:0}.menu.models button{justify-content:space-between;font-size:15px;padding:8px 12px}.menu.models small{display:block;font-weight:400;font-size:13px;color:var(--mut)}.menu.models .ic{flex:none}
+.found{background:var(--tint);border-radius:14px;padding:16px;margin:8px 0 20px}.found .head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.found h2{margin:0;font-size:17px}.found small{font-size:13px;color:var(--mut)}.found .check+.check{border-top:1px solid var(--line)}.found b{font-size:15px;font-weight:600}.found .main{margin-top:12px}.reply .composer textarea{margin:0;max-height:none}
+.tools>.adder:not(.picker){flex:none}

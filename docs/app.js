@@ -96,7 +96,7 @@ function h(tag, o = {}, ...kids) {
 }
 const ICON = {
   today: 'M4 6h16M4 12h16M4 18h10', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
-  plus: 'M12 5v14M5 12h14', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
+  plus: 'M12 5v14M5 12h14', up: 'M12 19V5M6 11l6-6 6 6', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
   camera: 'M8.500 6l1.500-2h4l1.500 2H18a2.500 2.500 0 0 1 2.500 2.500v8A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500v-8A2.500 2.500 0 0 1 6 6zM12 15.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', image: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l4.500-5 9 9M15.500 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z', file: 'M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 18v-5M9.500 15L12 12.500l2.500 2.500',
   deal: 'M7 3h10a1.500 1.500 0 0 1 1.500 1.500V21l-3.200-2-3.300 2-3.300-2-3.200 2V4.500A1.500 1.500 0 0 1 7 3zM9 8h6M9 12h6',
   send: 'M12 15V4M7.500 8L12 3.500 16.500 8M5 13v7h14v-7', copy: 'M8 8h12v12H8zM16 8V4H4v12h4', note: 'M5 20l1-4L17 5l3 3L9 19z', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
@@ -472,13 +472,16 @@ function viewAsk(id) {
   const setDay = async day => { await askLater(id, day); toast(remindText(day)); };
   const days = dayChips(t?.date || '', setDay, [['Tomorrow', 1], ['In 3 Days', 3], ['Next Week', 7]]);
   // Everything can also be typed or pasted at once.
-  const reply = h('textarea', { rows: 2, class: 'line', 'aria-label': 'Type or paste the answers', placeholder: 'Or type it all here, like: individual, 3% broker’s fee', value: answers.text, oninput: () => { answers.text = reply.value; } }), found_ = h('div', { role: 'status' });
-  const drawFound = () => { const f = answers.found; found_.replaceChildren(...(!f ? [] : [f.rows.length ? h('ul', { class: 'rows' }, f.rows.map(r => h('li', {}, h('label', { class: 'check tall' }, h('input', { type: 'checkbox', checked: r.on, onchange: e => { r.on = e.target.checked; } }), h('span', {}, h('b', {}, nameGot(r.k, l)), h('small', {}, showGot(r.k, r.said, l) + (l[r.k] && !['pays', 'other', 'remarks'].includes(r.k) ? `. It was ${showGot(r.k, l[r.k], l)}.` : ''))))))) : h('p', { class: 'mut' }, 'No new detail was found in those words.'), checkBox(f.check)].filter(Boolean))); }; drawFound();
+  const reply = h('textarea', { rows: 2, class: 'line', 'aria-label': 'Type or paste the answers', placeholder: 'Or type it all here, like: individual, 3% broker’s fee', value: answers.text, oninput: () => { answers.text = reply.value; tell(); } }), state = h('p', { class: 'state', role: 'status', hidden: true }), found_ = h('div', { role: 'status' });
+  const drawFound = () => { const f = answers.found; found_.replaceChildren(...(!f ? [] : [f.rows.length ? h('ul', { class: 'rows' }, f.rows.map(r => h('li', {}, h('label', { class: 'check tall' }, h('input', { type: 'checkbox', checked: r.on, onchange: e => { r.on = e.target.checked; } }), h('span', {}, h('b', {}, nameGot(r.k, l)), h('small', {}, showGot(r.k, r.said, l) + (l[r.k] && !['pays', 'other', 'remarks'].includes(r.k) ? `. It was ${showGot(r.k, l[r.k], l)}.` : ''))))))) : h('p', { class: 'mut' }, 'No new detail was found in those words.'), checkBox(f.check)].filter(Boolean))); ; tell(); }; let arrow = null, busy = '', trouble = '';
+  const tell = () => { if (!arrow) return; const said = reply.value.trim(), f = answers.found; arrow.disabled = !said || !!busy || (f?.ai && f.said === said); const say = busy ? `Reading with ${busy}…` : trouble || (f && f.said === said ? f.ai ? f.note : 'Read by the app. Tap the arrow to read with AI.' : ''); state.hidden = !say; state.replaceChildren(...(busy ? [h('i', { class: 'spin', 'aria-hidden': 'true' })] : []), say); };
+  const readIt = async () => { const said = reply.value.trim(); if (!said || busy) return; reply.blur(); busy = modelNow().name; trouble = ''; tell(); let got = null; try { got = await readAnswers(l, said, true); } catch (e) { trouble = e.message + '. Tap the arrow to try again.'; } busy = ''; if (answers.id !== id) return; if (got) answers.found = { said, ...got }; if (!reply.isConnected) return; drawFound(); if (got) found_.scrollIntoView({ block: 'center' }); };
+  const composer = aiKey ? h('div', { class: 'composer' }, reply, state, h('div', { class: 'tools' }, modelPicker(tell), arrow = arrowButton(readIt))) : reply; drawFound();
   const known = covered(l), rows = all.filter(g => !known.has(g[0])).map(g => [g, answerFor(l, g, answers.v)]).filter(x => x[1]), block = ([g, el]) => h('div', { class: 'answer', 'data-answer': g[0] }, g[0] === 'check' ? h('h3', {}, g[2]) : h('h3', {}, missingName(g)), el), must = rows.filter(x => x[0][3]), more = rows.filter(x => !x[0][3]);
   const done = btn('Resolve', async () => {
     const said = reply.value.trim(); let extra = {};
     if (said && answers.found?.said !== said) {
-      done.disabled = true; const got = await readAnswers(l, said, () => found_.replaceChildren(h('p', { class: 'reading mut' }, h('i', { class: 'spin', 'aria-hidden': 'true' }), 'Reading your answer…'))); done.disabled = false; if (answers.id !== id) return;
+      if (busy) return toast('AI is still reading.'); const got = await readAnswers(l, said); if (answers.id !== id) return;
       if (got.sure) extra = got.sure; else { answers.found = { said, ...got }; if (done.isConnected) { drawFound(); found_.scrollIntoView({ block: 'center' }); } if (got.rows.length) return toast('Check what I found, then tap Resolve again.'); return; }
     }
     const f = answers.found; if (said && f) { for (const r of f.rows) if (r.on) extra[r.k] = r.value; if (f.check?.length) extra.check = f.check; }
@@ -493,7 +496,7 @@ function viewAsk(id) {
   if (askOpen === id) askBox.open = true; askBox.ontoggle = () => { askOpen = askBox.open ? id : ''; };
   leave = { hash: '#ask-' + id, dirty: () => answers.id === id && (Object.values(answers.v).some(x => x.value) || !!answers.text.trim()), ask: () => sheet(h('h2', { tabindex: -1, autofocus: true }, 'Save Your Answers?'), btn('Resolve', () => { closeSheet(); done.click(); }), btn('Discard Answers', () => { closeSheet(); leave = null; answers = { id: '', v: {}, text: '' }; history.back(); }, 'soft bad'), btn('Keep Answering', closeSheet, 'plain')) };
   return [bar('Resolve'), h('p', { class: 'lead' }, titled(l)), papersCard(id, () => { if (!ticks.isConnected || edited || leave?.dirty()) return; render(); }),
-    must.length > 0 ? must.map(block) : h('p', { class: 'mut' }, known.size ? 'Your documents answer the rest.' : 'Nothing important is missing.'), h('div', { class: 'reply' }, reply, found_),
+    must.length > 0 ? must.map(block) : h('p', { class: 'mut' }, known.size ? 'Your documents answer the rest.' : 'Nothing important is missing.'), h('div', { class: 'reply' }, composer, found_),
     more.length > 0 && fold('More details', more.length, more.map(block)), all.length > 0 && askBox, h('div', { class: 'foot' }, done)];
 }
 let answers = { id: '', v: {}, text: '' }, askOpen = '';
@@ -530,7 +533,7 @@ function saveAnswer(l, key, v, so = {}) {
   if (key === 'check') { const list = [...(l.check || [])], i = list.findIndex(x => /\?/.test(x) && !/^(?:please check|the message|is [₱\d])/i.test(x)), q = i >= 0 ? list.splice(i, 1)[0] : ''; return { remarks: [base.remarks?.replace(/\.$/, ''), `${q.match(/^[^?]*\?/)?.[0] || ''} ${v}`.trim()].filter(Boolean).join('. '), check: list.length ? list : undefined }; }
   return { [key]: v };
 }
-// Short answers are understood right here. Anything longer goes to Google AI, and you check it before it is saved.
+// Short answers are understood right here. For anything longer you check what was found before it is saved. Google AI reads only when you tap the arrow.
 function quickAnswers(l, said) {
   const left = [], o = {}, notes = [], need = gaps(l).map(g => g[0]); 
   for (const x of said.split(/[,;\n]+|\.\s+|\.$|\s+(?:and|at|tapos|then|saka)\s+/i).map(x => x.trim()).filter(Boolean)) { const t = x.toLowerCase().replace(/[’']/g, '').replace(/\b(?:po|yes|opo|the|its|it is|yung|ang)\b/g, ' ').replace(/\s+/g, ' ').trim(), fee = 'brokers? ?(?:fee|commission|comm)|brokerage|commission|comm|pf|professional fee'; let m; if (!t) continue;
@@ -540,18 +543,18 @@ function quickAnswers(l, said) {
     else left.push(x); }
   if (notes.length) o.remarks = [l.remarks?.replace(/\.$/, ''), ...notes].filter(Boolean).join('. '); return { o, notes, left: left.join(', ') };
 }
-async function readAnswers(l, said, waiting) {
-  const q = quickAnswers(l, said), open = vital(l), clash = Object.keys(q.o).some(k => k !== 'remarks' && l[k] && l[k] !== q.o[k]); if (!q.left && !clash) return { sure: q.o };
-  const n = said.match(/^\W*(?:(?:house )?(?:no|number)\b\.?\s*)?#?\s*(\d{1,5}(?:-?[a-z])?)\s*(?:po)?\W*$/i); if (n && open.some(g => g[0] === 'house') && !open.some(g => ['price', 'rent', 'lot', 'floor', 'beds', 'baths'].includes(g[0]))) return { sure: { house: n[1].toUpperCase() } };
+async function readAnswers(l, said, ai) {
+  const q = quickAnswers(l, said), open = vital(l), clash = Object.keys(q.o).some(k => k !== 'remarks' && l[k] && l[k] !== q.o[k]); if (!ai && !q.left && !clash) return { sure: q.o };
+  const n = !ai && said.match(/^\W*(?:(?:house )?(?:no|number)\b\.?\s*)?#?\s*(\d{1,5}(?:-?[a-z])?)\s*(?:po)?\W*$/i); if (n && open.some(g => g[0] === 'house') && !open.some(g => ['price', 'rent', 'lot', 'floor', 'beds', 'baths'].includes(g[0]))) return { sure: { house: n[1].toUpperCase() } };
   let got = {}; const text = `${kind(l) || 'Property'}${rents(l) ? l.deal === 'both' ? ' for sale or for rent' : ' for rent' : ''}. Question: ${open.map(g => g[2]).join(' ')}\nAnswer: ${said}`;
-  if (q.left) { waiting(); try { got = aiKey ? Parse.merge(text, await AI.listing(text, aiKey), said, l.deal) : Parse.read(said, l.deal); } catch (e) { got = Parse.read(said, l.deal); toast(e.message + '. The app read it by itself, so check it closely.'); } got = Parse.stored(got); }
+  let note = ''; if (ai) { const x = await readWithAI(text); note = x.note; got = Parse.stored(Parse.merge(text, x.got, said, l.deal)); } else if (q.left) got = Parse.stored(Parse.read(said, l.deal));
   const { remarks: _, ...sure } = q.o; const news = q.notes.filter(x => !(got.remarks || '').includes(x.match(/[\d.]+%/)[0])); if (news.length) got.remarks = [...news, got.remarks].filter(Boolean).join('. '); Object.assign(got, sure);
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null), rows = [];
   for (const [k, v] of Object.entries(got)) { if (['check', 'priceNote', 'taxKind', 'raw', 'type', 'deal', 'v'].includes(k) && !(k === 'type' && !l.type)) continue;
     const value = k === 'pays' ? { ...l.pays, ...Object.fromEntries(Object.entries(v).filter(x => x[1] !== 'unknown')) } : ['other', 'remarks'].includes(k) ? [l[k]?.replace(/\.$/, ''), ...Parse.cutUp(v || '').filter(x => !Parse.flat(l[k] || '').includes(Parse.flat(x)))].filter(Boolean).join('. ') : v;
     if (k === 'address' && (!v || (l.address && Parse.flat(l.address).startsWith(Parse.flat(v))))) continue;
-    if (value === undefined || same(value, l[k]) || (k === 'pays' && !Object.keys(value).length)) continue; rows.push({ k, value, said: ['other', 'remarks'].includes(k) ? v : value, on: true }); }
-  return { rows, check: got.check };
+    if (value === undefined || same(value, l[k]) || (k === 'pays' && !Object.keys(value).length)) continue; rows.push({ k, value, said: ['other', 'remarks'].includes(k) ? v : value, on: !!ai || !aiKey || !['other', 'taxes'].includes(k) }); }
+  return { rows, check: got.check, note, ai };
 }
 // Checks what is still missing. If nothing is, the listing is resolved. If something is, you can answer it, or resolve it anyway.
 async function resolve(id, undo) {
@@ -752,6 +755,25 @@ function documents(l) {
 
 // ---- adding pictures and files ----
 // A small menu with Camera, Photos and Files. On a computer it opens the files straight away.
+// Which Google AI model reads first. If it is used up or busy, the next one reads.
+let aiPick = '';
+const modelNow = () => { const all = AI.models(); return all.find(m => m.id === aiPick) || all[0]; }, modelName = id => AI.models().find(m => m.id === id)?.name || id;
+function modelPicker(after) {
+  const name = h('span', {}), items = h('div', { class: 'menu models', role: 'menu', hidden: true }), button = h('button', { type: 'button', class: 'model', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, name), box = h('div', { class: 'adder picker' }, button, items);
+  const draw = () => { const now = modelNow(); name.textContent = now.name; button.setAttribute('aria-label', 'AI model: ' + now.name);
+    items.replaceChildren(...AI.models().map(m => h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(m.id === now.id), onclick: async () => { aiPick = m.id; pop.close(); draw(); await Store.set('aipick', m.id); after?.(); } }, h('span', {}, m.name, h('small', {}, m.out ? `Used up until ${resetText()}` : `${m.about}. About ${m.max} a day`)), m.id === now.id && ic('check')))); };
+  const pop = popUp(box, button, items); button.onclick = () => { draw(); pop.toggle(); }; draw(); return box;
+}
+const arrowButton = act => h('button', { type: 'button', class: 'round go', 'aria-label': 'Read with AI', onclick: act }, ic('up'));
+// Reads with the model you picked, and says which one answered.
+async function readWithAI(text) { const want = modelNow(), got = await AI.listing(text, aiKey, want.id), by = AI.model(); return { got, note: `${by === want.id ? 'Read by ' + want.name : `${want.name} was not available, so ${modelName(by)} read it`}. ${plural(AI.tries(), 'reading')} used.` }; }
+// A small menu above or below its button.
+function popUp(box, button, menu) {
+  const outside = e => { if (!box.contains(e.target)) close(); }, esc = e => { if (e.key === 'Escape') { close(); button.focus(); } };
+  const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', outside); removeEventListener('keydown', esc); };
+  const toggle = () => { if (!menu.hidden) return close(); menu.hidden = false; menu.classList.toggle('up', button.getBoundingClientRect().bottom + menu.offsetHeight + 90 > innerHeight); button.setAttribute('aria-expanded', 'true'); addEventListener('pointerdown', outside); addEventListener('keydown', esc); menu.firstChild.focus({ preventScroll: true }); };
+  return { close, toggle };
+}
 function adder(id, label, onFiles, face) {
   const take = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) onFiles(f); };
   const any = h('input', { id, type: 'file', accept: 'image/*,application/pdf', multiple: true, onchange: take }), camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', onchange: take }), photos = h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: take });
@@ -761,32 +783,29 @@ function adder(id, label, onFiles, face) {
     try { const got = await showOpenFilePicker({ multiple: true }); onFiles(await Promise.all(got.map(x => x.getFile()))); }
     catch (e) { if (e.name !== 'AbortError') any.click(); }
   };
-  const item = (icon, name, act) => h('button', { type: 'button', role: 'menuitem', onclick: () => { close(); act(); } }, ic(icon), name);
+  const item = (icon, name, act) => h('button', { type: 'button', role: 'menuitem', onclick: () => { pop.close(); act(); } }, ic(icon), name);
   const menu = h('div', { class: 'menu', role: 'menu', hidden: true }, item('camera', 'Camera', () => camera.click()), item('image', 'Photos', () => photos.click()), item('file', 'Files', files));
-  const outside = e => { if (!box.contains(e.target)) close(); }, esc = e => { if (e.key === 'Escape') { close(); button.focus(); } };
-  const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', outside); removeEventListener('keydown', esc); };
-  const button = h('button', { type: 'button', class: face ? 'soft' : 'round', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => {
-    if (matchMedia('(hover: hover) and (pointer: fine)').matches) return any.click();
-    if (!menu.hidden) return close();
-    menu.hidden = false; menu.classList.toggle('up', button.getBoundingClientRect().bottom + menu.offsetHeight + 90 > innerHeight); button.setAttribute('aria-expanded', 'true'); addEventListener('pointerdown', outside); addEventListener('keydown', esc); menu.firstChild.focus({ preventScroll: true });
-  } }, ic('plus'), face && h('span', {}, caps(face)));
-  const box = h('div', { class: 'adder' }, button, menu, h('div', { hidden: true }, any, camera, photos));
+  const button = h('button', { type: 'button', class: face ? 'soft' : 'round', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => matchMedia('(hover: hover) and (pointer: fine)').matches ? any.click() : pop.toggle() }, ic('plus'), face && h('span', {}, caps(face)));
+  const box = h('div', { class: 'adder' }, button, menu, h('div', { hidden: true }, any, camera, photos)), pop = popUp(box, button, menu);
   return box;
 }
 
 // ---- Add and edit ----
 let draft = null, shownForm = null, leave = null; // leave: how to ask before an edited listing is left without saving
-const UNREAD = 'Google AI has not read this message. Compare the details with it.';
 const base64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
-// Adds what Google AI understood to a listing that was saved before it finished.
-function finishLater(id, reply, raw, before) {
-  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-  reply.then(async got => {
-    const now = Parse.stored(Parse.merge(raw, got), raw); if (!Data.get(id)) return;
-    await Data.save({ id }, l => { const o = { check: now.check }; for (const k of new Set([...Object.keys(before), ...Object.keys(now)])) if (k !== 'check' && same(l[k], before[k]) && !same(now[k], before[k])) o[k] = now[k]; return o; });
-    await addAsk(id); toast('Google AI finished reading ' + titled(Data.get(id)) + '.', 'Look', () => go('l-' + id));
-  }).catch(() => addAsk(id));
-}
+// An unfinished listing stays on this device, also after the app is closed, until you save or clear it.
+let draftWas = '', draftWait = 0;
+const begun = d => !!d && Object.entries(d).some(([k, v]) => !['auto', 'used', 'pics', 'seenIds', 'kept', 'reading', 'note', 'noteFor', 'aiText'].includes(k) && (v && typeof v === 'object' ? Object.keys(v).length : v));
+const keepDraft = () => { clearTimeout(draftWait); const now = begun(draft) ? JSON.stringify({ ...draft, reading: undefined }) : ''; if (now === draftWas) return; draftWas = now; return Store.set('draft', now || undefined).catch(() => { draftWas = ''; }); };
+const draftSoon = () => { clearTimeout(draftWait); draftWait = setTimeout(keepDraft, 300); };
+for (const t of ['input', 'change', 'click']) addEventListener(t, draftSoon);
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepDraft(); });
+// Pictures shared to the app may belong to another property than the one you had not finished.
+const oldDraft = pics => new Promise(ok => {
+  const s = $('sheet'), fresh = async () => { const was = draft, gone = pics.filter(p => was.pics?.includes(p.id)); draft = null; await keepDraft(); for (const p of gone) await Store.removePhoto(p.id); };
+  let start = false; s.addEventListener('close', async () => { if (start) await fresh(); ok(); }, { once: true });
+  sheet(h('h2', { tabindex: -1, autofocus: true }, 'You Have an Unfinished Listing'), h('p', { class: 'mut' }, [draft.type && fullType(draft), where(draft)].filter(Boolean).join(', ') || (draft.raw || '').slice(0, 60) || 'Not saved yet.'), btn('Add the Pictures to It', closeSheet), btn('Discard It and Start New', () => { start = true; closeSheet(); }, 'soft bad'));
+});
 async function viewAdd() {
   const waiting = (await Store.photos()).filter(p => !p.listing && !p.edit);
   return form(null, draft ||= {}, waiting);
@@ -815,14 +834,16 @@ function form(id, d, waiting) {
     const odd = Parse.doubts(v, F.raw ? F.raw.value : d.raw || '');
     numbers.replaceChildren(...(odd.length ? [h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, 'Please check the numbers'), odd.map(x => h('span', { class: 'odd' }, x))))] : [])); oddNow = odd.join();
     asks.replaceChildren(...[checkBox(d.check, () => { d.check = []; look(); })].filter(Boolean));
-    drawPays(v); ask.hidden = !!v.type || !(id || F.raw?.value.trim());
+    drawPays(v); ask.hidden = !!v.type || !(id || F.raw?.value.trim()); if (ready_) { drawCard(); tell(); draftSoon(); }
   };
   const asks = h('div'), numbers = h('div'), placeAsk = h('div'), ask = h('div', { hidden: true }, h('h2', {}, 'What type is it? The message doesn’t say.'), h('div', { class: 'chips wrap' }, TYPES.map(t => h('button', { type: 'button', onclick: () => { F.type.value = t; F.type.onchange(); } }, fullType({ type: t })))));
   // Everything can be added at once. The app sorts it on this device: property photos, documents and screenshots.
   // Only a sure property photo joins the photos. The rest stays private until someone says otherwise.
-  const source = h('div', {}), sorting = h('span', { class: 'mut', role: 'status', hidden: true }), groups = h('p', { class: 'mut', hidden: true }), isPhoto = p => p.sort?.kind === 'photo', isPdf = p => p.type === 'application/pdf';
+  const source = h('div', {}), sorting = h('p', { class: 'state', role: 'status', hidden: true }), groups = h('p', { class: 'mut', hidden: true }), isPhoto = p => p.sort?.kind === 'photo', isPdf = p => p.type === 'application/pdf';
   const mine = shownForm = {}, here = () => shownForm === mine, blobOf = p => new Blob([p.data], { type: p.type });
   let job = null; const used = d.used ||= [], tried = new Set(), toRead = p => p.sort?.kind === 'Screenshot' && !p.sort.ai && !tried.has(p.id);
+  // Next to the model and the arrow there is only room for a short word.
+  const nameSave = t => { const long = t === 'Save Listing'; saver.lastChild.textContent = smart && long ? 'Save' : t; if (smart && long) saver.setAttribute('aria-label', t); else saver.removeAttribute('aria-label'); };
   let saver = null; const mapNote = h('div'), reader = h('div', { class: 'reader', role: 'status', hidden: true });
   const keep = async p => { if (!gone && waiting.includes(p)) await Store.putPhoto(p); };
   // Screenshots are read first, and the fields fill in as soon as the phone has read one. Google AI then reads it better, while the other pictures are sorted.
@@ -832,7 +853,7 @@ function form(id, d, waiting) {
   // Says at the top what is happening, so an empty form is never a mystery.
   function progress() {
     if (!here() || !saver) return; const on = reading(), shots = waiting.filter(p => p.sort?.kind === 'Screenshot').length;
-    main.classList.toggle('filling', on); if (!saver.disabled) saver.lastChild.textContent = on ? 'Reading…' : id ? 'Save Changes' : 'Save Listing'; saver.classList.toggle('later', on);
+    main.classList.toggle('filling', on); if (!saver.disabled) nameSave(on ? 'Reading…' : id ? 'Save Changes' : 'Save Listing'); saver.classList.toggle('later', on);
     reader.hidden = !on && !trouble; reader.className = 'reader' + (!on && trouble ? ' warnbox askbox' : '');
     if (on) reader.replaceChildren(h('i', { class: 'spin', 'aria-hidden': 'true' }), h('div', {}, h('b', {}, filled ? 'Filled in. Google AI is double-checking it' : shots ? `Reading your ${shots > 1 ? 'screenshots' : 'screenshot'}` : 'Looking at your pictures'), h('span', {}, filled ? 'A few details below may still change.' : shots ? 'The details below will fill in by themselves.' : 'If one is a screenshot of a listing, the details below will fill in by themselves.')));
     else if (trouble) reader.replaceChildren(h('div', {}, h('b', {}, trouble), waiting.some(p => tried.has(p.id)) && h('div', { class: 'chips' }, h('button', { type: 'button', onclick: () => { tried.clear(); trouble = ''; sortAll(); } }, 'Try again'))));
@@ -880,7 +901,6 @@ function form(id, d, waiting) {
         if (error) trouble = error + '. ' + (filled || d.seen ? 'Your phone read the screenshot instead, so check it closely.' : 'Paste the message below, or fill in the details yourself.');
         else if (shots.length && !asked && !(v.type || v.price || v.lot || v.floor || v.village || v.brgy || v.city || v.address)) trouble = 'I could not find a listing in the ' + (shots.length > 1 ? 'screenshots' : 'screenshot') + '. Paste the message below, or fill in the details yourself.';
         if (filled && !asked && !trouble) toast('Filled in from the screenshot. Please check the details before saving.');
-        refine();
       }
       progress();
     })();
@@ -911,7 +931,7 @@ function form(id, d, waiting) {
   const drop = async p => { waiting = waiting.filter(x => x !== p); await Store.removePhoto(p.id); drawThumbs(); };
   const thumb = p => { const u = isPdf(p) ? '' : URL.createObjectURL(blobOf(p)); if (u) urls.push(u); return h('div', { class: 'thumb' + (p.sort ? '' : ' wait') }, h('button', { type: 'button', class: 'what', 'aria-label': 'Change what this is: ' + p.name, onclick: () => p.sort && choice(p) }, u ? h('img', { src: u, alt: p.name }) : 'PDF'), h('button', { type: 'button', class: 'x', 'aria-label': 'Remove ' + p.name, onclick: () => drop(p) }, h('i', {}, '×')), p.sort && !isPhoto(p) && h('small', {}, p.sort.sure || isPdf(p) ? p.sort.kind === 'Other' ? 'Document' : p.sort.kind : 'Check This')); };
   const drawThumbs = () => {
-    urls.splice(0).forEach(u => URL.revokeObjectURL(u));
+    urls.splice(0).forEach(u => URL.revokeObjectURL(u)); if (!id) { d.pics = waiting.map(p => p.id); draftSoon(); }
     // What needs a look comes first, then the private papers, then the property photos.
     const rank = p => !p.sort ? 3 : isPhoto(p) ? 2 : p.sort.sure ? 1 : 0, papers = waiting.filter(p => p.sort && !isPhoto(p)), n = waiting.filter(isPhoto).length;
     thumbs.replaceChildren(...[...waiting].sort((a, b) => rank(a) - rank(b)).map(thumb)); thumbs.hidden = !waiting.length; progress();
@@ -934,15 +954,15 @@ function form(id, d, waiting) {
   }
   // Empties this form only. Saved listings, Drive and the Gallery are not touched.
   async function clearAll() {
-    const was = d, pics = waiting; if (!pics.length && !Object.values(d).some(x => Array.isArray(x) ? x.length : x && typeof x === 'object' ? Object.keys(x).length : x)) return toast('There is nothing to clear.');
-    waiting = []; draft = null; for (const p of pics) await Store.removePhoto(p.id); await render(); scrollTo(0, 0);
+    const was = d, pics = waiting; if (!pics.length && !begun(d)) return toast('There is nothing to clear.');
+    waiting = []; draft = null; keepDraft(); for (const p of pics) await Store.removePhoto(p.id); await render(); scrollTo(0, 0);
     toast('Cleared.', 'Undo', async () => {
       for (const p of pics) await Store.putPhoto(p);
-      draft = was; if (location.hash === '#add') await render(); else go('add');
+      draft = was; keepDraft(); if (location.hash === '#add') await render(); else go('add');
     });
   }
   const old = h('div', { hidden: true }, id ? '' : btn('Add these to a listing I already have', () => {
-    const finish = l => async () => { closeSheet(); anyway = true; skip?.(); progress(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
+    const finish = l => async () => { closeSheet(); anyway = true; skip?.(); progress(); if (waiting.some(p => !p.sort)) toast('Sorting the pictures first…'); await attachAll(l); draft = null; keepDraft(); toast('Added. Saving to Drive in the background.'); go('l-' + l.id); };
     sheet(h('h2', {}, 'Which listing?'), h('ul', { class: 'rows' }, listings().filter(listed).map(l => h('li', {}, h('button', { type: 'button', class: 'body', onclick: finish(l) }, h('b', {}, titled(l)), h('small', {}, [cost(l), sizesOf(l)].filter(Boolean).join(', ')))))), btn('Cancel', closeSheet, 'plain'));
   }, 'plain'));
   F.type = choose(TYPES.map(t => [t, fullType({ type: t })]), d.type, 'Choose'); F.type.onchange = () => { d.type = F.type.value; look(); layout(); };
@@ -969,27 +989,61 @@ function form(id, d, waiting) {
   const negoRow = h('label', { class: 'check low' }, F.nego, 'Negotiable'), basisRow = h('div', {}, negoRow), priceRow = h('div', { class: 'pair' }, field('Price', money('price')), field('Price is', F.basis)), rentRow = h('div', { class: 'pair' }, field('Monthly rent', money('rent')));
   F.rent.placeholder = '90K';
   const titleRow = h('div', {}, field('Whose name is the TCT under?', F.titleHolder), field('What is the status of the land title?', F.titleNote, 'Hidden unless you tick it when sending.'), field('What is the lowest price the owner will take?', money('lastPrice'), 'Private. The app never sends this.'));
-  // The rules fill the form at once. With a Google AI key, Google then reads the message too and corrects it.
-  const spentNote = h('p', { class: 'mut spent', role: 'status', hidden: true }), drawSpent = () => { const u = aiKey && !id && AI.usage(); spentNote.hidden = !u || !u.main.out; if (u && u.main.out) spentNote.textContent = `${u.backup.out ? 'Today’s free AI readings are used up, so the app fills this in by itself' : 'The main AI is used up for today, so the backup AI is reading'} until ${resetText()}. Check the details closely.`; };
-  drawSpent();
-  const thinking = h('span', { class: 'mut', role: 'status', hidden: true }); let wait = 0, asking = null, reply = null, told = false;
-  const refine = () => {
-    clearTimeout(wait); if (job) return; const text = F.raw.value.trim(); if (!aiKey || text.length < 25 || d.aiText === text || d.failed === text) return;
-    wait = setTimeout(() => {
-      thinking.hidden = false; thinking.textContent = 'Google AI is reading it…';
-      const job_ = reply = AI.listing(text, aiKey), run = asking = job_.then(got => { if (!here() || F.raw.value.trim() !== text) return; d.aiText = text; d.aiGot = got; d.failed = ''; fill(); })
-        .catch(e => { if (!here()) return; if (F.raw.value.trim() === text && !d.check?.length) { d.failed = text; fill(); } if (!told) { told = true; toast(e.message + '. The app filled this in by itself, so check it closely.'); } }).finally(() => { if (asking === run) { asking = null; thinking.hidden = true; } drawSpent(); });
-    }, 900);
+  // The app's own rules fill the form at once. Google AI reads the message only when you tap the arrow, and what it finds waits in a card of its own.
+  const smart = !id && !!aiKey, state = h('p', { class: 'state', role: 'status', hidden: true }), card = h('div'), kept = d.kept ||= {}; let arrow = null, ready_ = false;
+  const none = x => x === undefined || x === null || x === '' || x === false || (typeof x === 'object' && !Object.keys(x).length), alike = (a, b) => none(a) ? none(b) : JSON.stringify(a) === JSON.stringify(b) || (typeof a === 'string' && typeof b === 'string' && Parse.flat(a) === Parse.flat(b));
+  // Only what is new or different from the form. What you typed yourself is not ticked.
+  const news = () => {
+    const a = d.ai; if (!a) return []; const v = read(), rows = [];
+    for (const k of new Set([...Object.keys(a.got), ...Object.keys(auto)])) {
+      if (['lotMax', 'floorMax', 'raw', 'v', 'priceNote', 'taxKind', 'cityOk'].includes(k)) continue;
+      const to = a.got[k], now = k === 'check' ? d.check : v[k], max = k + 'Max', wide = ['lot', 'floor'].includes(k); if (alike(to, now) && !(wide && !alike(a.got[max], v[max]))) continue;
+      const byApp = alike(d[k], auto[k]), byAI = k in kept && alike(d[k], kept[k]); if (none(to) && !byApp) continue;
+      const say = (x, m) => none(x) ? 'Blank' : k === 'check' ? x.join(' ') : k === 'pays' ? ['seller', 'buyer'].map(w => [w, Object.keys(PAYS).filter(p => x[p] === w).map(p => PAYS[p])]).filter(p => p[1].length).map(([w, p]) => `${caps(w)} Pays ${and(p)}`).join('; ') || 'Not stated' : k === 'type' ? fullType({ type: x }) : wide && m ? `${x} to ${m} sqm` : typeof x === 'number' && !['price', 'rent', 'lastPrice', 'dues'].includes(k) ? x.toLocaleString('en-US') + ({ lot: ' sqm', floor: ' sqm', front: ' m' }[k] || '') : showGot(k, x, { ...v, ...a.got });
+      rows.push({ k, to, max: wide ? a.got[max] : undefined, on: a.on[k] ?? (none(now) || byApp || byAI), name: k === 'check' ? 'Please Check' : nameGot(k, v), text: say(to, a.got[max]) || 'Blank', was: none(now) ? 'Was blank' : `${byAI ? 'Now' : byApp ? 'The app read' : 'You typed'} ${say(now, v[max])}` });
+    }
+    const order = ['check', 'type', 'deal', 'price', 'rent', 'basis', 'nego', 'lot', 'floor', 'house', 'unit', 'block', 'address', 'village', 'brgy', 'city'], at = r => { const i = order.indexOf(r.k); return i < 0 ? 99 : i; };
+    return rows.sort((a, b) => at(a) - at(b));
   };
-  const fill = () => {
-    const got = Parse.stored(d.aiGot && d.aiText === F.raw.value.trim() ? Parse.merge(F.raw.value, d.aiGot) : Parse.read(F.raw.value), F.raw.value);
-    if (!d.aiGot && d.failed && d.failed === F.raw.value.trim()) got.check = [UNREAD];
-    for (const k of Object.keys(auto)) if (!(k in got) && d[k] === auto[k]) { delete d[k]; }
-    for (const [k, v] of Object.entries(got)) if (d[k] === undefined || d[k] === '' || d[k] === auto[k]) { d[k] = v; }
-    d.auto = auto = got;
+  const waitingRows = () => news().filter(r => r.on);
+  // Undo puts the form and the card back.
+  const undoable = (text, act) => { const was = structuredClone({ ...d, reading: undefined }); act(); put(); draftSoon(); toast(text, 'Undo', () => { if (!here()) return; for (const k of Object.keys(d)) delete d[k]; Object.assign(d, was, { raw: F.raw.value }); auto = d.auto || {}; for (const k of Object.keys(kept)) delete kept[k]; Object.assign(kept, d.kept); d.kept = kept; put(); draftSoon(); }); };
+  const useThese = () => { const rows = waitingRows(), a = d.ai, n = rows.length; undoable(`${plural(n, 'detail')} added to the listing.`, () => {
+    for (const r of rows) { const set = (k, v) => { if (none(v)) delete d[k]; else d[k] = v; kept[k] = v ?? null; }; set(r.k, r.to); if (['lot', 'floor'].includes(r.k)) set(r.k + 'Max', r.max); if (r.k === 'pays') set('taxKind', a.got.taxKind); }
+    d.ai = null; d.note = `${plural(n, 'detail')} added to the listing.`; }); scrollTo({ top: 0, behavior: 'smooth' }); };
+  let drawn = '';
+  const drawCard = () => {
+    const rows = smart ? news() : [], now = JSON.stringify(rows); if (now === drawn) return; drawn = now; if (!rows.length) return card.replaceChildren();
+    const use = btn('Use These', useThese); use.disabled = !rows.some(r => r.on);
+    card.replaceChildren(h('section', { class: 'found', 'aria-label': 'AI Found' }, h('div', { class: 'head' }, h('h2', {}, 'AI Found'), h('small', {}, 'Saved on this device')),
+      rows.map(r => h('label', { class: 'check tall' }, h('input', { type: 'checkbox', checked: r.on, onchange: e => { d.ai.on[r.k] = e.target.checked; drawn = JSON.stringify(news()); use.disabled = !waitingRows().length; } }), h('span', {}, h('b', {}, `${r.name}: ${r.text}`), h('small', {}, r.was)))),
+      use, btn('Dismiss', () => undoable('Dismissed. The listing was not changed.', () => { d.ai = null; d.note = 'Dismissed. The listing was not changed.'; }), 'plain')));
+  };
+  // The line in the box says who filled in the form, and points to the arrow when something important is missing.
+  const tell = () => {
+    if (!smart || !arrow || !ready_) return; const text = F.raw.value.trim(), v = read(), open = !!card.firstChild, can = !!text && !d.reading && d.aiText !== text;
+    const miss = [!v.price && !v.rent && 'price', !v.lot && !v.floor && 'size', !(v.village || v.brgy || v.city || v.address || v.block) && 'location'].filter(Boolean);
+    arrow.disabled = !can; const lead = can && !open; arrow.classList.toggle('dark', lead); saver.classList.toggle('main', !lead && !open); saver.classList.toggle('soft', lead || open);
+    const say = d.reading ? `Reading with ${d.reading}…` : !text ? '' : d.aiText === text || d.noteFor === text ? d.note : oddNow ? 'Some numbers look odd. Tap the arrow to read with AI.' : miss.length ? `No ${and(miss)} found. Tap the arrow to read with AI.` : Parse.isTagalog(text) ? 'Some of it is in Tagalog. Tap the arrow to read with AI.' : 'Filled in by the app. Tap the arrow to read with AI.';
+    state.hidden = !say; if (state.textContent !== say) state.replaceChildren(...(d.reading ? [h('i', { class: 'spin', 'aria-hidden': 'true' }), say] : [say || '']));
+  };
+  const readAI = async () => {
+    const text = F.raw.value.trim(); if (!text || d.reading || d.aiText === text) return; F.raw.blur(); d.reading = modelNow().name; d.noteFor = ''; tell(); let ok = false;
+    try { const { got, note } = await readWithAI(text); d.ai = { got: Parse.stored(Parse.merge(text, got), text), on: {} }; d.aiText = text; d.note = note; ok = true; } catch (e) { d.note = e.message + '. Tap the arrow to try again.'; d.noteFor = text; } d.reading = '';
+    if (draft !== d) return; draftSoon(); if (shownForm?.gotAI) shownForm.gotAI(ok); else if (ok) toast('AI has read your unfinished listing.', 'Look', () => go('add'));
+  };
+  mine.gotAI = ok => { drawCard(); if (ok && !news().length) { d.ai = null; d.note = d.note.replace(/\. .*$/, '. Nothing new was found.'); } tell(); if (!ok || !card.firstChild) return; if (document.activeElement?.matches('input,textarea,select')) toast('AI Found is ready.', 'Look', () => scrollTo({ top: 0, behavior: 'smooth' })); else scrollTo({ top: 0, behavior: 'smooth' }); };
+  // Shows the details in the fields.
+  const put = () => {
     for (const k of Object.keys(F)) { if (k === 'raw') continue; if (['nego', 'ejs', 'landOnly'].includes(k)) F[k].checked = !!d[k]; else F[k].value = typeof d[k] === 'number' && /rice|^rent$/.test(k) ? d[k].toLocaleString('en-US') : d[k] ?? ''; }
     if (d.pays || d.taxKind || d.ejs) payBox.open = true;
-    range('lot'); range('floor'); look(); layout(); refine();
+    range('lot'); range('floor'); look(); layout();
+  };
+  const fill = () => {
+    const got = Parse.stored(Parse.read(F.raw.value), F.raw.value), mineNow = k => k in kept && alike(d[k], kept[k]);
+    for (const k of Object.keys(auto)) if (!(k in got) && d[k] === auto[k] && !mineNow(k)) { delete d[k]; }
+    for (const [k, v] of Object.entries(got)) if (!mineNow(k) && (d[k] === undefined || d[k] === '' || d[k] === auto[k])) { d[k] = v; }
+    d.auto = auto = got; put();
   };
   // Typing "Dasma" or "GH West" is enough. The barangay and city follow, unless they are filled in already.
   const settle = () => {
@@ -1002,49 +1056,44 @@ function form(id, d, waiting) {
   };
   // Someone already in People is known to be a broker or a client.
   const known = {}, knowGiver = () => { const p = person(F.source.value); for (const [k, v] of [['via', p?.via], ['giver', giverOf(p)]]) if (!F[k].value || F[k].value === known[k]) { if (v || known[k]) F[k].value = d[k] = known[k] = v || ''; } };
-  let auto = d.auto || {}, typeAsked = false, hurry = false;
+  let auto = d.auto || {}, typeAsked = false, hurry = false, aiSeen = false;
   if (!id) F.raw = h('textarea', { rows: 1, 'aria-label': 'Message', value: d.raw || '', placeholder: 'Paste a message or add photos', oninput: () => { d.raw = F.raw.value; fill(); d.auto = auto; grow(); progress(); } });
   // For browsers that do not size a text box by themselves.
   const grow = () => { if (F.raw && !CSS.supports('field-sizing', 'content')) { F.raw.style.height = 'auto'; F.raw.style.height = F.raw.scrollHeight + 'px'; } };
   // The filled-in details are shown from the top after a paste.
   if (F.raw) F.raw.onpaste = e => { setTimeout(() => here() && scrollTo({ top: 0, behavior: 'smooth' }), 60); const f = [...e.clipboardData.files].filter(x => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); addFiles(f); } };
-  const out = [bar(id ? 'Edit listing' : 'New listing', id ? h('button', { type: 'button', class: 'clear', onclick: back }, 'Cancel') : h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), spentNote, reader, source, asks, ask, numbers, placeAsk, warn,
+  const out = [bar(id ? 'Edit listing' : 'New listing', id ? h('button', { type: 'button', class: 'clear', onclick: back }, 'Cancel') : h('button', { type: 'button', class: 'clear', onclick: clearAll }, 'Clear')), card, reader, source, asks, ask, numbers, placeAsk, warn,
     h('h2', {}, id ? 'Details' : 'Filled In for You'), h('div', { class: 'pair' }, field('Type', F.type), field('Listed', F.deal)), priceRow, rentRow, basisRow, payBox,
     h('div', { class: 'pair' }, field('House number', inp('house', { placeholder: '123' })), field('Unit', inp('unit', { placeholder: 'D' }))), field('Street', inp('address', { placeholder: 'Sample St.' })), h('div', { class: 'pair' }, field('Village', inp('village')), field('Barangay', inp('brgy'))), h('div', { class: 'pair' }, field('City', inp('city')), field('Block and lot', inp('block', { placeholder: 'Block 1, Lot 2' }))), field('Google Maps link', inp('pin', { inputmode: 'url' })), mapNote,
     details, landRow,
     h('h2', {}, 'Who gave it to you?'), h('div', { class: 'pair' }, field('Name', inp('source', { 'data-people': 'on', onchange: () => { knowGiver(); } })), field('Broker or client', F.giver)), field('Where you talk', F.via),
     h('details', { open: !!(id && (d.titleNote || d.titleHolder || d.lastPrice || d.remarks)) }, h('summary', {}, 'Land title and private details'), titleRow, field('Private notes', inp('remarks'))), groups, old,
     // The message box stays at the bottom, above the keyboard, with everything you need inside it.
-    h('div', { class: 'dock' }, h('div', { class: 'composer' }, thumbs, F.raw, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), sorting, thinking, saver = btn(id ? 'Save changes' : 'Save listing', async e => {
+    h('div', { class: 'dock' }, h('div', { class: 'composer' }, thumbs, F.raw, sorting, state, h('div', { class: 'tools' }, adder('files', 'Add photos, screenshots or documents', addFiles), smart && modelPicker(tell), saver = btn(id ? 'Save changes' : 'Save listing', async e => {
       if (reading()) return toast('Still reading. The details will fill in soon.', 'Save anyway', () => { anyway = true; skip?.(); progress(); saver.click(); });
       const b = saver, v = read();
       if (F.price.value.trim() && !v.price) return toast('Check the price. Try 85M or 85,000,000.');
       if (F.deal.value && F.rent.value.trim() && !v.rent) return toast('Check the monthly rent. Try 90K or 90,000.');
       if (F.lastPrice.value.trim() && !v.lastPrice) return toast('Check the lowest price. Try 82M or 82,000,000.');
       if (!id && !v.type && !v.village && !v.brgy && !v.city && !v.lot && !v.price && !v.rent && !v.address && !v.house && !waiting.length && !v.raw) return toast('Paste a message or fill in something first.');
-      if (!v.type && !typeAsked && !asking) { typeAsked = true; ask.hidden = false; ask.scrollIntoView({ block: 'start' }); return toast('What type of property is it? Tap one, or tap Save again to skip.'); }
-      if (oddNow && oddSeen !== oddNow && !asking) { oddSeen = oddNow; numbers.scrollIntoView({ block: 'start' }); return toast('Please check the numbers first. If they are right, tap Save again.'); }
+      if (d.reading && !hurry) return toast('AI is still reading. Wait a moment, or save without it.', 'Save Now', () => { hurry = true; saver.click(); });
+      if (smart && !aiSeen && waitingRows().length) { aiSeen = true; scrollTo({ top: 0, behavior: 'smooth' }); return toast('AI Found has details you have not used. Tap Save again to leave them out.'); }
+      if (!v.type && !typeAsked) { typeAsked = true; ask.hidden = false; ask.scrollIntoView({ block: 'start' }); return toast('What type of property is it? Tap one, or tap Save again to skip.'); }
+      if (oddNow && oddSeen !== oddNow) { oddSeen = oddNow; numbers.scrollIntoView({ block: 'start' }); return toast('Please check the numbers first. If they are right, tap Save again.'); }
       b.disabled = true;
-      // In a hurry, it can be saved right away. What Google AI finds is then added to the saved listing, except where you changed something.
-      let late = null;
-      if (asking && !hurry) {
-        b.lastChild.textContent = 'Google AI is reading it…'; let now; const go_ = new Promise(ok => { now = () => { hurry = true; ok(); }; }); toast('Google AI is still reading. You can wait, or save now and it will finish the listing by itself.', 'Save Now', now);
-        await Promise.race([asking, go_]); if (!here()) return; b.disabled = false; b.lastChild.textContent = 'Save Listing';
-        if (!hurry && JSON.stringify(read()) !== JSON.stringify(v)) return toast('Google AI finished the details. Look them over, then save.'); b.disabled = true;
-      }
-      if (asking && hurry) { late = [reply, F.raw.value, { ...auto }]; v.check = [UNREAD]; }
-      while (waiting.some(p => !p.sort)) { b.lastChild.textContent = 'Sorting the pictures…'; await sortAll(); if (!here()) return; }
-      const before = F.raw?.value; if (before !== v.raw && !id && (before || '').trim() !== (v.raw || '')) { b.disabled = false; b.lastChild.textContent = 'Save Listing'; return toast('Details were just filled in from a screenshot. Check them, then save.'); }
+      while (waiting.some(p => !p.sort)) { nameSave('Sorting the pictures…'); await sortAll(); if (!here()) return; }
+      const before = F.raw?.value; if (before !== v.raw && !id && (before || '').trim() !== (v.raw || '')) { b.disabled = false; nameSave('Save Listing'); return toast('Details were just filled in from a screenshot. Check them, then save.'); }
       const old_ = id && Data.get(id), added = waiting.map(p => p.id), made = []; leave = null;
       const l = id ? await Data.save({ id, ...v }) : await Data.make('listing', { status: 'active', photos: [], ...v });
       const n = waiting.length; if (n) await attachAll(l);
-      if (late) finishLater(l.id, ...late); else if (!id) await addAsk(l.id);
+      if (!id) await addAsk(l.id);
       // After an edit, Undo puts every detail back and takes the new pictures off again.
       const undo = async () => { for (const x of made) await Data.remove(x); for (const x of added) await Store.removePhoto(x); await Data.save({ id, ...Object.fromEntries(Object.keys(v).map(k => [k, old_[k]])) }, now => ({ photos: (now.photos || []).filter(p => !added.includes(p.id)), ...(now.docs ? { docs: now.docs.filter(p => !added.includes(p.id)) } : {}) })); toast('Your changes were undone.'); render(); };
       const say = text => id ? toast(text, 'Undo', undo) : toast(text);
-      draft = null; say(n ? `Saved. ${plural(n, 'file')} going to Drive. You can use your phone.` : 'Saved.');
+      if (!id) { draft = null; keepDraft(); } say(n ? `Saved. ${plural(n, 'file')} going to Drive. You can use your phone.` : 'Saved.');
       history.replaceState(null, '', '#l-' + l.id); await render(); await addGiver(l.id, say, made);
-    }, 'main save'))))];
+    }, 'main save'), smart && (arrow = arrowButton(readAI)))))];
+  ready_ = true; if (smart) nameSave('Save Listing');
   if (id && F.type) for (const k of ['price', 'rent', 'lastPrice']) if (d[k]) F[k].value = Number(d[k]).toLocaleString('en-US');
   for (const k of ['village', 'brgy', 'address', 'house']) F[k].onchange = settle;
   setTimeout(grow, 0); drawThumbs(); if (id) settle(); else look(); layout(); if (waiting.some(p => !p.sort || (aiKey && !id && toRead(p)))) sortAll(); else if (!id && waiting.length) setTimeout(() => here() && takeDetails(), 0);
@@ -1374,7 +1423,7 @@ async function viewTest() {
 }
 function viewAI() {
   const key = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: '' });
-  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads the messages you paste, your chat screenshots and your messy notes, and takes a second look at pictures the app could not sort. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, and pictures it could not sort, which can include titles.'),
+  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads a message only when you tap the arrow. It reads chat screenshots, titles and pictures the app could not sort by itself. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, and pictures it could not sort, which can include titles.'),
     h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'Get a Key'), h('p', {}, 'Sign in and accept the terms. If a key is already there, copy it. If not, tap Create API key, then copy it.'), h('a', { class: 'button', href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Open Google AI Studio')), h('li', {}, h('b', {}, 'Paste It Here'), key,
       btn('Save the key', async () => { const k = key.value.trim(); if (!/^[\w.-]{20,500}$/.test(k)) return toast('That does not look like a full key.'); aiKey = k; await Store.set('ai', k); toast('Saved.'); go(draft?.seen ? 'add' : 'aitest'); }))), aiKey && btn('Test how well it reads', () => go('aitest'), 'soft'), aiKey && btn('Remove the key', async () => { aiKey = ''; await Store.set('ai', undefined); toast('Removed.'); render(); }, 'plain')];
 }
@@ -1484,12 +1533,14 @@ addEventListener('online', () => link && Data.sync());
 
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  link = await Store.get('link') || null; aiKey = await Store.get('ai') || ''; await AI.loadUse();
+  link = await Store.get('link') || null; aiKey = await Store.get('ai') || ''; aiPick = await Store.get('aipick') || ''; await AI.loadUse();
+  try { draftWas = await Store.get('draft') || ''; draft = draftWas ? JSON.parse(draftWas) : null; } catch { draft = null; }
   await Data.start(link);
   // Pictures from an edit that was never saved.
   for (const p of await Store.photos()) if (p.edit && !p.listing && Date.now() - p.at > DAY) await Store.removePhoto(p.id);
   const q = new URLSearchParams(location.search), missed = q.get('missed');
   if (q.has('shared') || missed) history.replaceState(null, '', './#add'); else if (!location.hash) history.replaceState(null, '', './#today');
+  if (link && q.has('shared') && begun(draft)) { const pics = (await Store.photos()).filter(p => !p.listing && !p.edit); if (pics.some(p => !draft.pics?.includes(p.id))) await oldDraft(pics); }
   ready = true; tidy(); await render();
   if (missed) toast('Some shared photos did not arrive. Please share them again.');
   let was = null; try { was = JSON.parse(sessionStorage.getItem('back')); sessionStorage.removeItem('back'); } catch {}
