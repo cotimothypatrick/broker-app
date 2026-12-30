@@ -138,7 +138,7 @@ const Parse = (() => {
     if (!o.lot) { const m = t.match(new RegExp(N + SQM, 'i')); if (m && !(o.floor && num(m[1]) === o.floor)) { if (o.type === 'Condo') o.floor ??= num(m[1]); else o.lot = num(m[1]); } }
     const p = money(t.replace(/(?:assoc\w*|condo|monthly)?\s*dues\D{0,15}\d[\d,]*\s*k?/ig, ' '));
     if (p.price) o.price = p.price; else if (p.each && o.lot) { o.price = Math.round(p.each * o.lot); o.priceNote = '₱' + p.each.toLocaleString('en-US') + ' per sqm'; }
-    if (/\bnego/i.test(t) && !/\b(?:non|not|no)\b[- ]*nego/i.test(t)) o.nego = true;
+    if (/\bnego|\btumawad|tawad pa|(?:pwede|puwede)[^\n.]{0,12}(?:pag-?usapan|tawad)|mapag-?uusapan|usap na lang/i.test(t) && !/\b(?:non|not|no)\b[- ]*nego/i.test(t)) o.nego = true;
     // Gross: usually the seller pays the CGT and the broker's fee. Net: net to the owner, the buyer pays taxes and fees.
     const tags = [...t.matchAll(/(?<![\w-])(gross|net|nett)\b(?!\s*(?:floor|area|leas|usable|income|worth|rent|yield))/gi)].map(m => ({ word: /^g/i.test(m[1]) ? 'gross' : 'net', at: m.index })), amount = t.search(/\d[\d,.]*\s*(?:m|mil|million)\b(?!²|2)|\d{1,3}(?:,\d{3}){2,}/i);
     if (tags.length) o.basis = tags.sort((a, b) => Math.abs(a.at - amount) - Math.abs(b.at - amount))[0].word;
@@ -248,7 +248,7 @@ const Parse = (() => {
   }).map(x => x.replace(/\b\d+(?:\.5)?\s*(?=\w)/g, '').replace(/t\s*&\s*b/i, 'T&B').replace(/\bbr\b/i, 'bedrooms'));
   // Every listing is different. Whatever has no field of its own goes to Other Details, so nothing is lost.
   // Words about the deal, and phone numbers, go to the private notes.
-  const PRIVATE = /professional fee|\bp\.?f\b|brokerage|\bejs\b|extra-?\s?judicial|estate tax|commission|\bcomm\b|co-?\s?brok|sharing|last price|lowest|bottom price|net (?:to|price)|motivated|urgent|\bowner\b|\bseller\b|\bagents?\b|\bbrokers?\b|\bbuyers?\b|\bcontact\b|\bcall\b|\btext\b|viber|whatsapp|telegram|@|https?:|\+?\d[\d\s-]{8,}/i;
+  const PRIVATE = /may[- ]?ari|ahente|professional fee|\bp\.?f\b|brokerage|\bejs\b|extra-?\s?judicial|estate tax|commission|\bcomm\b|co-?\s?brok|sharing|last price|lowest|bottom price|net (?:to|price)|motivated|urgent|\bowner\b|\bseller\b|\bagents?\b|\bbrokers?\b|\bbuyers?\b|\bcontact\b|\bcall\b|\btext\b|viber|whatsapp|telegram|@|https?:|\+?\d[\d\s-]{8,}/i;
   function read(raw) {
     const o = listing(raw), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw);
     const other = uniq([o.other, ...about(raw), ...gated(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
@@ -299,46 +299,101 @@ const Parse = (() => {
     return out;
   }
 
-  // Puts what Google AI understood together with what the rules found. A number or name that is not in the message is not used.
-  const TEXTS = ['condition', 'building', 'level', 'shape', 'zoning', 'tenants', 'taxes', 'unit', 'address', 'village', 'brgy', 'city', 'titleNote'], NUMS = ['lot', 'lotMax', 'floor', 'floorMax', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'dues', 'front'];
+  // Google AI does the reading. The rules only check it: a number must be in the message, a private fact never becomes a public one,
+  // and where the two plainly disagree on who pays, it stays open and the broker is asked. Without Google AI, read() is used by itself.
+  const TEXTS = ['condition', 'building', 'level', 'shape', 'zoning', 'tenants', 'taxes', 'unit'], NUMS = ['lot', 'lotMax', 'floor', 'floorMax', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'dues', 'front'];
+  const LABEL = { price: 'price', lot: 'lot area', floor: 'floor area', beds: 'number of bedrooms', baths: 'number of baths', cars: 'number of cars', dues: 'monthly dues', floors: 'number of floors', front: 'frontage', lastPrice: 'lowest price' };
+  const LINE = { sellerTax: 'the CGT/EWT', vat: 'the VAT', broker: 'the broker’s fee', dst: 'the documentary stamp tax', transfer: 'the transfer tax', registration: 'the registration fees', notary: 'the notary fees', misc: 'the misc. fees', estate: 'the estate tax', ejsFees: 'the EJS costs' };
+  const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, isa: 1, isang: 1, dalawa: 2, dalawang: 2, tatlo: 3, tatlong: 3, apat: 4, lima: 5, limang: 5, anim: 6, pito: 7, pitong: 7, walo: 8, walong: 8, siyam: 9, sampu: 10, sampung: 10, dos: 2, tres: 3, kwatro: 4, singko: 5, onse: 11, dose: 12, dalawampu: 20, dalawampung: 20, tatlumpu: 30, tatlumpung: 30, apatnapu: 40, apatnapung: 40, limampu: 50, limampung: 50 };
+  const TAGALOG = /\b(?:ang|ng|mga|sa|po|na|yung|ito|yan|pa|kay|si|daw|lang|kasama|sagot|bahala|may|hindi)\b/gi, isTagalog = t => (t.match(TAGALOG) || []).length > 1;
+  const SHORT_CITY = { qc: 'Quezon City', sj: 'San Juan', sjc: 'San Juan', manda: 'Mandaluyong', maynila: 'Manila', kyusi: 'Quezon City', paranaque: 'Parañaque', 'las pinas': 'Las Piñas' };
+  const comma = n => n.toLocaleString('en-US');
   function merge(raw, ai) {
-    const o = read(raw), text = ' ' + flat(raw.replace(/https?:\/+\S+/gi, ' ')) + ' ', has = new Set(), words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, a: 1, with: 1 };
-    for (const m of raw.replace(/https?:\/+\S+/gi, ' ').matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k|m|mil|million|thousand)?/gi)) { const v = num(m[1]); has.add(v); if (m[2]) has.add(Math.round(v * (/^(?:k|t)/i.test(m[2]) ? 1e3 : 1e6))); }
-    for (const w in words) if (text.includes(' ' + w + ' ')) has.add(words[w]);
-    const real = (v, share = .6) => { if (typeof v !== 'string' || !v.trim() || v.length > 1500) return false; const w = flat(v).split(' '); return w.filter(x => text.includes(x)).length >= w.length * share; };
-    const clean = v => v.trim().replace(/[.,\s]+$/, '').replace(/^./, c => c.toUpperCase());
-    for (const k of NUMS) { const v = Number(ai[k]); if (v > 0 && has.has(v)) { o[k] = v; if (['lot', 'floor'].includes(k) && !(Number(ai[k + 'Max']) > v)) delete o[k + 'Max']; } }
-    const each = money(raw).each, price = Number(ai.price); if (price > 0 && (has.has(price) || (each && o.lot && Math.abs(price / o.lot / each - 1) < .01))) o.price = Math.round(price);
-    if (typeof ai.block === 'string') { const b = blockOf(ai.block); if (b && b.match(/\d+/g).every(x => has.has(Number(x)))) o.block = b; }
-    if (['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'].includes(ai.type) && !(ai.type === 'Commercial' && o.type === 'Lot')) o.type = ai.type;
-    if (o.type !== 'Lot') delete o.class; else if (CLASSES.includes(ai.class) && [...raw.matchAll(new RegExp(`\\b(?:${CLASS})\\b`, 'gi'))].some(m => classOf(m[0]) === ai.class)) o.class = ai.class;
-    if (GATES.includes(ai.gate) && (ai.gate === GATES[0] || /compound|(?:shared|common) gate|\bth-?c\b/i.test(raw)) && (ai.gate === GATES[1] || /\bgates?\b|\bth-?g\b/i.test(raw))) o.gate = ai.gate;
-    if (GUARDS.includes(ai.guard) && /guard/i.test(raw)) o.guard = ai.guard;
-    if (['Fully furnished', 'Semi-furnished', 'Unfurnished', 'Furnished', 'Bare'].includes(ai.furnish) && /furnish|bare/i.test(raw)) o.furnish = ai.furnish;
-    if (/^(?:(?:north|south)(?:east|west)?|east|west)$/i.test(ai.facing || '') && /facing|north|south|east|west|orient/i.test(raw)) o.facing = clean(ai.facing.toLowerCase());
-    if (['Individual/s', 'Corporation'].includes(ai.titleHolder) && /title|tct|cct|corp|individual|owner/i.test(raw)) o.titleHolder = ai.titleHolder;
-    // Places the app already knows keep its own spelling.
-    for (const k of TEXTS) if (!(['village', 'brgy', 'city', 'titleNote'].includes(k) && o[k]) && real(ai[k], .99)) o[k] = clean(ai[k]);
-    const v = o.village && place.find(o.village, true); if (v) o.village = v.village;
+    const r = read(raw), bare = raw.replace(/https?:\/+\S+/gi, ' '), text = ' ' + flat(bare) + ' ', has = new Set([1]), o = {}, flags = [], plainly = !isTagalog(bare) && !/\b(?:except|other than|but not|unless)\b/i.test(bare);
+    const hectares = bare.match(new RegExp(`\\b(\\d+(?:\\.\\d+)?|${Object.keys(WORDS).join('|')})[ -]+(?:hectares?|ektarya)`, 'i')), land = hectares && (WORDS[hectares[1].toLowerCase()] || Number(hectares[1])) * 1e4; if (land) has.add(land);
+    for (const m of bare.matchAll(/(\d[\d,]*(?:\.\d+)?)[ \t]*(k\b|m\b|mm\b|mil|million|thousand|ha\b|hectares?|ektarya)?/gi)) { const v = num(m[1]), u = m[2] || ''; has.add(v); if (v < 20 && v % 1) has.add(Math.floor(v)); if (u) has.add(Math.round(v * (/^[kt]/i.test(u) ? 1e3 : /^[he]/i.test(u) ? 1e4 : 1e6))); else if (v >= 1 && v < 1000) has.add(Math.round(v * 1e6)); }
+    for (const w in WORDS) if (text.includes(' ' + w + ' ')) has.add(WORDS[w]);
+    const spelled = /\b(?:million|milyon|milyong|libo|libong|thousand|hundred|daan|daang|hectares?|ektarya)\b/i.test(bare);
+    const real = (v, share = .99) => { if (typeof v !== 'string' || !v.trim() || v.length > 1500) return false; const w = flat(v).split(' '); return w.filter(x => text.includes(x)).length >= w.length * share; };
+    const clean = v => v.trim().replace(/[.,;\s]+$/, '').replace(/^./, c => c.toUpperCase());
+    // Google writes in English, so its words can differ from the message, but every number has to come from it.
+    const fair = v => typeof v === 'string' && !!v.trim() && v.length < 400 && (v.match(/\d[\d,]*(?:\.\d+)?/g) || []).every(n => has.has(num(n)) || text.includes(flat(n)));
+    const number = k => {
+      const v = Number(ai[k]); if (!(v > 0)) return;
+      if (has.has(v)) { o[k] = v; return; }
+      if (spelled && v >= 100 && ['price', 'lastPrice', 'lot', 'dues'].includes(k)) { o[k] = v; flags.push([k, `The message spells out the ${LABEL[k]}. Is ${comma(v)} right?`]); return; }
+      if (r[k]) o[k] = r[k]; if (LABEL[k]) flags.push([k, `Please check the ${LABEL[k]}. Google AI read ${comma(v)}, but that is not in the message.`]);
+    };
+    for (const k of NUMS) number(k); for (const k of ['beds', 'baths', 'cars', 'dues']) if (plainly && ai[k] === undefined && !o[k] && r[k]) o[k] = r[k];
+    if (land && !o.lot && !(Number(ai.lot) > 0)) o.lot = land; for (const k of ['lot', 'floor']) if (!(o[k + 'Max'] > o[k])) delete o[k + 'Max'];
+    // Sizes and the price are too important to lose. If only the rules found one, it is used, and the broker is asked.
+    for (const [k, other] of [['lot', 'floor'], ['floor', 'lot']]) if (!o[k] && r[k] && r[k] !== o[other]) { o[k] = r[k]; if (r[k + 'Max']) o[k + 'Max'] = r[k + 'Max']; flags.push([k, `Is ${comma(r[k])} sqm the ${LABEL[k]}?`]); }
+    if (['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'].includes(ai.type)) o.type = ai.type; else if (r.type) o.type = r.type;
+    if (o.type === 'Townhouse' && o.lot > o.floor * 1.5) flags.push(['lot', `Is ${comma(o.lot)} sqm the lot area and ${comma(o.floor)} sqm the floor area? That is unusual for a townhouse.`]);
+    if (o.type === 'Commercial' && r.type === 'Lot' && !o.floor) o.type = 'Lot';
+    const each = has.has(Number(ai.perSqm)) && Number(ai.perSqm) > 1 ? Number(ai.perSqm) : money(raw).each, size = o.type === 'Condo' ? o.floor || o.lot : o.lot || o.floor, by = each && size ? Math.round(each * size) : 0;
+    if (Number(ai.price) > 0 && by && Math.abs(ai.price / by - 1) < .01) o.price = Math.round(ai.price); else number('price');
+    if (!o.price && by) { o.price = by; o.priceNote = `₱${comma(each)} per sqm`; } else if (!o.price && r.price) { o.price = r.price; flags.push(['price', `Is ₱${comma(r.price)} the asking price?`]); }
+    if (o.price && o.price === r.price && r.priceNote) o.priceNote = r.priceNote;
+    number('lastPrice'); if (o.lastPrice && o.price && o.lastPrice >= o.price) delete o.lastPrice;
+    if (o.type === 'Lot') { if (CLASSES.includes(ai.class) && ([...raw.matchAll(new RegExp(`\\b(?:${CLASS})\\b`, 'gi'))].some(m => classOf(m[0]) === ai.class) || ({ Agricultural: /farm|bukid|palayan|taniman|sakahan/i, Industrial: /bodega|pabrika|factory/i })[ai.class]?.test(raw))) o.class = ai.class; else if (r.class) o.class = r.class; }
+    else {
+      if (GATES.includes(ai.gate) && (ai.gate === GATES[0] || /compound|(?:shared|common) gate|\bth-?c\b/i.test(raw)) && (ai.gate === GATES[1] || /\bgates?\b|\bth-?g\b|\bgeyt\b/i.test(raw))) o.gate = ai.gate; else if (r.gate) o.gate = r.gate;
+      if (GUARDS.includes(ai.guard) && /guard|gwardiya|bantay|security/i.test(raw)) o.guard = ai.guard; else if (r.guard) o.guard = r.guard;
+    }
+    if (['Fully furnished', 'Semi-furnished', 'Unfurnished', 'Furnished', 'Bare'].includes(ai.furnish) && /furnish|bare|\bf\/?f\b|gamit|muwebles/i.test(raw)) o.furnish = ai.furnish;
+    if (/^(?:(?:north|south)(?:east|west)?|east|west)$/i.test(ai.facing || '') && /facing|north|south|east|west|orient|harap|silangan|kanluran|hilaga|timog/i.test(raw)) o.facing = clean(ai.facing.toLowerCase());
+    if (['Individual/s', 'Corporation'].includes(ai.titleHolder) && /titl|titul|tct|cct|corp|individual|owner|may[- ]?ari|\binc\b/i.test(raw)) o.titleHolder = ai.titleHolder; else if (r.titleHolder) o.titleHolder = r.titleHolder;
+    if (r.titleNote) o.titleNote = r.titleNote; else if (fair(ai.titleNote) && /titl|titul|tct|cct|mortgag|sanla|loan|bank|bangko|inherit|mana|heirs|estate|tax dec/i.test(raw)) o.titleNote = ai.titleNote.trim();
+    for (const k of TEXTS) if (fair(ai[k])) o[k] = clean(ai[k]); else if (plainly && ai[k] === undefined && ['condition', 'tenants'].includes(k) && r[k]) o[k] = r[k];
+    // Names of places are never translated, so they must be in the message. Places the app already knows keep its own spelling.
+    const named = k => { if (k === 'city' && typeof ai.city === 'string') ai = { ...ai, city: ai.city.split(',')[0].trim() }; const v = k === 'city' && typeof ai.city === 'string' && text.includes(' ' + flat(ai.city) + ' ') && SHORT_CITY[flat(ai.city)] || (k === 'city' && ai.city === r.city ? r.city : ai[k]); if (typeof v !== 'string' || !v.trim()) return ''; if (k === 'city' && (v === r.city || v !== ai.city || Object.entries(SHORT_CITY).some(([s, c]) => c === v && text.includes(' ' + s + ' ')))) return v; const c = place.find(v, true)?.village; return c && c === r.village ? c : real(v) ? clean(v) : r[k] && flat(r[k]) === flat(v) ? r[k] : ''; };
+    for (const k of ['village', 'brgy', 'city']) { const v = named(k); if (v) o[k] = k === 'city' ? v.split(',')[0].trim() : v; }
+    const b_ = o.village && BRGYS.find(x => flat(x) === flat(o.village)); if (b_ && !place.find(o.village, true)) { delete o.village; o.brgy ||= b_; }
+    if (!o.village && !o.brgy && !o.city) for (const k of ['village', 'brgy', 'city']) if (r[k]) o[k] = r[k];
+    if (!o.brgy && r.brgy && r.village === o.village) o.brgy = r.brgy; if (!o.city && r.city && r.village === o.village) o.city = r.city;
+    if (real(ai.address, .8)) o.address = clean(ai.address); else if (r.address) o.address = r.address;
+    if (o.unit && !real(o.unit)) delete o.unit; if (!o.unit && r.unit) o.unit = r.unit;
+    const b = typeof ai.block === 'string' && blockOf(ai.block); if (b && b.match(/\d+/g).every(x => has.has(Number(x)))) o.block = b; else if (r.block) o.block = r.block;
+    const known = o.village && place.find(o.village, true); if (known) o.village = known.village;
     if (o.address) o.address = noBlock(o.address); if (!o.address) delete o.address; else if (place.isAH(o.brgy)) o.address = place.street(o.address);
     Object.assign(o, place.complete(o, raw));
-    if (ai.nego === true && /nego/i.test(raw)) o.nego = true; else if (ai.nego === false) delete o.nego;
-    if (['gross', 'net'].includes(ai.basis) && new RegExp(`\\b${ai.basis}`, 'i').test(raw)) o.basis = ai.basis; else if (ai.basis === '') delete o.basis;
-    if (ai.taxes === '' && ai.pays && Object.values(ai.pays).some(Boolean)) delete o.taxes;
-    if (ai.pays && typeof ai.pays === 'object') {
-      const pays = { ...o.pays }; // Where the message plainly says who pays, Google cannot turn it around.
-      for (const [k, re] of ITEMS) if (['seller', 'buyer'].includes(ai.pays[k]) && !['seller', 'buyer'].includes(pays[k]) && !['all', 'ejsAll', 'moving'].includes(k) && new RegExp(`\\b(?:${re}${LINES.includes(k) ? '|' + ITEMS.find(x => x[0] === 'all')[1] : k === 'estate' ? '|' + EJ : ''})\\b`, 'i').test(raw)) pays[k] = ai.pays[k];
-      if (Object.keys(pays).length) o.pays = pays;
+    if (/nego|usap|tawad|tumawad|flexib|offer|discount|pwede pa|adjust/i.test(raw) && (ai.nego === true || r.nego)) o.nego = true;
+    if (['gross', 'net'].includes(ai.basis) && (ai.basis === 'gross' ? /gross|\bgrs+\b|inclusive|kasama|included|lahat|all[- ]?in/i : /\bnett?\b|clean|malinis|owner|may[- ]?ari|seller|take/i).test(raw)) o.basis = ai.basis; else if (ai.basis === undefined && ['gross', 'net'].includes(r.basis)) o.basis = r.basis;
+    // Who pays. Where the message plainly says the opposite of what Google understood, neither is used.
+    const about = /\btax|capital|gains|komisyon|buwis|\bfees?\b|expens|gastos|bayarin|transfer|lipat|\bcgt|ewt\b|\bcwt|\bvat\b|\bdst\b|stamp|regist|notar|comm|\bpf\b|broker|ahente|\bejs\b|estate|lahat|\ball\b/i, broad = /\ball\b|all[- ]in|lahat|\brest\b|\biba\b|every|gastos|bayarin|\bfees\b|expens|transfer|lipat|except|taxes|buwis/i, pays = {}, open = [];
+    const theirs = ai.pays && typeof ai.pays === 'object' && about.test(raw) ? ai.pays : {}, any = Object.values(theirs).some(x => ['seller', 'buyer'].includes(x)), side = x => ['seller', 'buyer'].includes(x) ? x : '';
+    for (const k of Object.keys(LINE)) {
+      const a = broad.test(raw) || new RegExp(`\\b(?:${ITEMS.find(x => x[0] === k)[1]}${k === 'broker' ? '|komisyon|ahente|brkr\\w*|comm\\w*' : k === 'sellerTax' ? '|cap\\w* gain\\w*|tax' : k === 'transfer' ? '|tt|trans\\w*' : k === 'registration' ? '|reg\\w*' : ''})\\b`, 'i').test(raw) ? side(theirs[k]) : '', c = plainly ? side(r.pays?.[k]) : '';
+      if (['vat', 'estate', 'ejsFees'].includes(k) && a && !c && !new RegExp(`\\b(?:${ITEMS.find(x => x[0] === k)[1]})\\b`, 'i').test(raw)) continue;
+      if (a && c && a !== c) { pays[k] = 'unknown'; open.push(LINE[k]); } else if (a) pays[k] = a; else if (c && !any && !ai.taxes) pays[k] = c; else if (plainly && r.pays?.[k] === 'unknown') pays[k] = 'unknown';
     }
-    // Leftovers: Google's split between details and private notes, but private words never move to Other Details.
-    if ([ai.other, ai.private].every(x => typeof x === 'string' || Array.isArray(x))) {
-      // Google words these itself, so every number must be in the message, and most of the words.
-      const mine = new Set(flat(raw).split(' ').map(w => w.slice(0, 5))), true_ = x => { const w = heavy(x); return w.length && w.filter(y => mine.has(y)).length >= w.length * .5 && !(/\bdirect/i.test(x) && !/\bdirect/i.test(raw)); }, checked = x => true_(x) && (x.match(/\d[\d,]*(?:\.\d+)?/g) || []).every(n => has.has(num(n))), cut = v => [v].flat().filter(x => typeof x === 'string').flatMap(cutUp).filter(checked), sure = cutUp(listing(raw).remarks), left = cutUp(o.remarks);
-      const keep = cut(ai.other).filter(x => !PRIVATE.test(x)), hide = [...sure, ...cut(ai.private), ...cut(ai.other).filter(x => PRIVATE.test(x)), ...left];
-      if (keep.length) o.other = together(keep.map(clean)).join('. '); else delete o.other; if (hide.length) o.remarks = together(hide.map(clean)).join('. '); else delete o.remarks;
-    }
-    return neat(o);
+    if (open.length) flags.push(['pays', `Who pays ${open.length > 2 ? 'the taxes and fees' : open.join(' and ')}? The message can be read both ways.`]);
+    if (Object.keys(pays).length) o.pays = pays;
+    if (!o.basis && new Set(LINES.concat('vat').map(k => side(pays[k])).filter(Boolean)).size > 1) o.basis = 'mixed';
+    for (const k of ['pin', 'taxKind']) if (r[k]) o[k] = r[k]; if (r.ejs || ai.ejs === true) o.ejs = true;
+    // Details and notes. Each one comes with the words it was taken from, and those must be in the message.
+    const mine = new Set(flat(raw).split(' ').map(w => w.slice(0, 5)));
+    const list = v => [v].flat().flatMap(x => typeof x === 'string' ? cutUp(x).map(say => ({ say })) : x && typeof x.say === 'string' ? [x] : []).filter(x => {
+      if (!fair(x.say)) return false;
+      if (typeof x.from === 'string' && x.from.trim()) return real(x.from, .7);
+      if (/\bdirect\b/i.test(x.say) && !/direct|direkt|mismo|kausap/i.test(raw)) return false;
+      const w = heavy(x.say); return w.length > 0 && w.filter(y => mine.has(y)).length >= w.length * .5;
+    }).map(x => clean(x.say));
+    const shown = list(ai.other), hide = [...list(ai.private), ...shown.filter(x => PRIVATE.test(x))], show = shown.filter(x => !PRIVATE.test(x));
+    // What must never get lost: the commission, a second price, and phone numbers.
+    for (const x of cutUp(r.remarks)) if ((PCT.test(x) && HASFEE.test(x) && !hide.some(y => PCT.test(y))) || /^The message has two prices/.test(x)) hide.push(x);
+    for (const m of bare.matchAll(/(?:\+?63|\b0)[ -]?9\d{2}[ -]?\d{3}[ -]?\d{4}\b/g)) if (!hide.some(y => y.replace(/\D/g, '').includes(m[0].replace(/\D/g, '').slice(-9)))) hide.push('Contact number: ' + m[0]);
+    if (ai.other === undefined && r.other) o.other = r.other; else if (show.length) o.other = show.join('. ');
+    if (hide.length) o.remarks = hide.join('. '); else if (ai.private === undefined && r.remarks) o.remarks = r.remarks;
+    neat(o);
+    const asked = [ai.check].flat().filter(x => x && typeof x.ask === 'string' && x.ask.trim() && x.ask.length < 220 && (typeof x.from !== 'string' || !x.from.trim() || real(x.from, .7))).map(x => x.ask.trim()), rank = k => { const i = ['price', 'pays', 'lot', 'floor'].indexOf(k); return i < 0 ? 9 : i; };
+    const ours = flags.sort((x, y) => rank(x[0]) - rank(y[0])).filter(([k]) => !asked.some(y => k === 'price' ? /price|₱/i.test(y) : k === 'pays' ? /pay|tax|fee|commission/i.test(y) : false)).map(x => x[1]), check = [...asked, ...ours].slice(0, 2);
+    if (check.length) o.check = check;
+    for (const k in o) if (o[k] === undefined || o[k] === '') delete o[k];
+    return o;
   }
+
   return { split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;

@@ -1,8 +1,8 @@
-importScripts('store.js?v=33', 'places.js?v=33', 'parse.js?v=33', 'data.js?v=33');
-const CACHE = 'broker-33';
+importScripts('store.js?v=34', 'places.js?v=34', 'parse.js?v=34', 'data.js?v=34');
+const CACHE = 'broker-34';
 // The text reader is big and never changes, so it is kept after the first use.
 const OCR = 'broker-ocr-1';
-const SHELL = ['./', 'setup.html', 'style.css', 'store.js', 'places.js', 'parse.js', 'read.js', 'data.js', 'ai.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
+const SHELL = ['./', 'setup.html', 'style.css', 'store.js', 'places.js', 'parse.js', 'read.js', 'data.js', 'ai.js', 'samples.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
