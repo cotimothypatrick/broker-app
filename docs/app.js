@@ -923,7 +923,7 @@ async function viewTest() {
   if (typeof Samples === 'undefined') await new Promise((ok, no) => { const x = h('script', { src: 'samples.js' + (document.querySelector('script[src*="app.js"]').src.match(/\?.*/)?.[0] || '') }); x.onload = ok; x.onerror = () => no(new Error('No connection')); document.head.append(x); }).catch(() => {});
   if (typeof Samples === 'undefined') return [bar('Test the reading'), h('p', {}, 'Connect to the internet to open this.')];
   const SET = 10, saved = await Store.get('aitest') || {}, box = h('div', { role: 'status' }), left = () => Samples.LIST.filter(s => !saved[s.id]);
-  const text = () => { const all = Object.entries(saved), n = r => all.filter(x => x[1].result === r).length; return [`${all.length} of ${Samples.LIST.length} messages tested. Right: ${n('right')}. Asked me to check: ${n('asked')}. Wrong without asking: ${n('wrong')}.`, ...all.map(([id, x]) => `${id} (${x.model}): ${x.result}${x.miss.length ? '. ' + x.miss.join('; ') : ''}`)].join('\n'); };
+  const text = () => { const all = Object.entries(saved), n = r => all.filter(x => x[1].result === r).length; return [`${all.length} of ${Samples.LIST.length} messages tested. Right: ${n('right')}. Asked me to check: ${n('asked')}. Wrong without asking: ${n('wrong')}.`, ...all.map(([id, x]) => `${id} (${x.model}${x.why ? ', after ' + x.why : ''}): ${x.result}${x.miss.length ? '. ' + x.miss.join('; ') : ''}`)].join('\n'); };
   const draw = () => {
     const all = Object.values(saved), n = r => all.filter(x => x.result === r).length;
     box.replaceChildren(...[all.length > 0 && h('div', {}, facts([['Tested', `${all.length} of ${Samples.LIST.length}`], ['Right', String(n('right'))], ['Asked you to check', String(n('asked'))], ['Wrong without asking', String(n('wrong'))]]), btn('Copy the result', async () => { try { await navigator.clipboard.writeText(text()); toast('Copied. Paste it to Claude in your project.'); } catch { toast('Copying was blocked here.'); } }, 'soft', 'copy')),
@@ -934,7 +934,7 @@ async function viewTest() {
     const todo = left(), some = todo.filter((_, i) => i % Math.max(1, Math.floor(todo.length / SET)) === 0).slice(0, SET); let i = 0;
     for (const s of some) {
       testing = `Reading message ${++i} of ${some.length}. Keep the app open. It takes about 3 minutes.`; draw();
-      const began = Date.now(); try { const got = await AI.listing(s.t, aiKey), g = Samples.grade(s, Parse.merge(s.t, got)); saved[s.id] = { result: g.result, miss: g.miss, model: AI.model() }; await Store.set('aitest', saved); } catch (e) { testing = null; draw(); return toast(e.message + '. What was tested is kept. Try the rest later.'); }
+      const began = Date.now(); try { const got = await AI.listing(s.t, aiKey), g = Samples.grade(s, Parse.merge(s.t, got)); saved[s.id] = { result: g.result, miss: g.miss, model: AI.model(), why: AI.trouble() }; await Store.set('aitest', saved); } catch (e) { testing = null; draw(); return toast(e.message + '. What was tested is kept. Try the rest later.'); }
       if (i < some.length) await new Promise(ok => setTimeout(ok, Math.max(0, (window.testPace ?? 13000) - (Date.now() - began))));
     }
     testing = null; draw(); toast('Done. Copy the result and paste it to Claude.');

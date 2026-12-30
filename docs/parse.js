@@ -291,7 +291,7 @@ const Parse = (() => {
   function read(raw, deal) {
     const o = listing(raw, deal || dealOf(raw)), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw, o.deal);
     const other = uniq([o.other, ...about(raw), ...gated(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
-    if (other) o.other = other; if (remarks) o.remarks = remarks;
+    if (other) o.other = other; if (remarks) o.remarks = remarks; const two = twoPrices(raw, o.price); if (two) o.check = [two];
     return neat(o);
   }
   // Takes out what another field already says, and chat that is not a fact. The whole message is always kept with the listing.
@@ -338,6 +338,24 @@ const Parse = (() => {
     if (v.floor && v.floor < 12) out.push(`A floor area of ${v.floor} sqm is very small.`);
     if (v.beds > 20 || v.baths > 25) out.push('That is a lot of rooms.');
     return out;
+  }
+
+  // ---- A second look at the price ----
+  // Finds every amount that could be the asking price, whatever Google AI says. An old price, a lowest price, a loan or a cost is set aside.
+  const SETASIDE = /\b(?:dati|dating|was|were|before|previous\w*|former\w*|original\w*|old|from|una|noon|nung|last|lowest|sagad|bottom|minimum|can do|kaya|as low|balance|loan|mortgag\w*|\w*sangla|utang|bank|bangko|zonal|apprais\w*|assess\w*|market value|nag-?offer|offered|an offer|tax|cgt|ewt|dst|vat (?:is|of)|fees?|comm\w*|down ?payment|dp|equity|reservation|amort\w*|income|renovation|spent|worth|sold (?:for|at)|neighbou?r)\b/i;
+  const sums = (raw, main) => {
+    const t = noDues(raw.replace(/https?:\/+\S+/gi, ' ').replace(/[*_~]/g, '')).replace(MONTHLY, ' ').replace(/(\d)\s*(or|o|\/|-|–|to)\s*(?=(?:₱|php|p)?\s*\d[\d.]*\s*(?:m|mil\w*)\b)/gi, (m, d, w) => d + 'M ' + w + ' ').replace(/(\d+M) (?:-|–|\/) /g, '$1 or ');
+    const all = [...t.matchAll(/(?:₱|php\.?|\bp)?\s*(?:(\d[\d,]*(?:\.\d+)?)\s*(?:mm|m|mil|millions?|milyong?)\b(?![²2])(?!\s*(?:wide|front|x\b|by\b|deep|ceiling|high|tall|road|away|from|depth|long))|(\d{1,3}(?:,\d{3}){2,}|\d{7,10}\b))(?!\s*(?:\/|per)\s*(?:sq|m2))/gi)].map(m => ({ v: Math.round(m[1] ? num(m[1]) * 1e6 : num(m[2])), at: m.index, end: m.index + m[0].length }));
+    const edge = /[\n;]|[.,?!](?=\s|$)|\b(?:but|pero|now|ngayon|tapos|then|or|o)\b/i;
+    return all.map((x, i) => {
+      const before = t.slice(all[i - 1]?.end || 0, x.at).split(edge).pop().slice(-45), after = t.slice(x.end, all[i + 1]?.at ?? t.length).split(edge)[0].slice(0, 45), kind = (before.match(/\b(gross|net)\b[^a-z]*$/i) || after.match(/^\W*(gross|net)\b/i) || [])[1];
+      return { v: x.v, kind: kind?.toLowerCase() || '', aside: SETASIDE.test(before) || (!kind && SETASIDE.test(after.split(/\s+/).slice(0, 5).join(' '))) };
+    }).filter(x => x.v >= 1e6 && (!main || (x.v >= main * .4 && x.v <= main * 2.5)));
+  };
+  function twoPrices(raw, price) {
+    if (!price) return ''; const all = sums(raw, price), main = [...new Map(all.filter(x => !x.aside).map(x => [x.v, x])).values()], say = x => '₱' + comma(x.v) + (x.kind ? ' ' + x.kind : ''), list = main.map(say);
+    if (main.length > 1) return `The message gives ${main.length === 2 ? 'two' : 'several'} prices: ${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}. Which one should the listing show?`;
+    return main.length && main[0].v !== price && all.some(x => x.v === price) ? `Which is the asking price now, ₱${comma(price)} or ${say(main[0])}?` : '';
   }
 
   // Google AI does the reading. The rules only check it: a number must be in the message, a private fact never becomes a public one,
@@ -433,7 +451,9 @@ const Parse = (() => {
       if (/\bdirect\b/i.test(x.say) && !/direct|direkt|mismo|kausap/i.test(raw)) return false;
       const w = heavy(x.say); return w.length > 0 && w.filter(y => mine.has(y)).length >= w.length * .5;
     }).map(x => clean(x.say));
-    const shown = list(ai.other), hide = [...list(ai.private), ...shown.filter(x => PRIVATE.test(x))], show = shown.filter(x => !PRIVATE.test(x));
+    // Another price in the message is for the broker only, so it never goes into the details for buyers.
+    const spare = sums(raw).map(x => x.v).filter(v => v !== o.price), secret = x => PRIVATE.test(x) || sums(x).some(y => spare.includes(y.v));
+    const shown = list(ai.other), hide = [...list(ai.private), ...shown.filter(secret)], show = shown.filter(x => !secret(x));
     // What must never get lost: the commission, a second price, and phone numbers.
     for (const x of cutUp(r.remarks)) if ((PCT.test(x) && HASFEE.test(x) && !hide.some(y => PCT.test(y))) || /^The message has two prices/.test(x)) hide.push(x);
     for (const m of bare.matchAll(/(?:\+?63|\b0)[ -]?9\d{2}[ -]?\d{3}[ -]?\d{4}\b/g)) if (!hide.some(y => y.replace(/\D/g, '').includes(m[0].replace(/\D/g, '').slice(-9)))) hide.push('Contact number: ' + m[0]);
@@ -442,13 +462,15 @@ const Parse = (() => {
     if (deal === 'rent' && fair(ai.taxes)) o.other = [o.other, clean(ai.taxes)].filter(Boolean).join('. ');
     if (o.price && o.price === o.rent) delete o.price; sided(o); neat(o);
     const asked = [ai.check].flat().filter(x => x && typeof x.ask === 'string' && x.ask.trim() && x.ask.length < 220 && (typeof x.from !== 'string' || !x.from.trim() || real(x.from, .7))).map(x => x.ask.trim()), rank = k => { const i = ['price', 'pays', 'lot', 'floor'].indexOf(k); return i < 0 ? 9 : i; };
-    const ours = flags.sort((x, y) => rank(x[0]) - rank(y[0])).filter(([k]) => !asked.some(y => k === 'price' ? /price|₱/i.test(y) : k === 'pays' ? /pay|tax|fee|commission/i.test(y) : false)).map(x => x[1]), check = [...asked, ...ours].slice(0, 2);
+    const ours = flags.sort((x, y) => rank(x[0]) - rank(y[0])).filter(([k]) => !asked.some(y => k === 'price' ? /price|₱/i.test(y) : k === 'pays' ? /pay|tax|fee|commission/i.test(y) : false)).map(x => x[1]);
+    // Two prices always come first, unless Google already asked about those same two.
+    const two = twoPrices(said, o.price), named_ = [...two.matchAll(/₱([\d,]+)/g)].map(m => num(m[1]) / 1e6), same2 = two && asked.find(y => named_.every(v => flat(y.replace(/,/g, '')).includes(flat(String(v))) || y.includes(comma(v * 1e6)))), check = [same2 || two, ...asked.filter(y => y !== same2), ...ours].filter(Boolean).slice(0, 2);
     if (check.length) o.check = check;
     for (const k in o) if (o[k] === undefined || o[k] === '') delete o[k];
     return o;
   }
 
   const monthly = s => { const v = amount(s); return v && /^\D*\d{1,3}(?:\.\d+)?\s*$/.test(String(s)) ? v / 1000 : v; };
-  return { sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
+  return { twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;

@@ -46,23 +46,28 @@ Note: ${JSON.stringify(note)}`;
     }
     return out;
   }
+  let trouble = [];
   async function call(parts, key, use, limit = 45000, models = [GOOD, MANY]) {
-    let last = 'Google AI did not answer';
+    let last = 'Google AI did not answer', again = ''; const note = m => trouble.push(m + ': ' + last); trouble = [];
     const awake = models.filter(([m]) => !(resting.get(m) > Date.now()));
-    for (const [m, thinkingConfig] of awake.length ? awake : models.slice(-1)) {
+    const line = [...(awake.length ? awake : models.slice(-1))];
+    // The best reader gets a second try when Google is only busy for a moment, before a weaker one takes over.
+    const retry = x => { note(x[0]); if (models[0] === BEST && x[0] === BEST[0] && !again) { again = x[0]; line.unshift(x); return new Promise(ok => setTimeout(ok, window.testWait ?? 2500)); } };
+    while (line.length) {
+      const now = line.shift(), [m, thinkingConfig] = now;
       let r;
       try {
         r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(limit),
           body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json', ...(thinkingConfig ? { thinkingConfig } : {}) } }),
         });
-      } catch (e) { last = e.name === 'TimeoutError' ? 'Google AI took too long' : 'No connection to Google AI'; continue; }
+      } catch (e) { last = e.name === 'TimeoutError' ? 'Google AI took too long' : 'No connection to Google AI'; note(m); continue; }
       // A 400 can also mean that this model does not know a setting. Only a bad key stops here.
-      if ([400, 401, 403].includes(r.status)) { const why = await r.text().catch(() => ''); if (r.status === 401 || /api[ _]?key/i.test(why)) throw new Error('Google AI did not accept the key'); last = 'Google AI refused (' + r.status + ')'; continue; }
-      if (r.status === 429) { resting.set(m, Date.now() + 10 * 60000); last = 'The free limit is used up for now'; continue; }
-      if (!r.ok) { last = 'Google AI is busy (' + r.status + ')'; continue; }
+      if ([400, 401, 403].includes(r.status)) { const why = await r.text().catch(() => ''); if (r.status === 401 || /api[ _]?key/i.test(why)) throw new Error('Google AI did not accept the key'); last = 'Google AI refused (' + r.status + ')'; note(m); continue; }
+      if (r.status === 429) { const why = await r.text().catch(() => ''); resting.set(m, Date.now() + (/PerMinute/i.test(why) && !/PerDay/i.test(why) ? 1 : 10) * 60000); last = 'The free limit is used up for now'; note(m); continue; }
+      if (!r.ok) { last = 'Google AI is busy (' + r.status + ')'; await retry(now); continue; }
       const o = await r.json();
-      try { const got = use((o.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('')); lastModel = m; return got; } catch (e) { last = e.message; }
+      try { const got = use((o.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('')); lastModel = m; return got; } catch (e) { last = e instanceof SyntaxError ? 'The answer could not be read' : e.message; await retry(now); }
     }
     throw new Error(last);
   }
@@ -125,5 +130,5 @@ Message: ${JSON.stringify(note.slice(0, 6000))}`;
   };
   // Understands a pasted message. The app then checks the numbers against the message.
   const listing = (note, key) => call([{ text: listingPrompt(note) }], key, readListing, 40000, [BEST, GOOD, MANY]);
-  return { prompt, read, ask, sort, chat, listing, listingPrompt, day, model: () => lastModel };
+  return { prompt, read, ask, sort, chat, listing, listingPrompt, day, model: () => lastModel, trouble: () => trouble.join(', ') };
 })();
