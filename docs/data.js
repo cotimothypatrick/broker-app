@@ -208,8 +208,11 @@ const Data = (() => {
 
   // ---- Google Calendar ----
   // The name of an appointment, in the app and in the calendar.
+  // Everyone in an appointment. t.person is always the first one, and t.with has them all when there are several.
+  const guests = t => (t.with?.length ? t.with : [t.person]).map(id => recs.get(id)).filter(p => p && !p.deleted);
+  const withWhom = t => { const n = guests(t).map(p => p.name), two = n.join(' and '); return n.length < 2 || (n.length === 2 && two.length < 40) ? two : `${n[0]} and ${n.length - 1} More`; };
   const visitName = t => {
-    const l = t.listing && recs.get(t.listing), p = t.person && recs.get(t.person), who = p && !p.deleted && p.name;
+    const l = t.listing && recs.get(t.listing), who = withWhom(t);
     const more = l && t.listings?.length > 1 ? ', and ' + (t.listings.length - 1) + ' More' : '';
     if (t.meet) return who ? 'Meeting With ' + who : t.what ? 'Meeting: ' + gist(t.what) : l ? 'Meeting About ' + title(l) : 'Meeting';
     return l ? (l.address || l.block ? 'Viewing at ' : 'Viewing of ') + title(l) + more : who ? 'Viewing With ' + who : t.what ? 'Viewing: ' + gist(t.what) : 'Viewing';
@@ -219,8 +222,8 @@ const Data = (() => {
   // In the calendar the time comes first: "10AM Meeting with Ana", "10:30AM Viewing at 12 Sample St."
   const calName = t => { const [a, b] = (t.time || '').split(':'), name = visitName(t).replace(/^(Meeting|Viewing) (With|About)\b/, x => x[0] + x.slice(1).toLowerCase()); return t.time ? `${a % 12 || 12}${+b ? ':' + b : ''}${a < 12 ? 'AM' : 'PM'} ${name}` : name; };
   function eventOf(t) {
-    const l = t.listing && recs.get(t.listing), p = t.person && recs.get(t.person), stops = (t.listings || []).length > 1 ? t.listings.map(id => recs.get(id)).filter(Boolean) : [];
-    return { title: calName(t), date: t.date, time: t.time || '', place: l && !t.meet ? whereIs(l) : '', notes: [p && [p.name, p.phone].filter(Boolean).join(', '), ...(stops.length ? stops.map((x, i) => [`${i + 1}. ${whereIs(x) || title(x)}`, x.pin].filter(Boolean).join('\n')) : [l && t.meet && title(l), l?.pin]), t.what].filter(Boolean).join('\n') };
+    const l = t.listing && recs.get(t.listing), stops = (t.listings || []).length > 1 ? t.listings.map(id => recs.get(id)).filter(Boolean) : [];
+    return { title: calName(t), date: t.date, time: t.time || '', place: l && !t.meet ? whereIs(l) : '', notes: [...guests(t).map(p => [p.name, p.phone].filter(Boolean).join(', ')), ...(stops.length ? stops.map((x, i) => [`${i + 1}. ${whereIs(x) || title(x)}`, x.pin].filter(Boolean).join('\n')) : [l && t.meet && title(l), l?.pin]), t.what].filter(Boolean).join('\n') };
   }
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   // What the calendar should show, or empty when it should show nothing. The last one that got there is kept in t.inCal.
@@ -307,7 +310,7 @@ const Data = (() => {
     return l.title || [word || (l.type === 'House and lot' ? 'House & Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property'), area].filter(Boolean).join(' in ');
   };
   return {
-    status, visitName, gist, calWaits, renew: () => { pass = null; }, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
+    status, visitName, guests, withWhom, gist, calWaits, renew: () => { pass = null; }, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
     onChange: f => listeners.push(f),
     connect(l) { link = l; pass = null; fileId = null; seen = null; rootAsk = null; ids = []; return l ? sync() : null; },
     async start(l) { link = l; recs = new Map((await DB.all()).map(r => [r.id, r])); if (l && typeof document !== 'undefined') sync(); }, reload,

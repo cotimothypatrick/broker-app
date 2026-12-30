@@ -35,7 +35,7 @@ const AI = (() => {
 Today is ${now.toLocaleDateString('en-US', { weekday: 'long' })}, ${day(now)}.
 Answer with JSON only: {"updates":[...]}. Each update is one of:
 {"do":"followup","who":"name","what":"short task","date":"YYYY-MM-DD"}
-{"do":"viewing","meet":true only if it is a meeting and nobody is looking at a property,"who":"name","listing":"listing id or empty","what":"short text","date":"YYYY-MM-DD","time":"HH:MM"}
+{"do":"viewing","meet":true only if it is a meeting and nobody is looking at a property,"who":"name, or names with commas between them if several people are coming","listing":"listing id or empty","what":"short text","date":"YYYY-MM-DD","time":"HH:MM"}
 {"do":"wants","who":"name","areas":"comma separated","types":["Lot","House and lot","Townhouse","Condo","Commercial"],"rent":true only if they want to rent and not buy,"max":highest price or monthly rent,"minLot":number,"text":"other wishes"}
 {"do":"log","who":"name","text":"what happened or was said"}
 {"do":"listing","listing":"listing id","field":"price|rent|lastPrice|status|remarks","value":"text or number"}
@@ -52,7 +52,7 @@ Note: ${JSON.stringify(note)}`;
     const date = v => /^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(new Date(v)) ? v : '', out = [];
     for (const u of o.updates.slice(0, 30)) {
       if (!u || typeof u !== 'object') continue;
-      const who = str(u.who, 80), l = Data.get(u.listing), listing = l?.kind === 'listing' ? l.id : '';
+      const who = str(u.who, u.do === 'viewing' ? 300 : 80), l = Data.get(u.listing), listing = l?.kind === 'listing' ? l.id : '';
       if (u.do === 'followup' && (who || str(u.what))) out.push({ do: 'followup', who, what: str(u.what), date: date(u.date) || day(new Date(Date.now() + 864e5)) });
       else if (u.do === 'viewing' && date(u.date)) out.push({ do: 'viewing', meet: u.meet === true, who, listing, what: str(u.what), date: u.date, time: /^\d\d:\d\d$/.test(u.time) ? u.time : '' });
       else if (u.do === 'wants' && who) out.push({ do: 'wants', who, areas: str(u.areas), types: (Array.isArray(u.types) ? u.types : []).filter(t => TYPES.includes(t)), rent: u.rent === true || undefined, max: num(u.max), minLot: num(u.minLot), text: str(u.text) });

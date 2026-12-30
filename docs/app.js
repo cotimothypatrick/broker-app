@@ -130,7 +130,7 @@ const remindText = d => `I will remind you ${/^(?:Today|Tomorrow)$/.test(dayText
 const low = s => s.replace(/^(Today|Tomorrow|Yesterday)$/, x => x.toLowerCase());
 const clock = t => { if (!t) return ''; const [a, b] = t.split(':').map(Number); return (a % 12 || 12) + ':' + String(b).padStart(2, '0') + (a < 12 ? ' AM' : ' PM'); };
 const person = name => { const f = Parse.flat(name); return f && Data.list('person').find(p => Parse.flat(p.name) === f); };
-async function personFor(name, role = 'Other') { name = (name || '').trim(); if (!name) return null; return person(name) || Data.make('person', { name, role, last: Date.now() }); }
+async function personFor(name, role = 'Other') { name = (name || '').replace(/^[\s,;]+|[\s,;]+$/g, ''); if (!name) return null; return person(name) || Data.make('person', { name, role, last: Date.now() }); }
 const giverOf = p => p && ({ Cobroker: 'Broker', Owner: 'Client' })[p.role];
 // People follows the choice only where it did not say yet.
 async function setRole(l) { const p = person(l.source); if (p && l.giver && p.role === 'Other') await Data.save({ id: p.id, role: l.giver === 'Broker' ? 'Cobroker' : 'Owner' }); }
@@ -341,23 +341,24 @@ const visit = t => t.meet ? 'Meeting' : 'Viewing', dayOf = ms => AI.day(new Date
 // The listings of an appointment, in visiting order. t.listing is always the first one.
 const visitIds = t => t.listings?.length ? t.listings : t.listing ? [t.listing] : [], visitsOf = t => visitIds(t).map(id => Data.any(id)).filter(Boolean);
 // A confirmation is kept for each listing ("l:" and its id), so changing the listings only touches their own. The first version kept one for the only listing.
-const marksOf = (t, box) => { const { giver, regiver, ...m } = t[box] || {}; if (giver) m['l:' + t.listing] ??= giver; if (regiver) m['rel:' + t.listing] ??= regiver; if (box === 'msgs' && t.told) m.buyer ??= 1; return m; };
+const marksOf = (t, box) => { const { giver, regiver, ...m } = t[box] || {}; if (giver) m['l:' + t.listing] ??= giver; if (regiver) m['rel:' + t.listing] ??= regiver; if (box === 'msgs' && t.told) m.buyer ??= 1; for (const [a, b] of [['buyer', 'b:'], ['rebuyer', 'reb:']]) if (a in m) { if (t.person) m[b + t.person] ??= m[a]; delete m[a]; } return m; };
 const keysOf = (step, re = '') => step.ls ? step.ls.map(l => re + 'l:' + l.id) : [re + step.k];
 function stepsOf(t) {
-  const ls = visitsOf(t), p = t.person && Data.get(t.person), ok = marksOf(t, 'ok'), msgs = marksOf(t, 'msgs'), side = p?.role === 'Cobroker' ? 'Buyer’s Broker' : ls[0] && !sells(ls[0]) ? 'Client' : 'Buyer', asks = [];
+  const ls = visitsOf(t), gs = Data.guests(t), p = gs.length === 1 && gs[0], ok = marksOf(t, 'ok'), msgs = marksOf(t, 'msgs'), side = p && p.role === 'Cobroker' ? 'Buyer’s Broker' : ls[0] && !sells(ls[0]) ? 'Client' : 'Buyer', asks = [];
   const every = (m, keys) => keys.every(k => m[k]) ? Math.max(...keys.map(k => m[k])) : 0;
   // One step for each person who gave a listing, in visiting order. Several listings from one person are one step.
-  if (!t.meet) for (const l of ls) { const who = (l.source || '').trim(), g = person(who); if (p && g?.id === p.id) continue; const k = 'g:' + (g?.id || Parse.flat(who) || l.id), had = asks.find(x => x.k === k);
+  if (!t.meet) for (const l of ls) { const who = (l.source || '').trim(), g = person(who); if (g && gs.some(x => x.id === g.id)) continue; const k = 'g:' + (g?.id || Parse.flat(who) || l.id), had = asks.find(x => x.k === k);
     if (had) { had.ls.push(l); continue; } asks.push({ k, ls: [l], p: g, who: g?.name || who, role: { Broker: 'Cobroker', Client: 'Owner' }[l.giver] || giverRole(g) || 'Owner or Cobroker' }); }
   const one = asks.length === 1; for (const x of asks) { x.name = !x.who ? 'Add Who to Contact' : 'Confirm With ' + (one ? 'the ' + x.role : x.who); x.wait = !x.who ? 'a Contact' : one ? x.role : x.who; }
-  if (p) asks.push({ k: 'buyer', name: 'Confirm With ' + (t.meet ? p.name : 'the ' + side), wait: t.meet ? p.name : side, p, who: t.meet ? '' : p.name });
+  // Then one step for each person coming.
+  for (const x of gs) { const plain = t.meet || !p; asks.push({ k: 'b:' + x.id, name: 'Confirm With ' + (plain ? x.name : 'the ' + side), wait: plain ? x.name : side, p: x, who: plain ? '' : x.name }); }
   for (const x of asks) { x.on = every(ok, keysOf(x)); x.sent = every(msgs, keysOf(x)); x.resent = every(msgs, keysOf(x, 're')); }
   // Reconfirming is the day before, or that morning. If you only confirmed on that same day, it moves to the morning, or is not needed.
   const all = asks.length > 0 && asks.every(s => s.on), last = all ? dayOf(Math.max(...asks.map(s => s.on))) : ''; let day = shift(t.date, t.re === 'same' ? 0 : -1);
   if (all && day <= last && !ok.re) day = last < t.date ? t.date : '';
   if (day && day < inDays(0) && !all) day = t.date;
-  const many = asks.length > 1, re = asks.length > 0 && day && { k: 're', name: 'Reconfirm With ' + (asks.length > 2 ? 'Everyone' : many ? 'Both' : t.meet ? p.name : asks[0].who ? 'the ' + asks[0].wait : 'the Owner or Cobroker'), day, on: ok.re, sent: asks.some(x => x.p) && asks.every(x => !x.p || x.resent), p: many ? null : asks[0].p, both: many };
-  return { ls, asks, all, re: re || null, after: !t.meet && p ? { k: 'after', name: `Ask the ${side} for Feedback`, day: shift(t.date, 1), p, sent: msgs.after } : null, mine: (t.mine || []).map(x => ({ k: x.id, own: true, name: x.text, on: x.at, day: shift(t.date, -1) })) };
+  const many = asks.length > 1, re = asks.length > 0 && day && { k: 're', name: 'Reconfirm With ' + (asks.length > 2 ? 'Everyone' : many ? 'Both' : t.meet ? asks[0].p.name : asks[0].who ? 'the ' + asks[0].wait : 'the Owner or Cobroker'), day, on: ok.re, sent: asks.some(x => x.p) && asks.every(x => !x.p || x.resent), p: many ? null : asks[0].p, both: many };
+  return { ls, asks, all, re: re || null, after: !t.meet && gs.length ? { k: 'after', name: p ? `Ask the ${side} for Feedback` : 'Ask for Feedback', day: shift(t.date, 1), p, both: !p, sent: p ? msgs.after : every(msgs, gs.map(x => 'a:' + x.id)) } : null, mine: (t.mine || []).map(x => ({ k: x.id, own: true, name: x.text, on: x.at, day: shift(t.date, -1) })) };
 }
 const giverRole = g => ({ Cobroker: 'Cobroker', Owner: 'Owner' })[g?.role];
 // The one thing to do next, and the day it shows in Today.
@@ -382,16 +383,44 @@ async function endAppt(t) {
   await Data.save({ id: t.id, held: Date.now() }); toast('Done. I will remind you tomorrow to ask for feedback.', 'Undo', () => Data.save({ id: t.id, held: 0 }));
 }
 function apptItem(t) {
-  const { step, day } = nextOf(t), now = inDays(0), name = Data.visitName(t), s = stepsOf(t), p = t.person && Data.get(t.person), at = t.date === now ? clock(t.time) || 'Today' : dayText(t.date), open = () => go('ap-' + t.id);
-  if (!step || day > now) { const late = t.date < now; return { title: name, sub: [!t.meet && p && !name.includes(p.name) && 'With ' + p.name, !name.includes(gist(t) || ' ') && gist(t), s.all && 'Confirmed'].filter(Boolean).join('. '), day: late ? 'Late' : t.held ? '' : at, late, open, act: 'Open', tick: () => endAppt(t), rank: late ? 1 : 0, at: t.date + (t.time || '') }; }
+  const { step, day } = nextOf(t), now = inDays(0), name = Data.visitName(t), s = stepsOf(t), who = Data.withWhom(t), at = t.date === now ? clock(t.time) || 'Today' : dayText(t.date), open = () => go('ap-' + t.id), mix = t.date >= now && !t.held && mixed(t);
+  if (mix) return { title: 'Check the Names', sub: mix.name, day: at, late: false, open, act: 'Check the Names', run: () => splitSheet(mix.id), tick: () => onePerson(mix.id), rank: t.date === now ? 0 : 1, at: t.date + (t.time || '') };
+  if (!step || day > now) { const late = t.date < now; return { title: name, sub: [!t.meet && who && !name.includes(who) && 'With ' + who, !name.includes(gist(t) || ' ') && gist(t), s.all && 'Confirmed'].filter(Boolean).join('. '), day: late ? 'Late' : t.held ? '' : at, late, open, act: 'Open', tick: () => endAppt(t), rank: late ? 1 : 0, at: t.date + (t.time || '') }; }
   const sent = step.sent, late = step.k === 'after' && day < now;
-  return { title: step.name, sub: (sent ? 'Message sent. ' : '') + name, day: late ? 'Late' : step.k === 'after' ? '' : at, late, open, act: sent ? '' : step.ls && !step.p ? 'Add Who to Contact' : step.p || step.both ? 'See the Message' : 'Open', run: step.ls && !step.p ? () => addContact(step.ls[0].id) : step.both ? () => reSheet(t.id) : step.p ? () => writeTo(step.p, t, step.k) : open,
+  return { title: step.name, sub: (sent ? 'Message sent. ' : '') + name, day: late ? 'Late' : step.k === 'after' ? '' : at, late, open, act: sent ? '' : step.ls && !step.p ? 'Add Who to Contact' : step.p || step.both ? 'See the Message' : 'Open', run: step.ls && !step.p ? () => addContact(step.ls[0].id) : step.both ? () => step.k === 'after' ? afterSheet(t.id) : reSheet(t.id) : step.p ? () => writeTo(step.p, t, step.k) : open,
     tick: async () => { if (await tickStep(t.id, step, true)) toast(step.wait ? step.wait + ' confirmed.' : 'Done.', 'Undo', () => tickStep(t.id, step, false)); }, rank: sent ? 4 : step.k === 'after' ? 3 : t.date === now ? 0 : 1, at: t.date + (t.time || '') };
 }
 // Reconfirming: which day, and a message for each person.
 function reSheet(id) {
   const t = Data.get(id), s = stepsOf(t), kinds = h('div', { class: 'chips wrap' }, [['before', 'The Day Before'], ['same', 'That Morning']].map(([v, n]) => h('button', { type: 'button', 'aria-pressed': String((t.re || 'before') === v), onclick: async () => { await Data.save({ id, re: v }); reSheet(id); } }, n)));
   sheet(h('h2', { tabindex: -1, autofocus: true }, s.re?.name || 'Reconfirm'), kinds, s.asks.map(a => a.p && btn((a.resent ? 'Message Again: ' : 'Message ') + a.p.name, () => writeTo(a.p, t, 're' + a.k), 'soft')), btn('Close', closeSheet, 'plain'));
+}
+// Feedback from several people: a message for each.
+function afterSheet(id) {
+  const t = Data.get(id), sent = marksOf(t, 'msgs');
+  sheet(h('h2', { tabindex: -1, autofocus: true }, 'Ask for Feedback'), Data.guests(t).map(p => btn((sent['a:' + p.id] ? 'Message Again: ' : 'Message ') + p.name, () => writeTo(p, t, 'a:' + p.id), 'soft')), btn('Close', closeSheet, 'plain'));
+}
+// Someone saved as "Ana, Ben" may be two people. You decide, and nothing is split by itself.
+const mixed = t => Data.guests(t).find(p => /[^\s,;]\s*[,;]\s*[^\s,;]/.test(p.name) && !p.one);
+const onePerson = async id => { await Data.save({ id, one: true }); toast('Kept as one person.', 'Undo', () => Data.save({ id, one: false })); };
+function splitSheet(id) {
+  const p = Data.get(id), who = namePicker([p.name], undefined, { label: 'Names', split: true });
+  sheet(h('h2', { tabindex: -1, autofocus: true }, 'Are These Separate People?'), who.el, btn('Save as Separate People', async () => {
+    const names = who.names().map(x => x.name); if (names.length < 2) return toast('Add another name, or tap It’s One Person.'); closeSheet(); const undo = await splitPerson(id, names); toast(`Saved as ${names.length} people.`, 'Undo', undo); render(); }),
+  btn('It’s One Person', () => { closeSheet(); onePerson(id); }, 'soft'), btn('Cancel', closeSheet, 'plain'));
+}
+// The saved person becomes the first name, and the others are added. The appointment stays the same one, so its calendar event does too.
+async function splitPerson(id, names) {
+  const p = Data.get(id), key = Parse.flat(p.name), back = [], ids = []; let kept = false;
+  const tied = Data.list('listing').some(l => [l.source, ...(l.sent || []).map(s => s.to)].some(n => n && Parse.flat(n) === key)) || Data.list('lead').some(x => x.person === id || x.broker === id);
+  const open = Data.list('task').filter(t => t.type === 'viewing' && !t.done && Data.guests(t).some(x => x.id === id));
+  for (const n of names) { let q = person(n);
+    if (!q && !tied && !kept) { kept = true; q = await Data.save({ id, name: n }); back.push(() => Data.save({ id, name: p.name })); }
+    else if (!q) { q = await Data.make('person', { name: n, role: p.role, via: p.via || '', last: Date.now() }); const made = q.id; back.push(() => Data.remove(made)); }
+    ids.push(q.id); }
+  for (const t of open) { const all = [...new Set(Data.guests(t).flatMap(x => x.id === id ? ids : [x.id]))], { person: a, with: b, ok, msgs, told } = t;
+    await Data.save({ id: t.id, person: all[0], with: all, ok: marksOf(t, 'ok'), msgs: marksOf(t, 'msgs'), told: false }); back.push(() => Data.save({ id: t.id, person: a, with: b, ok, msgs, told })); }
+  return async () => { for (const f of back.reverse()) await f(); render(); };
 }
 // A listing with nobody recorded asks who to contact. The answer goes to the listing and to People.
 function addContact(id) {
@@ -402,7 +431,7 @@ function addContact(id) {
 }
 function viewAppt(id) {
   const t = Data.get(id); if (!t || t.type !== 'viewing') return [bar('Appointment'), h('p', { class: 'mut' }, 'This appointment is not here any more.')];
-  const s = stepsOf(t), now = inDays(0), p = t.person && Data.get(t.person), over = t.date < now || !!t.held, wait = s.asks.find(x => !x.on);
+  const s = stepsOf(t), now = inDays(0), gs = Data.guests(t), mix = !t.done && mixed(t), over = t.date < now || !!t.held, wait = s.asks.find(x => !x.on);
   const state = t.done || (over && !s.after) ? 'Done' : over ? 'Waiting for Feedback' : wait ? 'Waiting for ' + wait.wait : s.asks.length ? 'Confirmed' : '';
   const line = (x, on, sub, right) => h('li', { class: on ? x.own ? 'off own' : 'off' : '' }, h('button', { type: 'button', class: 'tick' + (on ? ' on' : ''), 'aria-pressed': String(!!on), 'aria-label': x.name, onclick: () => tickStep(id, x, !on) }, h('i', {}, !!on && ic('check'))), h('button', { type: 'button', class: 'body', tabindex: -1, 'aria-hidden': 'true', onclick: () => tickStep(id, x, !on) }, h('b', {}, x.name), sub && h('small', {}, sub)), right);
   const sendBtn = x => h('button', { type: 'button', class: 'pillbtn', 'aria-label': 'Send to ' + x.p.name, onclick: () => writeTo(x.p, t, x.k) }, 'Send'), on = x => `Confirmed ${low(when(x.on))}`, several = s.ls.length > 1;
@@ -415,17 +444,20 @@ function viewAppt(id) {
   const adder_ = h('li', { class: 'additem' }, h('button', { type: 'button', class: 'tick', 'aria-label': 'Add', onmousedown: e => e.preventDefault(), onclick: add }, ic('plus')), box);
   const cal = !t.cal || t.done || over ? '' : !Data.calWaits(t) ? 'In Google Calendar' : Data.status.calendar === false || Data.status.old ? 'Not in Google Calendar Yet' : Data.status.calError ? 'Not in Google Calendar Yet. ' + Data.status.calError : 'Adding to Google Calendar…', row_ = (icon, a, act) => a && h('li', {}, ic(icon), act ? h('button', { type: 'button', class: 'link', onclick: act }, a) : h('span', {}, a));
   return [bar('Appointment', !t.done && btn('Edit', () => editTask(t), 'small')), state && h('p', { class: 'state_' + (wait && !over ? ' wait' : '') }, state), h('h1', {}, Data.visitName(t)),
-    h('ul', { class: 'about' }, row_('cal', dateOf(t.date).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + (t.time ? ', ' + clock(t.time) : '')), row_('buyer', p?.name, () => go('p-' + p.id)), s.ls.filter(l => !l.deleted).map((l, i) => row_('home', several ? `${i + 1}. ${titled(l)}` : t.meet ? titled(l) : fullType(l) + ', ' + cost(l), () => go('l-' + l.id))), cal && h('li', {}, ic(cal === 'In Google Calendar' ? 'check' : 'more'), h('span', {}, cal), cal.startsWith('Not') && h('button', { type: 'button', class: 'pillbtn', onclick: () => Data.status.calError ? Data.sync() : go('update') }, Data.status.calError ? 'Try Again' : 'Set Up'))),
+    h('ul', { class: 'about' }, row_('cal', dateOf(t.date).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + (t.time ? ', ' + clock(t.time) : '')), gs.map(p => row_('buyer', p.name, () => go('p-' + p.id))), s.ls.filter(l => !l.deleted).map((l, i) => row_('home', several ? `${i + 1}. ${titled(l)}` : t.meet ? titled(l) : fullType(l) + ', ' + cost(l), () => go('l-' + l.id))), cal && h('li', {}, ic(cal === 'In Google Calendar' ? 'check' : 'more'), h('span', {}, cal), cal.startsWith('Not') && h('button', { type: 'button', class: 'pillbtn', onclick: () => Data.status.calError ? Data.sync() : go('update') }, Data.status.calError ? 'Try Again' : 'Set Up'))),
+    mix && h('div', { class: 'warnbox askbox' }, h('div', {}, h('b', {}, 'Is This More Than One Person?'), mix.name), h('div', { class: 'chips wrap' }, h('button', { type: 'button', onclick: () => splitSheet(mix.id) }, 'Separate People'), h('button', { type: 'button', onclick: () => onePerson(mix.id) }, 'One Person'))),
     t.what && h('p', { class: 'notes' }, t.what),
     h('h2', {}, 'Before'), h('ul', { class: 'rows steps_' }, s.asks.map(askLine), s.re && reLine(s.re), s.mine.map(ownLine), !t.done && adder_),
-    s.after && [h('h2', {}, 'After'), h('ul', { class: 'rows steps_' }, line(s.after, t.done, t.done ? '' : `In Today on ${dayText(s.after.day)}`.replace(/on (Today|Tomorrow)$/, (_, d) => d.toLowerCase()).replace('In Today today', 'Today'), !t.done && over && sendBtn(s.after)))],
+    s.after && [h('h2', {}, 'After'), h('ul', { class: 'rows steps_' }, line(s.after, t.done, t.done ? '' : `In Today on ${dayText(s.after.day)}`.replace(/on (Today|Tomorrow)$/, (_, d) => d.toLowerCase()).replace('In Today today', 'Today'), !t.done && over && (s.after.both ? h('button', { type: 'button', class: 'pillbtn', onclick: () => afterSheet(id) }, 'Send') : sendBtn(s.after))))],
     !t.done && !over && t.date === now && h('div', { class: 'foot' }, btn(visit(t) + ' Done', () => endAppt(t)))];
 }
 // The first words of a long note, for a single line in a list.
 const gist = t => Data.gist(t.what);
 // ---- A message for each to-do ----
 // Written from what the app already knows. The place is the village or barangay, never the exact address.
-const first = n => { const w = (n || '').trim().split(/\s+/); return /^(?:tito|tita|sir|ma['’]?am|mam|kuya|ate|atty|engr|arch|dr|mr|mrs|ms|boss|bro|sis)\.?$/i.test(w[0]) ? w.slice(0, 2).join(' ') : w[0]; };
+// "Leo Sample and Mia Sample" is "Leo and Mia". Commas and other marks around a name never reach the message.
+const TITLED = /^(?:(?:tito|tita|sir|ma['’]?am|mam|kuya|ate|atty|engr|arch|dr|dra|mr|mrs|ms|boss|bro|sis)\.?|ma\.)$/i;
+const first = n => and((n || '').replace(/^[^\p{L}\p{N}]+/u, '').split(/[,;:/|(\n]/)[0].split(/\s+(?:and|&|at)\s+/i).slice(0, 2).map(x => { const w = x.trim().split(/\s+/), t = TITLED.test(w[0]); return (t ? w.slice(0, 2).join(' ') : w[0]).replace(t && w.length < 2 ? /[^\p{L}\p{N}.]+$/u : /[^\p{L}\p{N}]+$/u, ''); }).filter(Boolean));
 const spot = l => { const at = l.village || l.brgy || l.city; return `the ${l.type ? kind(l).toLowerCase().replace('&', 'and') : 'property'}${at ? ' in ' + at : ''}`; };
 // "The house and lot in Kapitolyo and the 300 sqm lot in Kapitolyo". The size tells two alike apart, and more than three are only counted.
 function spots(ls) {
@@ -433,16 +465,16 @@ function spots(ls) {
   return and([...new Set(all.map((x, i) => { const size = ls[i].lot || ls[i].floor; return size && all.indexOf(x) !== all.lastIndexOf(x) ? x.replace('the ', `the ${size.toLocaleString('en-US')} sqm `) : x; }))]);
 }
 function draftFor(p, t, k = '') {
-  const visit_ = t?.type === 'viewing' && k ? stepsOf(t) : null, for_ = visit_?.asks.find(x => x.k === k.replace(/^re(?=g:|buyer)/, ''));
+  const visit_ = t?.type === 'viewing' && k ? stepsOf(t) : null, for_ = visit_?.asks.find(x => x.k === k.replace(/^re(?=[gb]:)/, ''));
   const ls = for_?.ls || (t ? visitsOf(t) : []), l = ls[0], lead = t?.lead && Data.get(t.lead), broker = lead ? !!lead.broker : p.role === 'Cobroker', it = l ? spots(ls) : '';
-  const say = () => {
-    if (t?.type === 'viewing' && k !== 'after' && t.date >= inDays(0)) { const d = dayText(t.date), soon = /^(?:Today|Tomorrow)$/.test(d), on = (soon ? low(d) : 'on ' + d) + (t.time ? ' at ' + clock(t.time) : ''), of = it && (t.meet ? ' about ' : ' of ') + it;
+  const after = k === 'after' || k.startsWith('a:'), say = () => {
+    if (t?.type === 'viewing' && !after && t.date >= inDays(0)) { const d = dayText(t.date), soon = /^(?:Today|Tomorrow)$/.test(d), on = (soon ? low(d) : 'on ' + d) + (t.time ? ' at ' + clock(t.time) : ''), of = it && (t.meet ? ' about ' : ' of ') + it;
       // Only the first stop starts at that time. The others are told it is after.
       const later = for_?.ls && visit_.ls[0] !== for_.ls[0] && t.time ? (soon ? low(d) : 'on ' + d) + ', after ' + clock(t.time) : on;
       if (k.startsWith('g:')) return `I have a ${l && !sells(l) ? 'client' : 'buyer'} who would like to view ${it || 'the property'} ${later}. Is that okay with you?`;
       if (k.startsWith('reg:')) return `Just confirming the viewing${of} ${later}. Thank you!`;
-      if (k === 'buyer') return `Our ${low(visit(t).toLowerCase())}${of} is set for ${on.replace(/^on /, '')}. Does that still work for ${broker && !t.meet ? 'your buyer' : 'you'}?`; }
-    if (t?.type === 'viewing' && k !== 'after' && t.date >= inDays(0)) return `Just confirming our ${t.meet ? 'meeting' : 'viewing'}${it && (t.meet ? ' about ' : ' of ') + it} ${/^(?:Today|Tomorrow)$/.test(dayText(t.date)) ? low(dayText(t.date)) : 'on ' + dayText(t.date)}${t.time ? ' at ' + clock(t.time) : ''}. See you there!`;
+      if (k.startsWith('b:')) return `Our ${low(visit(t).toLowerCase())}${of} is set for ${on.replace(/^on /, '')}. Does that still work for ${broker && !t.meet ? 'your buyer' : 'you'}?`; }
+    if (t?.type === 'viewing' && !after && t.date >= inDays(0)) return `Just confirming our ${t.meet ? 'meeting' : 'viewing'}${it && (t.meet ? ' about ' : ' of ') + it} ${/^(?:Today|Tomorrow)$/.test(dayText(t.date)) ? low(dayText(t.date)) : 'on ' + dayText(t.date)}${t.time ? ' at ' + clock(t.time) : ''}. See you there!`;
     if (t?.meet) return 'Thank you for your time at our meeting. If you have any questions, just message me.';
     if (t?.type === 'viewing' || /how the viewing went/i.test(t?.what || '')) return broker ? `Thank you for the viewing${it && ' of ' + it}. How did your buyer find ${ls.length > 1 ? 'them' : 'it'}?` : `Thank you for viewing ${it || 'the property'}. How did you find ${ls.length > 1 ? 'them' : 'it'}?`;
     if (lead?.stage === 'Offered') return `I am following up on ${broker ? 'your buyer’s' : 'your'} offer for ${it}. Is there any update?`;
@@ -455,13 +487,13 @@ function draftFor(p, t, k = '') {
     if (p.role === 'Owner') return 'I am checking in about your property. Is it still available, and is the price still the same?';
     return 'I hope you are well. If you or anyone you know needs help with a property, just message me.';
   };
-  return `Hi ${first(p.name)}, good day! ${say()}`;
+  return `Hi${first(p.name) ? ' ' + first(p.name) : ''}, good day! ${say()}`;
 }
 // Opens a to-do that needs a message. You read it, change it if you like, and send it yourself.
 function writeTo(p, t, k = '') {
   const box = h('textarea', { rows: 4, class: 'note-msg', 'aria-label': 'Message' }), viewing = t?.type === 'viewing', lead = t?.lead && Data.get(t.lead), name = viewing ? 'Appointment' : 'Reminder'; box.value = draftFor(p, t, k === 're' ? 're' + stepsOf(t).asks[0].k : k);
   const fit = !t && p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l)) : [], then = f => () => { closeSheet(); f(); };
-  const sent = async () => { closeSheet(); if (t?.part) return doneOne(t.part, p.id); if (viewing && k !== 'after') { await Data.save({ id: t.id }, o => { const re = /^re(?=g:|buyer|$)/.test(k) ? 're' : '', x = stepsOf(o).asks.find(x => k === 're' ? true : re + x.k === k); return { msgs: { ...marksOf(o, 'msgs'), ...Object.fromEntries(keysOf(x || { k: 'buyer' }, re).map(y => [y, Date.now()])) } }; }); await Data.save({ id: p.id, last: Date.now() }); return; } if (t) return finish(Data.get(t.id)); await Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: 'Checked in.' }] })); };
+  const sent = async () => { closeSheet(); if (t?.part) return doneOne(t.part, p.id); if (viewing && k !== 'after') { await Data.save({ id: t.id }, o => { const re = /^re(?=[gb]:|$)/.test(k) ? 're' : '', x = stepsOf(o).asks.find(x => k === 're' ? true : re + x.k === k); return { msgs: { ...marksOf(o, 'msgs'), ...Object.fromEntries((x ? keysOf(x, re) : [k]).map(y => [y, Date.now()])) } }; }); await Data.save({ id: p.id, last: Date.now() }); return; } if (t) return finish(Data.get(t.id)); await Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: 'Checked in.' }] })); };
   const copy = btn('Copy text', async () => { try { await navigator.clipboard.writeText(box.value); } catch { box.select(); return toast('Press and hold the message to copy it.'); } await sent(); toast('Copied. Paste it in your chat.'); }, navigator.share ? 'soft' : 'main', 'copy');
   const share = navigator.share && btn('Share', async () => { try { await navigator.share({ text: box.value }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work here. Use Copy Text.'); return; } await sent(); }, 'main', 'send');
   const about = t && taskItem(t), page = viewing && location.hash === '#ap-' + t.id;
@@ -712,10 +744,10 @@ async function finish(t) {
   if (t.hold) return holdSheet(t.listing);
   if (t.fill) { await Data.save({ id: t.id, done: Date.now() }); return toast('Done. I will not ask again.', 'Undo', () => Data.save({ id: t.id, done: 0 })); }
   await Data.save({ id: t.id, done: Date.now() }); if (t.ask && Data.get(t.listing)) await Data.save({ id: t.listing, noAsk: true });
-  const p = t.person && Data.get(t.person);
-  for (const x of p ? [p] : folks(t)) await Data.save({ id: x.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: (t.type === 'viewing' ? visit(t) + ': ' : 'Followed up: ') + (gist(t) || 'done') }] }));
-  const lead = t.lead && Data.get(t.lead), next = n => async () => { closeSheet(); await Data.make('task', { type: 'followup', ...(lead ? { lead: lead.id } : {}), ask: t.ask, person: t.person, ...(t.people ? { people: folks(t).map(x => x.id), groups: t.groups } : {}), listing: t.listing, ...(t.listings?.length > 1 ? { listings: t.listings } : {}), what: t.meet ? 'Follow up on our meeting.' : t.type === 'viewing' ? 'Ask how the viewing went.' : t.what, date: inDays(n) }); toast(remindText(inDays(n))); };
-  sheet(h('h2', {}, t.type === 'viewing' ? visit(t) + ' Done. Remind You to Follow Up?' : 'Done. Remind You Again?'), p && h('p', { class: 'mut' }, lead ? [p.name, titled(Data.get(lead.listing))].join('. ') : p.name),
+  const gs = t.type === 'viewing' ? Data.guests(t) : [], p = gs.length > 1 ? null : gs[0] || (t.person && Data.get(t.person));
+  for (const x of p ? [p] : gs.length ? gs : folks(t)) await Data.save({ id: x.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: (t.type === 'viewing' ? visit(t) + ': ' : 'Followed up: ') + (gist(t) || 'done') }] }));
+  const lead = t.lead && Data.get(t.lead), next = n => async () => { closeSheet(); await Data.make('task', { type: 'followup', ...(lead ? { lead: lead.id } : {}), ask: t.ask, person: gs.length > 1 ? '' : p?.id || t.person, ...(gs.length > 1 ? { people: gs.map(x => x.id) } : t.people ? { people: folks(t).map(x => x.id), groups: t.groups } : {}), listing: t.listing, ...(t.listings?.length > 1 ? { listings: t.listings } : {}), what: t.meet ? 'Follow up on our meeting.' : t.type === 'viewing' ? 'Ask how the viewing went.' : t.what, date: inDays(n) }); toast(remindText(inDays(n))); };
+  sheet(h('h2', {}, t.type === 'viewing' ? visit(t) + ' Done. Remind You to Follow Up?' : 'Done. Remind You Again?'), (p || gs.length > 1) && h('p', { class: 'mut' }, lead ? [p.name, titled(Data.get(lead.listing))].join('. ') : p ? p.name : and(gs.map(x => x.name))),
     lead && [h('h3', {}, 'Stage'), stageChips(lead), h('h3', {}, 'Remind Me Again')],
     h('div', { class: 'choices' }, [['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7], ['Next month', 30]].map(([n, d]) => btn(n, next(d), 'soft'))),
     btn('No, All Done', closeSheet, 'plain'),
@@ -725,7 +757,7 @@ async function finish(t) {
 function editTask(t = {}) {
   const viewing = t.type === 'viewing', name = viewing ? 'Appointment' : 'Reminder'; let meet = !!t.meet;
   const what = viewing ? h('textarea', { rows: 3, class: 'long', value: t.what || '' }) : h('input', { type: 'text', value: t.what || '', autocomplete: 'off', placeholder: 'Ask if the price is final' });
-  const who = h('input', { type: 'text', value: t.person ? Data.get(t.person)?.name || '' : '', 'data-people': 'on', autocomplete: 'off', placeholder: 'Name' });
+  const who = viewing ? namePicker(Data.guests(t), undefined, { label: 'Who Is Viewing' }) : h('input', { type: 'text', value: t.person ? Data.get(t.person)?.name || '' : '', 'data-people': 'on', autocomplete: 'off', placeholder: 'Name' });
   const date = h('input', { type: 'date', value: t.date || inDays(0) }), time = h('input', { type: 'time', value: t.time || '' }); let on = t.date || inDays(1);
   const l = choose(listings().filter(x => listed(x) || x.id === t.listing).map(x => [x.id, titled(x) + ', ' + cost(x)]), t.listing, viewing ? 'Choose' : 'None');
   // An appointment can have several listings, in the order you will visit them.
@@ -737,8 +769,8 @@ function editTask(t = {}) {
   const part = h('div', {}), kinds = h('div', { class: 'chips wrap' }), draw = () => {
     kinds.replaceChildren(...['Viewing', 'Meeting'].map((n, i) => h('button', { type: 'button', 'aria-pressed': String(meet === !!i), onclick: () => { meet = !!i; draw(); } }, n)));
     drawPicks(); l.setAttribute('aria-label', meet ? 'Listing (Optional)' : 'Which Listing'); picks.replaceChildren(h('span', {}, meet ? 'Listings (Optional)' : 'Which Listings'), rows, l);
-    const place = picks, name = field(meet ? 'Who You Are Meeting' : 'Who Is Viewing', who), when = h('div', { class: 'pair' }, field('Date', date), field('Time', time)), note = field('Notes', what);
-    part.replaceChildren(...(meet ? [name, when, note, place] : [place, name, when, note])); };
+    const place = picks, name = who.el, when = h('div', { class: 'pair' }, field('Date', date), field('Time', time)), note = field('Notes', what);
+    who.label(meet ? 'Who You Are Meeting' : 'Who Is Viewing'); part.replaceChildren(...(meet ? [name, when, note, place] : [place, name, when, note])); };
   const cal = h('input', { type: 'checkbox', checked: t.cal !== false });
   if (viewing) draw();
   sheet(h('h2', { tabindex: -1, autofocus: true }, (t.id ? 'Edit ' : 'New ') + name),
@@ -746,16 +778,17 @@ function editTask(t = {}) {
       : [field('What to Remember', what), h('h3', {}, 'When'), dayChips(on, v => { on = v; }, [['Today', 0], ['Tomorrow', 1], ['In 3 Days', 3], ['Next Week', 7]]).el, field('Person (Optional)', who), field('Listing (Optional)', l)],
     btn('Save ' + name, async () => {
       const day = viewing ? date.value : on; if (!day) return toast('Pick a date first.');
-      if (!(who.value.trim() || what.value.trim() || l.value || ids.length)) return toast(viewing ? meet ? 'Add who you are meeting first.' : 'Pick a listing or add a name first.' : 'Type what to remember first.');
-      const p = await personFor(who.value, meet ? 'Other' : 'Buyer');
-      const o = { type: t.type || 'followup', ...(viewing ? { meet, cal: cal.checked } : {}), person: p?.id || '', what: what.value.trim(), date: day, time: viewing ? time.value : '', listing: viewing ? ids[0] || '' : l.value, ...(viewing ? { listings: ids } : {}) };
+      const names = viewing ? who.names().map(x => x.name) : [who.value.trim()].filter(Boolean);
+      if (!(names.length || what.value.trim() || l.value || ids.length)) return toast(viewing ? meet ? 'Add who you are meeting first.' : 'Pick a listing or add a name first.' : 'Type what to remember first.');
+      const gs = []; for (const n of names) { const x = await personFor(n, meet ? 'Other' : 'Buyer'); if (x && !gs.some(y => y.id === x.id)) gs.push(x); } const p = gs[0], gids = gs.map(x => x.id);
+      const o = { type: t.type || 'followup', ...(viewing ? { meet, cal: cal.checked, with: gids.length > 1 ? gids : [] } : {}), person: p?.id || '', what: what.value.trim(), date: day, time: viewing ? time.value : '', listing: viewing ? ids[0] || '' : l.value, ...(viewing ? { listings: ids } : {}) };
       // A new day or time has to be confirmed again. A new person or a listing taken out only undoes their own confirmation.
-      const was = t.id && viewing && Data.get(t.id), moved = was && (was.date !== day || (was.time || '') !== o.time), newWho = was && was.person !== o.person;
-      if (was) { const clean = x => Object.fromEntries(Object.entries(x).filter(([k]) => !moved && !(newWho && /buyer$/.test(k)) && !(/^(?:re)?l:/.test(k) && !ids.includes(k.split(':')[1])))); Object.assign(o, { ok: clean(marksOf(was, 'ok')), msgs: clean(marksOf(was, 'msgs')), told: false, ...(moved ? { held: 0 } : {}) }); }
+      const was = t.id && viewing && Data.get(t.id), moved = was && (was.date !== day || (was.time || '') !== o.time);
+      if (was) { const clean = x => Object.fromEntries(Object.entries(x).filter(([k]) => !moved && !(/^(?:(?:re)?b|a):/.test(k) && !gids.includes(k.split(':')[1])) && !(/^(?:re)?l:/.test(k) && !ids.includes(k.split(':')[1])))); Object.assign(o, { ok: clean(marksOf(was, 'ok')), msgs: clean(marksOf(was, 'msgs')), told: false, ...(moved ? { held: 0 } : {}) }); }
       const again = moved && Object.values(marksOf(was, 'ok')).some(Boolean);
       closeSheet(); const kept = t.id ? await Data.save({ id: t.id, ...o }) : await Data.make('task', o); if (viewing && !t.id) go('ap-' + kept.id);
       // A viewing moves an interested buyer of that listing one stage up.
-      if (viewing && !meet && p) for (const id of ids) { const of = leadsOf(x => x.listing === id && (x.person === p.id || x.broker === p.id)); if (of.length === 1 && of[0].stage === 'Interested') await setStage(of[0].id, 'Viewing'); }
+      if (viewing && !meet) for (const p of gs) for (const id of ids) { const of = leadsOf(x => x.listing === id && (x.person === p.id || x.broker === p.id)); if (of.length === 1 && of[0].stage === 'Interested') await setStage(of[0].id, 'Viewing'); }
       if (viewing && o.cal && (Data.status.calendar === false || Data.status.old)) return toast(`${name} saved. Google Calendar needs a one-time setup.`, 'Set Up', () => go('update'));
       if (again) return toast('Saved. The schedule changed, so please confirm it again.');
       toast(viewing ? `${name} saved for ${low(dayText(day))}${o.time ? ' at ' + clock(o.time) : ''}.` : remindText(day));
@@ -766,25 +799,28 @@ function editTask(t = {}) {
 // Nothing is noted unless there is a name. Saved people and groups fill in by themselves.
 const SENT_AS = { Buyer: 'Buyer', Broker: 'Cobroker' };
 function groupsSent() { const m = new Map(); for (const l of Data.list('listing')) for (const s of l.sent || []) if (s.kind === 'Group' && s.to) m.set(Parse.flat(s.to), { name: s.to, role: 'Group', via: s.via }); return [...m.values()]; }
-function namePicker(names = [], changed = () => {}) {
+// With a label it is a plain list of people, as in an appointment: no groups, and nothing to choose about each one.
+function namePicker(names = [], changed = () => {}, plain = null) {
   const list = [], box = h('ul', { class: 'rows tolist', hidden: true }), flat = Parse.flat; let at = null;
-  const input = h('input', { type: 'text', 'data-people': 'many', autocomplete: 'off', enterkeyhint: 'done', placeholder: 'Name or group' });
+  const couple = n => { const two = n.split(/\s+(?:and|&)\s+/i); return two.length === 2 && two; }, input = h('input', { type: 'text', 'data-people': plain ? 'open' : 'many', autocomplete: 'off', enterkeyhint: 'done', placeholder: plain ? 'Name' : 'Name or group' });
   const kindOf = x => x.role && x.role !== 'Other' ? x.role : x.kind;
-  const add = text => { for (const n of text.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean)) { if (list.some(x => flat(x.name) === flat(n))) continue; const p = person(n), g = !p && groupsSent().find(x => flat(x.name) === flat(n)), like = list.findLast(x => !x.saved && x.kind !== 'Group'), x = { name: p?.name || g?.name || n, saved: !!(p || g), role: p?.role, kind: g ? 'Group' : p ? undefined : like?.kind, via: (p || g ? (p || g).via : like?.via) || '' }; list.push(x); at = kindOf(x) && x.via && x.saved ? null : x; } };
+  const add = text => { for (const n of (text.name ? [text.name] : text.split(/[,;\n]+/)).map(x => x.trim()).filter(Boolean)) { if (list.some(x => flat(x.name) === flat(n))) continue; const p = person(n), g = !p && !plain && groupsSent().find(x => flat(x.name) === flat(n)), like = list.findLast(x => !x.saved && x.kind !== 'Group'), x = { name: p?.name || g?.name || n, saved: !!(p || g), role: p?.role, kind: g ? 'Group' : p ? undefined : like?.kind, via: (p || g ? (p || g).via : like?.via) || '' }; list.push(x); at = kindOf(x) && x.via && x.saved ? null : x; } };
   const take = () => { clearTimeout(soon); const t = input.value; input.value = ''; add(t); draw(); };
   // One answer also fills the other new names that have none yet.
   const set = (x, k, v) => { x[k] = v; if (!x.saved && x.kind !== 'Group') for (const y of list) if (!y.saved && !y[k]) y[k] = v; draw(); };
-  const draw = () => { changed(list.length > 0 || !!input.value.trim()); box.hidden = !list.length; input.placeholder = list.length ? 'Add another name' : 'Name or group';
-    box.replaceChildren(...list.map(x => { const same = x === at && !x.saved && x.kind !== 'Group' ? alike(x.name).filter(p => !list.some(y => flat(y.name) === flat(p.name))) : [], where = x === at && choose(VIAS, x.via, 'Where'); if (where) { where.setAttribute('aria-label', 'Where You Send It'); where.onchange = () => set(x, 'via', where.value); }
-      return h('li', {}, h('div', { class: 'toname' }, h('button', { type: 'button', class: 'body', 'aria-expanded': String(x === at), onclick: () => { at = x === at ? null : x; draw(); } }, h('b', {}, x.name), h('small', {}, [kindOf(x) === 'Cobroker' ? 'Broker' : kindOf(x), x.via].filter(Boolean).join(', '))), h('button', { type: 'button', class: 'small', 'aria-label': 'Remove ' + x.name, onclick: () => { list.splice(list.indexOf(x), 1); if (at === x) at = null; draw(); } }, '×')),
-        x === at && h('div', { class: 'tomore' }, !(x.role && x.role !== 'Other') && h('div', { class: 'chips' }, ['Buyer', 'Broker', 'Group'].filter(k => !(x.role && k === 'Group')).map(k => h('button', { type: 'button', 'aria-pressed': String(x.kind === k), onclick: () => set(x, 'kind', k) }, k))), where, same.map(p => btn(`Same as ${p.name}`, () => { list.splice(list.indexOf(x), 1); at = null; add(p.name); draw(); }, 'plain')))); })); };
+  const draw = () => { changed(list.length > 0 || !!input.value.trim()); box.hidden = !list.length; input.placeholder = list.length ? 'Add another name' : plain ? 'Name' : 'Name or group';
+    box.replaceChildren(...list.map(x => { const same = x === at && !x.saved && x.kind !== 'Group' ? alike(x.name).filter(p => !list.some(y => flat(y.name) === flat(p.name))) : [], where = !plain && x === at && choose(VIAS, x.via, 'Where'); if (where) { where.setAttribute('aria-label', 'Where You Send It'); where.onchange = () => set(x, 'via', where.value); }
+      return h('li', {}, h('div', { class: 'toname' }, h('button', { type: 'button', class: 'body', 'aria-expanded': plain ? null : String(x === at), onclick: () => { if (plain) return; at = x === at ? null : x; draw(); } }, h('b', {}, x.name), h('small', {}, plain && !x.saved ? 'New' : plain ? '' : [kindOf(x) === 'Cobroker' ? 'Broker' : kindOf(x), x.via].filter(Boolean).join(', '))), h('button', { type: 'button', class: 'small', 'aria-label': 'Remove ' + x.name, onclick: () => { list.splice(list.indexOf(x), 1); if (at === x) at = null; draw(); } }, '×')),
+        plain?.split && couple(x.name) && h('div', { class: 'tomore' }, btn('Split Into Two', () => { const two = couple(x.name); list.splice(list.indexOf(x), 1); at = null; for (const n of two) add(n); draw(); }, 'plain')),
+        x === at && (!plain || same.length > 0) && h('div', { class: 'tomore' }, !plain && !(x.role && x.role !== 'Other') && h('div', { class: 'chips' }, ['Buyer', 'Broker', 'Group'].filter(k => !(x.role && k === 'Group')).map(k => h('button', { type: 'button', 'aria-pressed': String(x.kind === k), onclick: () => set(x, 'kind', k) }, k))), where, same.map(p => btn(`Same as ${p.name}`, () => { list.splice(list.indexOf(x), 1); at = null; add(p.name); draw(); }, 'plain')))); })); };
   let soon; input.addEventListener('person', e => { input.value = e.detail.name; take(); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && input.value.trim()) { e.preventDefault(); suggest.hide(); take(); } });
   input.addEventListener('input', () => { if (/[,;\n]/.test(input.value)) { const i = Math.max(...[',', ';', '\n'].map(c => input.value.lastIndexOf(c))), rest = input.value.slice(i + 1); add(input.value.slice(0, i)); input.value = rest.trimStart(); draw(); } else changed(list.length > 0 || !!input.value.trim()); });
   // Waits a moment, so the button you are tapping does not move away.
   input.addEventListener('blur', () => { soon = setTimeout(() => { if (input.isConnected && input.value.trim()) take(); }, 400); });
   for (const n of names) add(n); draw();
-  return { el: h('div', { class: 'sendto' }, field('Sending To (Optional)', input), box), names: () => { if (input.value.trim()) take(); return list.map(x => ({ name: x.name, kind: kindOf(x) === 'Cobroker' ? 'Broker' : kindOf(x), via: x.via })); } };
+  const top_ = field(plain?.label || 'Sending To (Optional)', input);
+  return { el: h('div', { class: 'sendto' }, top_, box), label: x => { top_.firstChild.textContent = x; }, names: () => { if (input.value.trim()) take(); return list.map(x => ({ name: x.name, kind: kindOf(x) === 'Cobroker' ? 'Broker' : kindOf(x), via: x.via })); } };
 }
 // Notes who got it on each listing, adds new people, and makes one follow-up and one reminder for the whole send.
 async function noteSent(ls, names, { parts = [], follow, at = Date.now() }) {
@@ -820,7 +856,7 @@ function sentTo(l) {
     show.length < all.length && btn(`Show All ${all.length}`, () => { allSent = l.id; render(); }, 'plain'), more];
 }
 function quiet() {
-  const busy = new Set(tasks().flatMap(t => [t.person, ...(t.people || [])]));
+  const busy = new Set(tasks().flatMap(t => [t.person, ...(t.people || []), ...(t.with || [])]));
   return Data.list('person').filter(p => !busy.has(p.id) && ['Buyer', 'Past client', 'Owner'].includes(p.role) && Date.now() - (p.last || p.created) > (p.role === 'Past client' ? 90 : 21) * DAY).sort((a, b) => (a.last || a.created) - (b.last || b.created)).slice(0, 3);
 }
 // Every active listing with something important missing, also the ones saved before follow-ups existed. A listing you already asked about waits until its date.
@@ -1571,7 +1607,7 @@ function peopleRows(q) {
 function viewPerson(id) {
   const p = Data.get(id);
   if (!p) return [bar('Person'), h('p', { class: 'mut' }, 'This person is not here any more.')];
-  const leads = leadsOf(x => x.person === id || x.broker === id), mine = tasks().filter(t => (t.person === id || t.people?.includes(id)) && !t.lead), sent = listings().flatMap(l => (l.sent || []).filter(s => Parse.flat(s.to) === Parse.flat(p.name)).map(s => [titled(l), stamp(s.at), s.at])).sort((a, b) => b[2] - a[2]);
+  const leads = leadsOf(x => x.person === id || x.broker === id), mine = tasks().filter(t => (t.person === id || t.people?.includes(id) || t.with?.includes(id)) && !t.lead), sent = listings().flatMap(l => (l.sent || []).filter(s => Parse.flat(s.to) === Parse.flat(p.name)).map(s => [titled(l), stamp(s.at), s.at])).sort((a, b) => b[2] - a[2]);
   const fit = p.role === 'Buyer' ? listings().filter(l => Parse.fits(p.wants || {}, l) && !leads.some(x => x.listing === l.id)) : [], tel = (p.phone || '').replace(/[^\d+]/g, '');
   return [bar('', btn('Edit', () => go('pe-' + id), 'small')), h('h1', {}, p.name), h('p', { class: 'lead' }, p.role), facts([['Wants', wantText(p.wants)], ['Phone', tel && h('a', { href: 'tel:' + tel }, p.phone)], ['Where you talk', p.via], ['Last contact', when(p.last || p.created)]]),
     leads.length > 0 && [h('h2', {}, p.role === 'Cobroker' ? 'Listings Their Buyers Want' : 'Listings They Want'), h('ul', { class: 'rows' }, leads.map(x => leadRow(x, id)))],
@@ -1612,10 +1648,11 @@ function describe(u) {
 async function apply(u) {
   if (u.do === 'listing' && u.field === 'status') return setStatus(u.listing, u.value);
   if (u.do === 'listing') return Data.save({ id: u.listing }, o => ({ [u.field]: u.field === 'remarks' && o.remarks ? o.remarks + '. ' + u.value : u.value }));
-  const p = await personFor(u.who, 'Buyer');
+  const gs = []; if (u.do === 'viewing' && !person(u.who)) for (const n of (u.who || '').split(/[,;]+/)) { const x = await personFor(n, u.meet ? 'Other' : 'Buyer'); if (x && !gs.includes(x.id)) gs.push(x.id); }
+  const p = gs.length ? { id: gs[0] } : await personFor(u.who, 'Buyer');
   if (u.do === 'log') return Data.save({ id: p.id, last: Date.now() }, o => ({ log: [...(o.log || []), { at: Date.now(), text: u.text }] }));
   if (u.do === 'wants') return Data.save({ id: p.id }, o => ({ wants: { ...o.wants, ...Object.fromEntries(Object.entries({ types: u.types.length ? u.types : undefined, rent: u.rent, areas: u.areas, max: u.max, minLot: u.minLot, text: u.text }).filter(x => x[1])) } }));
-  return Data.make('task', { type: u.do, ...(u.do === 'viewing' ? { meet: !!u.meet, cal: true } : {}), person: p?.id || '', listing: u.listing || '', what: u.what, date: u.date, time: u.time || '' });
+  return Data.make('task', { type: u.do, ...(u.do === 'viewing' ? { meet: !!u.meet, cal: true, with: gs.length > 1 ? gs : [] } : {}), person: p?.id || '', listing: u.listing || '', what: u.what, date: u.date, time: u.time || '' });
 }
 // The note box lives in Today. It is built once, so what you typed and the suggestions stay while the rest of the page changes.
 let noteBox = null;
