@@ -9,14 +9,14 @@ module.exports = function google({ version = 2 } = {}) {
     ContentService: { MimeType: { JSON: 1 }, createTextOutput: t => ({ t, setMimeType() { return this; } }) } });
   const load = src => vm.runInContext('{' + src.replace(/^const /gm, 'var ').replace(/^function (\w+)/gm, 'globalThis.$1 = function $1') + '}', g);
   const source = fs.readFileSync(__dirname + '/../docs/script/Code.gs', 'utf8'), old = s => s.replace(/.*q\.action === 'token'.*\n/, '');
-  const G = { files, calls, mode: 'ok', lose: 0, version, load: s => load(G.version === 1 ? old(s) : s), source, photos: () => files.filter(f => f.appProperties?.photo), records: () => { const f = files.find(f => f.appProperties?.kind === 'records'); return f && JSON.parse(f.bytes).records; } };
+  const G = { photosAre: n => Array(n).fill('unsure'), files, calls, mode: 'ok', lose: 0, version, load: s => load(G.version === 1 ? old(s) : s), source, photos: () => files.filter(f => f.appProperties?.photo), records: () => { const f = files.find(f => f.appProperties?.kind === 'records'); return f && JSON.parse(f.bytes).records; } };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
   G.route = async rt => {
     const q = rt.request(), u = new URL(q.url()), m = q.method(); if (G.mode === 'down') return rt.abort();
     const say = (o, status = 200) => rt.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: Buffer.isBuffer(o) ? o : JSON.stringify(o) });
     if (m === 'OPTIONS') return rt.fulfill({ status: 204, headers: cors });
     if (u.hostname === 'script.google.com') { const b = q.postData(); calls.push('script:' + JSON.parse(b).action); return rt.fulfill({ headers: cors, contentType: 'application/json', body: g.doPost({ postData: { contents: b } }).t }); }
-    if (u.hostname === 'generativelanguage.googleapis.com') { calls.push('ai'); G.prompt = q.postDataJSON().contents[0].parts[0].text; if (G.wait) await G.wait; if (G.down) return rt.fulfill({ status: G.down, body: '{}' }); return say({ candidates: [{ content: { parts: [{ text: JSON.stringify(/^Read this property/.test(G.prompt) ? (G.listing ? G.listing(G.prompt) : {}) : /^This is a screenshot/.test(G.prompt) ? G.chat() : /^These/.test(G.prompt) ? { kinds: G.kinds(q.postDataJSON().contents[0].parts.length - 1) } : { updates: G.answer(G.prompt) }) }] } }] }); }
+    if (u.hostname === 'generativelanguage.googleapis.com') { calls.push('ai'); G.prompt = q.postDataJSON().contents[0].parts[0].text; if (G.wait) await G.wait; if (G.down) return rt.fulfill({ status: G.down, body: '{}' }); return say({ candidates: [{ content: { parts: [{ text: JSON.stringify(/^Read this property/.test(G.prompt) ? (G.listing ? G.listing(G.prompt) : {}) : /^This is a screenshot/.test(G.prompt) ? G.chat() : /^Check these/.test(G.prompt) ? { photos: G.photosAre(q.postDataJSON().contents[0].parts.length - 1) } : /^These/.test(G.prompt) ? { kinds: G.kinds(q.postDataJSON().contents[0].parts.length - 1) } : { updates: G.answer(G.prompt) }) }] } }] }); }
     if (q.headers().authorization !== 'Bearer TOKEN2') return say({}, 401);
     calls.push(m + ' ' + u.pathname);
     if (u.pathname.endsWith('/generateIds')) return say({ ids: Array.from({ length: 50 }, () => 'g' + ++n) });
