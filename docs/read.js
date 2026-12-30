@@ -96,6 +96,7 @@ const Reader = (() => {
     ['Tax Declaration', /tax declaration|declaration of real|assessor|assessed value|assessment level|property (?:identification|index) n/gi],
     ['Tax Receipt', /official receipt|treasurer|real property tax receipt|tax clearance/gi],
     ['Lot Plan', /geodetic|vicinity map|lot plan|location plan|as surveyed|subdivision plan of/gi],
+    ['Subdivision Map', /subdivision map|village map|site development plan|(?:subdivision|homeowners|village)[^.]{0,30} map/gi],
   ];
   function paper(text) {
     const hits = PAPERS.map(([k, re]) => [k, new Set((text.toLowerCase().match(re) || [])).size]).sort((a, b) => b[1] - a[1]);
@@ -119,7 +120,7 @@ const Reader = (() => {
       }
     }
     // A map of the lots, with its block numbers.
-    if (!kind && /\b(?:blk|block)\b/i.test(r.text)) kind = 'Lot Plan';
+    if (!kind) { const n = (r.text.match(/\b(?:blk|block)\b/gi) || []).length; if (n) kind = n > 2 ? 'Subdivision Map' : 'Lot Plan'; }
     return { kind: kind || 'Other', sure: !!kind };
   }
   // One picture at a time. The reader is put away after a minute without work.

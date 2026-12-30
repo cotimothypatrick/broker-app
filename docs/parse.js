@@ -25,6 +25,26 @@ const Parse = (() => {
   function pick(t, list) { for (const re of list) { const m = t.match(re); if (m) { const v = num(m[1]); if (v > 0) return v; } } }
 
   // "929-D Sample St" and "Unit D, 929 Sample St" are the same place.
+  // The house number is kept apart from the street, so "Road 3", "24th Ave." and "10 de Octubre St." stay whole.
+  function apart(address = '') {
+    const m = address.match(/^\s*(?:no\.?\s*)?#?\s*(\d{1,5}[a-z]?(?:\s*[-\/&]\s*(?:\d{1,5}[a-z]?|[a-z]\d?)(?=[\s,]))*)[\s,]+(?!de\s)(?=\S*[a-zñ0-9])(.+)$/i);
+    if (m) return { house: m[1].replace(/\s+/g, ''), address: m[2].trim() };
+    const n = address.match(/^\s*(?:no\.?\s*)?#?\s*(\d{1,5}[a-z]?)\s*$/i); return n ? { house: n[1], address: '' } : { address: address.trim() };
+  }
+  const whole = l => [l.house, l.address].filter(Boolean).join(' ');
+  // Listings saved before had the number inside the street.
+  const numbered_ = l => !!l.house || (!(l.v >= 6) && /\d/.test((l.address || '').replace(/\b\d{1,3}(?:st|nd|rd|th)\b/gi, '')));
+  // An old house that comes with the land and adds nothing to the price.
+  const STRUCTURES = ['Old house included, price is for the land only', 'Old house for demolition, price is for the land only', 'Vacant lot'];
+  const OLD = /\b(?:old|existing|dilapidated)\b[^.]{0,24}\b(?:house|structure|bungalow|building|home)\b|\b(?:house|structure|bungalow|building)\b[^.]{0,24}\b(?:demoli\w+|tear(?:ing)?[- ]?down|torn down)|\bfor demolition\b|\btear[- ]?down\b/i;
+  function structure(o) {
+    if (o.type !== 'Lot' || o.structure) return { ...o }; const out = { ...o };
+    for (const k of ['other', 'condition']) { const all = cutUp(o[k]), hit = all.filter(x => OLD.test(x) && !/\bno (?:old|existing)\b/i.test(x)); if (!hit.length) continue;
+      if (out.structure !== STRUCTURES[1]) out.structure = STRUCTURES[hit.some(x => /demoli|tear|torn/i.test(x)) ? 1 : 0]; const left = all.filter(x => !hit.includes(x) || x.split(/\s+/).length > 6); if (left.length < all.length) out[k] = left.join('. ') || undefined; }
+    return out;
+  }
+  // What a message says, the way a listing is saved.
+  const stored = (o, raw = '') => { const x = structure(o); if (x.type === 'Lot' && !x.structure && /\bvacant lot\b|\bbakanteng lote\b/i.test(raw)) x.structure = STRUCTURES[2]; return x.address && !x.house ? { ...x, ...apart(x.address) } : x; };
   function split(address = '') {
     let m = address.match(/^\s*unit\s*#?\s*([\w-]+)\s*,?\s+(?=\S)(.*)$/i);
     if (m) return { unit: 'Unit ' + m[1].toUpperCase(), address: m[2].trim() };
@@ -33,7 +53,7 @@ const Parse = (() => {
   }
   const STREET = '(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|extension|ext)\\b\\.?';
 
-  // "Block 4, Lot 15" says where a lot is, not how big it is.
+  // "Block 9, Lot 27" says where a lot is, not how big it is.
   const NO = '\\.?\\s*(?:no\\.?|#)?\\s*(\\d{1,3}(?:-?[a-z])?)\\b(?!\\s*(?:sq|m2|m²|[,.]\\d))', BLOCK = new RegExp(`\\b(?:block|blk|b)${NO}\\s*[,/&-]?\\s*(?:and\\s+)?(?:lot|l)${NO}|\\b(?:lot|l)${NO}\\s*[,/&-]?\\s*(?:and\\s+)?(?:block|blk|b)${NO}`, 'i');
   const blockOf = s => { const m = (s || '').match(BLOCK); return m ? `Block ${(m[1] || m[4]).toUpperCase()}, Lot ${(m[2] || m[3]).toUpperCase()}` : ''; };
   // A street without a house number, at the start of a line or after a comma.
@@ -247,11 +267,12 @@ const Parse = (() => {
   const near = (a, b, k) => a && b && Math.abs(a - b) <= Math.max(a, b) * k;
   // Says why it may be the same property, or returns nothing.
   function same(a, b) {
-    const A = split(a.address), B = split(b.address), ah = place.isAH(a.brgy) || place.isAH(b.brgy), ua = flat(a.unit || A.unit), ub = flat(b.unit || B.unit), block = x => flat(x.block || blockOf(x.address)), street = x => flat((ah ? place.street(x.address) : x.address || '').replace(BLOCK, '').split(',').map(y => y.trim()).filter(Boolean)[0]).replace(/ (?:street|st|avenue|ave|road|rd|drive|dr|lane|ln)$/, ''), road = x => street(x).replace(/^\d+[a-z]? /, ''), numbered = x => /\d/.test(street(x));
+    const own = x => ({ ...x, num: numbered_(x), address: whole(x) }); a = own(a); b = own(b);
+    const A = split(a.address), B = split(b.address), ah = place.isAH(a.brgy) || place.isAH(b.brgy), ua = flat(a.unit || A.unit), ub = flat(b.unit || B.unit), block = x => flat(x.block || blockOf(x.address)), street = x => flat((ah ? place.street(x.address) : x.address || '').replace(BLOCK, '').split(',').map(y => y.trim()).filter(Boolean)[0]).replace(/ (?:street|st|avenue|ave|road|rd|drive|dr|lane|ln)$/, ''), road = x => street(x).replace(/^\d+[a-z]? /, ''), numbered = x => x.num;
     if (ua && ub && ua !== ub) return;
     // A street alone is not one address.
-    if (numbered(A) && street(A) === street(B)) return 'Same address';
-    if (numbered(A) && numbered(B) && road(A) === road(B)) return;
+    if (numbered(a) && numbered(b) && street(A) === street(B)) return 'Same address';
+    if (numbered(a) && numbered(b) && road(A) === road(B)) return;
     const at = x => [x.village, x.brgy, x.area].filter(Boolean).map(v => flat(place.canon(v.replace(/ \(.*\)$/, '')))), pa = at(a), pb = at(b);
     if (!(pa.length && pb.length ? pa.some(x => pb.includes(x)) : a.city && b.city && flat(a.city) === flat(b.city))) return;
     if (a.city && b.city && flat(a.city) !== flat(b.city)) return;
@@ -474,6 +495,6 @@ const Parse = (() => {
   }
 
   const monthly = s => { const v = amount(s); return v && /^\D*\d{1,3}(?:\.\d+)?\s*$/.test(String(s)) ? v / 1000 : v; };
-  return { occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
+  return { apart, whole, numbered: numbered_, structure, stored, STRUCTURES, occupancy, twoPrices, sided, monthly, dealOf, split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate, neat, clear, cutUp };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;

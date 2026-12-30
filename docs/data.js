@@ -272,7 +272,7 @@ const Data = (() => {
   // The short name you see in the app: "123 Sample St., Valle Verde 1" with a street, or else "Townhouse in Valle Verde 1". The barangay stands in when there is no village.
   // It is never put in a message. What goes out always follows the Location choice.
   const title = (l, word) => {
-    const road = (l.address || '').split(',')[0].trim(), street = /\d/.test(road) ? road : [l.block, road].filter(Boolean).join(', '), unit = (l.unit || '').replace(/^unit\s*/i, ''), area = l.village || l.brgy || l.area || l.city;
+    const road = Parse.whole(l).split(',')[0].trim(), street = Parse.numbered(l) ? road : [l.block, road].filter(Boolean).join(', '), unit = (l.unit || '').replace(/^unit\s*/i, ''), area = l.village || l.brgy || l.area || l.city;
     if (street) return [!unit ? street : /^#?\d+\s/.test(street) && /^[a-z]$/i.test(unit) ? street.replace(/^(#?\d+)\s+/, `$1-${unit} `) : `Unit ${unit}, ${street}`, area].filter(Boolean).join(', ');
     return l.title || [word || (l.type === 'House and lot' ? 'House & Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property'), area].filter(Boolean).join(' in ');
   };

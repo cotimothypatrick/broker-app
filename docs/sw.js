@@ -1,5 +1,5 @@
-importScripts('store.js?v=35', 'places.js?v=35', 'parse.js?v=35', 'data.js?v=35');
-const CACHE = 'broker-42';
+importScripts('store.js?v=43', 'places.js?v=43', 'parse.js?v=43', 'data.js?v=43');
+const CACHE = 'broker-43';
 // The text reader is big and never changes, so it is kept after the first use.
 const OCR = 'broker-ocr-1';
 const SHELL = ['./', 'setup.html', 'style.css', 'store.js', 'places.js', 'parse.js', 'read.js', 'data.js', 'ai.js', 'samples.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
@@ -42,7 +42,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
   if (e.request.method === 'POST' && url.pathname.endsWith('/share')) return e.respondWith(takeShared(e.request));
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || url.searchParams.has('now')) return;
   if (url.pathname.includes('/ocr/')) return e.respondWith((async () => {
     const c = await caches.open(OCR), hit = await c.match(url.pathname); if (hit) return hit;
     const r = await fetch(e.request); if (r.ok) await c.put(url.pathname, r.clone()); return r;
@@ -54,7 +54,7 @@ self.addEventListener('fetch', e => {
       if (r.ok) { const copy = r.clone(); const c = await caches.open(CACHE); await c.put(url.origin + url.pathname, copy); }
       return r;
     });
-    const slow = new Promise(ok => setTimeout(ok, 3000)).then(saved);
+    const slow = new Promise(ok => setTimeout(ok, 3000)).then(() => { const v = url.searchParams.get('v'); return v && 'broker-' + v !== CACHE ? null : saved(); });
     try { return await Promise.race([net, slow.then(r => r || net)]); }
     catch (err) { const hit = await saved(); if (hit) return hit; throw err; }
   })());
