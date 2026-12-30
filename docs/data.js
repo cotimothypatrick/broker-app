@@ -247,7 +247,7 @@ const Data = (() => {
   const title = l => {
     const road = (l.address || '').split(',')[0].trim(), street = /\d/.test(road) ? road : [l.block, road].filter(Boolean).join(', '), unit = (l.unit || '').replace(/^unit\s*/i, '');
     if (street) return !unit ? street : /^#?\d+\s/.test(street) && /^[a-z]$/i.test(unit) ? street.replace(/^(#?\d+)\s+/, `$1-${unit} `) : `Unit ${unit}, ${street}`;
-    return l.title || [l.type === 'House and lot' ? 'House and Lot' : l.type || 'Property', l.village || l.brgy || l.area || l.city].filter(Boolean).join(', ');
+    return l.title || [l.type === 'House and lot' ? 'House and Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property', l.village || l.brgy || l.area || l.city].filter(Boolean).join(', ');
   };
   return {
     status, save, make, remove, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },

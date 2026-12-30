@@ -35,6 +35,13 @@ const Parse = (() => {
   const NO = '\\.?\\s*(?:no\\.?|#)?\\s*(\\d{1,3}(?:-?[a-z])?)\\b(?!\\s*(?:sq|m2|m²|[,.]\\d))', BLOCK = new RegExp(`\\b(?:block|blk|b)${NO}\\s*[,/&-]?\\s*(?:and\\s+)?(?:lot|l)${NO}|\\b(?:lot|l)${NO}\\s*[,/&-]?\\s*(?:and\\s+)?(?:block|blk|b)${NO}`, 'i');
   const blockOf = s => { const m = (s || '').match(BLOCK); return m ? `Block ${(m[1] || m[4]).toUpperCase()}, Lot ${(m[2] || m[3]).toUpperCase()}` : ''; };
   // A street without a house number, at the start of a line or after a comma.
+  const CLASSES = ['Residential', 'Commercial', 'Industrial', 'Agricultural'], GATES = ['Own Gate', 'Inside a Compound', 'Inside a Compound, Own Gate'], GUARDS = ['With Guard', 'No Guard'];
+  const CLASS = 'residential|commercial|industrial|agricultur(?:al|e)|agri|farm ?(?:land|lot)s?|rice ?(?:land|field)s?', classOf = x => ({ r: /^ri/i.test(x) ? 'Agricultural' : 'Residential', c: 'Commercial', i: 'Industrial', a: 'Agricultural', f: 'Agricultural' })[x[0].toLowerCase()];
+  const LAND = /\b(residential|commercial|industrial|agricultural|agri|farm|rice)[ \t]+(?:(?:vacant|corner|prime|titled|raw)[ \t]+)*(?:lots?|lands?)\b(?!\s*(?:area|size))/i;
+  // What it is only near to says nothing about the property itself.
+  const NEAR = /\b(?:near|beside|behind|across|walking distance (?:to|from)|minutes? (?:to|from)|close to)\b[^,\n]*/gi;
+  const GUARD = /\b(?:(?:with|has|have|no|without|there is)[ \t]+)?(?:(?:a|security|roving)[ \t]+)*(?:un)?guard(?:s|ed|[ \t]?house)?\b/gi;
+  const OWN = /\b(?:(?:its|their|with|has)[ \t]+)?(?:own|private|separate|individual|exclusive)[ \t]+(?:(?:main|pedestrian|car|entrance)[ \t]+)*gates?\b|\bgates?[ \t]+of[ \t]+its[ \t]+own\b/gi, INSIDE = /\b(?:gated[ \t]+)?compound\b(?![ \t]+(?:interest|street|st|road|rd)\b)|\b(?:shared|common)[ \t]+gates?\b/gi;
   const LEAD = /^(?:(?:house(?: ?(?:and|&) ?lot)?|h&l|lots?|vacant|townhouse|condo|property|for sale|fs|rush|brand new|new|old|corner|location|address|located|situated|along|at|in|on|of|the|prime|modern|commercial|building|residential)\b[\s:,-]*)+/i;
   function streetIn(t) {
     for (const part of t.split(/[,;\n•|()]+/)) {
@@ -78,6 +85,7 @@ const Parse = (() => {
   function listing(raw) {
     let t = raw.replace(/\u00a0/g, ' ').replace(/https?:\/+\S+/gi, ' ').replace(/[*_~]/g, ''); const o = {}, block = blockOf(t);
     if (block) t = t.replace(BLOCK, ' ');
+    let mixed;
     const demolish = t.match(/[^\n.;•,]*\b(?:demolition|demolish(?:ed)?|tear[- ]?down|sold as (?:a )?lot|lot value)\b[^\n.;•,]*/i);
     o.lot = pick(t, [new RegExp(`(?:\\blot[ \\t]*(?:area|size)?|\\bla\\b|land[ \\t]*area)[ \\t]*[:=\\-–]?[ \\t]*(?:is )?${N}(?!\\s*(?:m|mil|million|k)\\b)`, 'i'), new RegExp(`${N}${SQM}[ \\t]*(?:lot|land)`, 'i')]);
     o.floor = pick(t, [new RegExp(`(?:(?<!(?:st|nd|rd|th)[ \\t]*)floor[ \\t]*(?:area|size)?|\\bf\\.?[al]\\b\\.?|\\bgfa\\b)[ \\t]*[:=\\-–]?[ \\t]*${N}`, 'i'), new RegExp(`${N}${SQM}[ \\t]*(?:floor|fa\\b)`, 'i')]);
@@ -92,13 +100,22 @@ const Parse = (() => {
     o.front = pick(t, [/(\d+(?:\.\d+)?)\s*(?:m|meters?|mtrs?)?\s*(?:wide\s*)?front(?:age)?/i, /front(?:age)?\s*[:=\-–]?\s*(?:of\s*)?(\d+(?:\.\d+)?)/i]);
     const face = t.match(/(?:facing|orientation\s*[:=\-–]?)\s*((?:north|south)?\s*-?\s*(?:east|west)|north|south)\b/i);
     if (face) o.facing = face[1].toLowerCase().replace(/\s*-?\s*(east|west)$/, (m, d, i) => (i ? '' : '') + d).replace(/^./, c => c.toUpperCase());
+    if (!o.lot) { const ha = t.match(/(\d[\d,]*(?:\.\d+)?)\s*(?:hectares?|has?\.?)(?=[\s,.;)]|$)(?!\s+(?:a|an|been|tenants?|existing)\b)/i); if (ha) o.lot = Math.round(num(ha[1]) * 1e4); }
     // "Lot Area" says nothing about the type. If the message does not say what it is, the app asks.
-    const T = [['Townhouse', /town\s*(?:house|home)|\bth\b/i], ['Condo', /condo|penthouse|\bstudio (?:unit|type)\b/i], ['House and lot', /\bh\s*(?:&|and|\/|n)\s*l\b|\bhouse\b|\bduplex|\bbungalow|\bvillas?\b/i], ['Commercial', /commercial|\bbuilding|\bbldg|warehouse|\boffice\b/i], ['Lot', /\blot\b(?!\s*(?:area|size|cut|[:=\-–]?\s*\d))|\bvacant land\b|\bland for sale\b/i]];
+    const T = [['Townhouse', /town\s*(?:house|home)|\bth\b/i], ['Condo', /condo|penthouse|\bstudio (?:unit|type)\b/i], ['House and lot', /\bh\s*(?:&|and|\/|n)\s*l\b|\bhouse\b|\bduplex|\bbungalow|\bvillas?\b/i], ['Commercial', /commercial|\bbuilding|\bbldg|warehouse|\boffice\b/i], ['Lot', /\blot\b(?!\s*(?:area|size|cut|[:=\-–]?\s*\d))|\bvacant (?:land|lots?)\b(?!\s*(?:area|size))|\bland for sale\b/i]];
     o.type = (T.find(([, re]) => re.test(t)) || [])[0];
     // A house to be torn down is sold for its land.
     if (demolish) o.type = 'Lot';
-    if (o.type === 'Commercial' && /\blot\b(?!\s*(?:area|size|[:=\-–]?\s*\d))/i.test(t) && !/building|bldg|warehouse|office/i.test(t)) o.type = 'Lot';
-    if ((o.beds || o.floor) && o.type === 'Lot' && !demolish) delete o.type;
+    // A commercial, industrial or farm lot is a lot. "Commercial" is for buildings, offices and shops.
+    const near = t.replace(NEAR, ' '), land = /\blots?\b(?!\s*(?:area|size|[:=\-–]?\s*\d))/i.test(near) || LAND.test(near);
+    if ((o.type === 'Commercial' || !o.type) && land && !/\bbuilding|\bbldg|warehouse|\boffices?\b|\bshop|showroom/i.test(near)) o.type = 'Lot';
+    if ((o.beds || o.floor) && o.type === 'Lot' && !demolish) { if (/commercial|industrial/i.test(near)) o.type = 'Commercial'; else delete o.type; }
+    if (o.type === 'Lot') {
+      const both = near.match(new RegExp(`[^\\n.;•,]*\\b(?:${CLASS})\\s*(?:/|or|and|&|-)\\s*(?:${CLASS})\\b[^\\n.;•,]*`, 'i')), lot = near.match(LAND), zone = near.match(/\bzon\w*\s*[:=\-–]?\s*([RCI])-?\s?\d\b/i) || near.match(/\b([RCI])-?\d\s*zon/i), all = [...new Set([...near.matchAll(new RegExp(`\\b(?:${CLASS})\\b`, 'gi'))].map(m => classOf(m[0])))];
+      if (both) mixed = both[0]; else o.class = lot ? classOf(lot[1]) : all.length === 1 ? all[0] : zone && !all.length ? { R: 'Residential', C: 'Commercial', I: 'Industrial' }[zone[1].toUpperCase()] : undefined;
+    }
+    if (o.type !== 'Condo') { const yes = re => [...t.matchAll(re)].some(m => !/\b(?:no|not|without|never|isn['’]?t)\b[^\n.;,]*$/i.test(t.slice(0, m.index))), own = yes(OWN), inside = yes(INSIDE); o.gate = own && inside ? GATES[2] : own ? GATES[0] : inside ? GATES[1] : undefined;
+      const guard = [...t.matchAll(GUARD)].map(m => m[0]); if (guard.length) o.guard = guard.some(x => /^(?:no|without)\b|unguard/i.test(x)) ? GUARDS[1] : GUARDS[0]; }
     // Places it is only near to, and street names, are not where it is.
     const here = t.replace(/\b(?:near|beside|behind|walking distance (?:to|from)|minutes? (?:to|from)|close to)\b[^,\n]*/gi, ' ');
     const f = ' ' + flat(here.replace(new RegExp("[A-ZÑ][\\w.'’ñ-]*(?:[ \\t]+[A-ZÑ][\\w.'’ñ-]*){0,3}[ \\t]+" + STREET, 'g'), ' | ').replace(new RegExp("\\b(\\w+)[ \\t]+" + STREET, 'gi'), ' ')) + ' ';
@@ -156,7 +173,7 @@ const Parse = (() => {
     const built = t.match(/\b(?:(?:built|constructed)(?:[ \t]+(?:in|on|around|about|circa|last|since))?|(?:re)?(?:novated|modeled)[ \t]+(?:in|on|around|about|last|since|just))[ \t]+(?:the[ \t]+)?[^\n.;•*|]*/i);
     if (built && /\d|year|last|recent/i.test(built[0])) o.condition = first(built[0].split(/\s+(?:LA|FA|lot|floor)\b/)[0]);
     const pk = t.match(/\b(?:can|could|may)[ \t]+(?:still[ \t]+)?(?:be[ \t]+)?(?:transformed|converted|expanded|extended|made|increased|fit|accommodate)\b[^\n.;•*|]*?\d+[ \t-]*(?:cars?|slots?)\b/i);
-    if (demolish || pk) o.other = [demolish, pk].filter(Boolean).map(x => first(x[0])).join('. ');
+    if (demolish || pk || mixed) o.other = [demolish?.[0], pk?.[0], mixed].filter(Boolean).map(first).join('. ');
     const tx = t.match(/\b(?:buyer|seller|owner|vendor|vendee|net|exclusive|inclusive|all|plus)\b[^\n.;•*|]*\b(?:tax(?:es)?|cgt|dst|transfer fees?)\b(?![ \t]*dec)[^\n.;•*|]*/i) || t.match(/\b(?:cgt|dst|capital gains|transfer tax)\b[^\n.;•*|]*/i);
     if (tx) o.taxes = first(tx[0]);
     Object.assign(o, whoPays(raw)); if (!o.basis && o.pays && new Set(LINES.concat('vat').map(k => o.pays[k]).filter(x => x && x !== 'unknown')).size > 1) o.basis = 'mixed';
@@ -185,7 +202,7 @@ const Parse = (() => {
     if ((l.status || 'active') !== 'active') return false;
     const any = want.types?.length || want.areas || want.max || want.minLot || want.maxLot;
     if (!any) return false;
-    if (want.types?.length && !want.types.includes(l.type)) return false;
+    if (want.types?.length && !want.types.includes(l.type) && !(l.type === 'Lot' && l.class === 'Commercial' && want.types.includes('Commercial'))) return false;
     if (want.areas) { const here = flat([l.village, l.brgy, l.area, l.city, l.address].filter(Boolean).join(' ')); if (!want.areas.split(/,| or |\//).some(a => flat(a) && (here.includes(flat(a)) || here.includes(flat(place.canon(a)))))) return false; }
     if (want.max && l.price && l.price > want.max) return false;
     if (want.minLot && (l.lot || 0) < want.minLot) return false;
@@ -209,10 +226,14 @@ const Parse = (() => {
   const PRIVATE = /\bejs\b|extra-?\s?judicial|estate tax|commission|\bcomm\b|co-?\s?brok|sharing|last price|lowest|bottom price|net (?:to|price)|motivated|urgent|\bowner\b|\bseller\b|\bagents?\b|\bbrokers?\b|\bbuyers?\b|\bcontact\b|\bcall\b|\btext\b|viber|whatsapp|telegram|@|https?:|\+?\d[\d\s-]{8,}/i;
   function read(raw) {
     const o = listing(raw), up = x => x.trim().replace(/^./, c => c.toUpperCase()), uniq = a => [...new Map(a.filter(Boolean).map(x => [flat(x), up(x)])).values()], left = skipped(raw);
-    const other = uniq([o.other, ...about(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
+    const other = uniq([o.other, ...about(raw), ...gated(raw), ...left.filter(x => !PRIVATE.test(x))]).join('. '), remarks = uniq([o.remarks, ...left.filter(x => PRIVATE.test(x))]).join('. ');
     if (other) o.other = other; if (remarks) o.remarks = remarks;
     return o;
   }
+  // "Inside a compound of 6 townhouses" says more than the choice does, so the words are kept too.
+  const plain = x => x.replace(GUARD, ' ').replace(OWN, ' ').replace(INSIDE, ' ').replace(/\b(?:located|situated|inside|within|in|with|has|have|having|and|but|its|it|is|a|an|the|of|on|own|private|quiet|property|unit|house|townhouse|lot|for sale|h&l)\b/gi, ' ').replace(/[^a-zñ0-9]+/gi, ' ').trim();
+  const hasGate = x => new RegExp(OWN.source + '|' + INSIDE.source + '|' + GUARD.source, 'i').test(x), onlyGate = x => hasGate(x) && !/\b(?:no|not|without)\b/i.test(x.replace(GUARD, ' ')) && !plain(x);
+  const gated = raw => raw.split(/\n|(?<=\D)\.\s+|[;,•*]\s*/).map(x => x.replace(/^[\s\-–]+/, '').replace(/[\s.]+$/, '')).filter(x => hasGate(x) && plain(x) && !Object.keys(listing(plain(x))).length && !PRIVATE.test(x) && !junk(x));
   const noBlock = s => (s || '').replace(BLOCK, ' ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+/g, ' ');
   // Numbers that do not add up. Most mistakes in reading a message show up here.
   function doubts(v, raw = '') {
@@ -223,7 +244,7 @@ const Parse = (() => {
     }
     if (v.lot && v.lot < 25 && v.type !== 'Condo') out.push(`A lot of ${v.lot} sqm is very small.`);
     else if (v.lot && v.price && v.type !== 'Condo' && v.price / v.lot > 2e6) out.push(`That is ₱${n(v.price / v.lot)} per sqm of lot, which is very high.`);
-    if (v.lot && v.price && v.price / v.lot < 3000) out.push(`That is only ₱${n(v.price / v.lot)} per sqm of lot.`);
+    if (v.lot && v.price && v.price / v.lot < 3000 && v.class !== 'Agricultural') out.push(`That is only ₱${n(v.price / v.lot)} per sqm of lot.`);
     if (v.floor && v.floor < 12) out.push(`A floor area of ${v.floor} sqm is very small.`);
     if (v.beds > 20 || v.baths > 25) out.push('That is a lot of rooms.');
     return out;
@@ -240,7 +261,10 @@ const Parse = (() => {
     for (const k of NUMS) { const v = Number(ai[k]); if (v > 0 && has.has(v)) { o[k] = v; if (['lot', 'floor'].includes(k) && !(Number(ai[k + 'Max']) > v)) delete o[k + 'Max']; } }
     const each = money(raw).each, price = Number(ai.price); if (price > 0 && (has.has(price) || (each && o.lot && Math.abs(price / o.lot / each - 1) < .01))) o.price = Math.round(price);
     if (typeof ai.block === 'string') { const b = blockOf(ai.block); if (b && b.match(/\d+/g).every(x => has.has(Number(x)))) o.block = b; }
-    if (['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'].includes(ai.type)) o.type = ai.type;
+    if (['Lot', 'House and lot', 'Townhouse', 'Condo', 'Commercial'].includes(ai.type) && !(ai.type === 'Commercial' && o.type === 'Lot')) o.type = ai.type;
+    if (o.type !== 'Lot') delete o.class; else if (CLASSES.includes(ai.class) && [...raw.matchAll(new RegExp(`\\b(?:${CLASS})\\b`, 'gi'))].some(m => classOf(m[0]) === ai.class)) o.class = ai.class;
+    if (GATES.includes(ai.gate) && (ai.gate === GATES[0] || /compound|(?:shared|common) gate/i.test(raw)) && (ai.gate === GATES[1] || /\bgates?\b/i.test(raw))) o.gate = ai.gate;
+    if (GUARDS.includes(ai.guard) && /guard/i.test(raw)) o.guard = ai.guard;
     if (['Fully furnished', 'Semi-furnished', 'Unfurnished', 'Furnished', 'Bare'].includes(ai.furnish) && /furnish|bare/i.test(raw)) o.furnish = ai.furnish;
     if (/^(?:(?:north|south)(?:east|west)?|east|west)$/i.test(ai.facing || '') && /facing|north|south|east|west|orient/i.test(raw)) o.facing = clean(ai.facing.toLowerCase());
     if (['Individual/s', 'Corporation'].includes(ai.titleHolder) && /title|tct|cct|corp|individual|owner/i.test(raw)) o.titleHolder = ai.titleHolder;
@@ -263,6 +287,6 @@ const Parse = (() => {
     }
     return o;
   }
-  return { split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat };
+  return { split, whoPays, TITLE, doubts, merge, blockOf, noBlock, isVillage, skipped, read, perSqm, listing, same, fits, amount, flat, CLASSES, GATES, GUARDS, onlyGate };
 })();
 if (typeof module !== 'undefined') module.exports = Parse;
