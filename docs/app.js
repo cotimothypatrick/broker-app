@@ -24,8 +24,8 @@ const FIELDS = {
 // These are picked from a list, with "Not Stated" first.
 const CHOICES = { class: Parse.CLASSES, gate: Parse.GATES, guard: Parse.GUARDS };
 // A house and lot and a townhouse always show the same fields.
-const HOUSE = ['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'gate', 'dues', 'furnish', 'front', 'shape', 'facing', 'condition', 'tenants', 'taxes'];
-const BY_TYPE = { '': ['lot', 'floor', 'beds', 'baths', 'cars'], Lot: ['lot', 'class', 'front', 'shape', 'facing', 'dues', 'tenants', 'taxes'], 'House and lot': HOUSE, Townhouse: HOUSE, Condo: ['building', 'level', 'floor', 'cars', 'beds', 'baths', 'powder', 'maid', 'furnish', 'facing', 'dues', 'condition', 'tenants', 'taxes'], Commercial: ['building', 'level', 'lot', 'floor', 'floors', 'cars', 'front', 'shape', 'zoning', 'dues', 'furnish', 'baths', 'condition', 'tenants', 'taxes'] };
+const HOUSE = ['lot', 'floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'gate', 'dues', 'furnish', 'front', 'shape', 'facing', 'condition', 'tenants'];
+const BY_TYPE = { '': ['lot', 'floor', 'beds', 'baths', 'cars'], Lot: ['lot', 'class', 'front', 'shape', 'facing', 'dues', 'tenants'], 'House and lot': HOUSE, Townhouse: HOUSE, Condo: ['building', 'level', 'floor', 'cars', 'beds', 'baths', 'powder', 'maid', 'furnish', 'facing', 'dues', 'condition', 'tenants'], Commercial: ['building', 'level', 'lot', 'floor', 'floors', 'cars', 'front', 'shape', 'zoning', 'dues', 'furnish', 'baths', 'condition', 'tenants'] };
 // The usual fields for the type, then anything else that was filled in, so no detail is ever hidden.
 const fieldsOf = l => { const usual = BY_TYPE[l.type || ''] || BY_TYPE[''], base = usual === HOUSE && /compound/i.test(l.gate || '') ? HOUSE.flatMap(k => k === 'gate' ? ['gate', 'guard'] : k) : usual; return [...base, ...Object.keys(FIELDS).filter(k => !['other', 'class'].includes(k) && !base.includes(k) && l[k]), 'other']; };
 const WIDE = ['condition', 'tenants', 'taxes', 'other'];
@@ -308,7 +308,7 @@ function form(id, d, waiting) {
   const warn = h('div'), thumbs = h('div', { class: 'thumbs' }), urls = [];
   const read = () => {
     const n = k => { const v = Number(String(F[k].value).replace(/[, ]/g, '')); return v > 0 ? v : undefined; }, s = k => F[k].value.trim() || undefined, span = k => { const m = F[k].value.replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/); return m && +m[2] > +m[1] ? { [k]: +m[1], [k + 'Max']: +m[2] } : { [k + 'Max']: undefined }; }, at = F.unit.value.trim() ? { address: F.address.value.trim() } : Parse.split(F.address.value), unitName = u => u && /^[a-z]?-?\d*[a-z]?$/i.test(u) ? 'Unit ' + u.toUpperCase() : u;
-    return { type: F.type.value || undefined, v: 3, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
+    return { type: F.type.value || undefined, v: 4, village: s('village'), brgy: s('brgy'), city: s('city'), unit: unitName(s('unit')) || at.unit, address: at.address || undefined, block: s('block'), via: F.via.value || undefined, ...Object.fromEntries(Object.keys(FIELDS).map(k => [k, FIELDS[k][1] ? n(k) : s(k)])), ...span('lot'), ...span('floor'), price: Parse.amount(F.price.value), lastPrice: Parse.amount(F.lastPrice.value), nego: F.nego.checked || undefined, basis: F.basis.value || undefined, taxKind: d.taxKind || undefined, ejs: F.ejs.checked || undefined, pays: d.pays && Object.keys(d.pays).length ? d.pays : undefined, titleNote: F.titleNote.value || undefined, titleHolder: F.titleHolder.value || undefined, pin: s('pin'), source: s('source'), remarks: s('remarks'), class: F.type.value === 'Lot' && F.class.value || undefined, raw: F.raw ? s('raw') : d.raw, cityOk: d.cityOk };
   };
   let oddNow = '', oddSeen = '';
   const look = () => {
@@ -767,6 +767,12 @@ function tidy() {
     const type = l.type === 'Commercial' && land && !built ? 'Lot' : l.type, gate = l.gate || (['House and lot', 'Townhouse'].includes(type) ? got.gate : undefined), guard = l.guard || (['House and lot', 'Townhouse'].includes(type) ? got.guard : undefined);
     Data.save({ id: l.id }, o => o.v !== 2 ? {} : { v: 3, type, class: o.class || (type === 'Lot' && land) || undefined, gate, guard, other: (gate || guard) && o.other ? o.other.split(/(?<=\D)\.\s+/).filter(x => !Parse.onlyGate(x)).join('. ') || undefined : o.other });
   }
+  // Takes repeats and chat lines out of the details and notes of listings saved before. Anything not copied from the message stays, and the message itself is kept.
+  for (const l of Data.list('listing')) if (l.v === 3) Data.save({ id: l.id }, o => {
+    if (o.v !== 3) return {}; if (!o.raw) return { v: 4 };
+    const raw = Parse.flat(o.raw), now = Parse.neat({ ...o }), keep = k => { const own = Parse.cutUp(o[k]).filter(x => !raw.includes(Parse.flat(x))), left = Parse.cutUp(now[k]); return [...left, ...own.filter(x => !left.some(y => Parse.flat(y) === Parse.flat(x)))].join('. ') || undefined; };
+    return { v: 4, other: keep('other'), remarks: keep('remarks'), taxes: now.taxes };
+  });
 }
 // ---- routing ----
 let dropFiles = null, turn = 0, shown = '';

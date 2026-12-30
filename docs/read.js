@@ -5,7 +5,9 @@ const Reader = (() => {
   const DAY = /^\W*(?:today|yesterday|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)\b[\s,\d]*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)?[a-z]*[\s,\d]*\W*$/i;
   const CHAT = /^\W*(?:hi|hello|hey|good (?:morning|afternoon|evening|day)|merry|happy|blessed|thanks?|thank you|noted|ok(?:ay)?|sure|yes|no|type a message|message|aa)\b/i;
   const tidy = t => t.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/(^|[\s,.(])[|l](?=\s+[a-z])/g, '$1I').replace(/\s*[|\\_~«»<>]+\s*$/g, '').replace(/^\s*[|\\_~«»<>]+\s*/g, '')
-    .replace(/\bs[qg9]{1,2}\.?\s?m\b/gi, 'sqm').replace(/[#£€¥](?=\d{1,3}(?:,\d{3})+|\d[\d.]*\s*[mk]\b)/gi, '₱').replace(/\s+/g, ' ').trim();
+    .replace(/\bs[qg9]{1,2}\.?\s?m\b/gi, 'sqm').replace(/[#£€¥](?=\d{1,3}(?:,\d{3})+|\d[\d.]*\s*[mk]\b)/gi, '₱').replace(/\s+[()]\s*$/, '').replace(/\s+/g, ' ').trim();
+  // A date between messages, even if its first letters came out wrong.
+  const DATED = /^.{0,14}\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\W*\w?\W*$/i;
 
   // Buttons, link previews and links. A link in a picture is never used: one wrong letter opens another place.
   const LINK = /^\W*(?:https?:\/*\S*|\S*(?:goo\.gl|maps\.app)\S*|\/\S{6,})\W*$/i, BUTTON = /^\W*(?:message|type a message|suggest replies|google maps|forwarded(?: message)?|read more|see more|edited|(?:\d+ )?unread messages?|reply|share|aa)\W*$/i;
@@ -19,7 +21,7 @@ const Reader = (() => {
     lines.forEach((l, i) => {
       const text = tidy(l.text);
       if (i < 8 && !out.length && SEEN.test(text)) { name = tidy(lines[i - 1]?.head ?? lines[i - 1]?.text ?? ''); now = []; return; }
-      if (DAY.test(text)) return end();
+      if (DAY.test(text) || (DATED.test(text) && l.x0 > width * .25 && l.x1 < width * .75)) return end();
       if (!(l.confidence < 62) || /https?:|goo\.gl/i.test(text)) if (LINK.test(text)) { link = true; return; }
       if (BUTTON.test(text)) return;
       const t = !(l.confidence < 50) && text.match(TIME), rest = t ? text.slice(0, t.index).trim() : text;
@@ -38,13 +40,15 @@ const Reader = (() => {
         s += (gap ? '\n\n' : wrapped ? ' ' : '\n') + l.text;
       });
       // Your own messages sit on the right.
-      if (m[0].x0 > width * .22) mine.add(s);
+      if ([...m].sort((a, b) => a.x0 - b.x0)[m.length >> 1].x0 > width * .22) mine.add(s);
       return s;
     }).filter((t, i, a) => a.indexOf(t) === i);
     const info = t => Object.keys(Parse.listing(t)).some(k => k !== 'remarks' && k !== 'priceNote') || Parse.perSqm(t);
     const useful = texts.filter(t => info(t) || !(CHAT.test(t) || t.split(/\s+/).length < 3));
     name = name.replace(/^[^a-zñ]+|[^a-zñ.)]+$/gi, '').replace(/,?\s*(?:19|20)\d\d$/, '').trim();
     const told = useful.filter(info); if (told.length && told.every(t => mine.has(t))) name = '';
+    // Your own questions and replies are not part of what they told you.
+    if (told.some(t => !mine.has(t))) for (let i = useful.length; i--;) if (mine.has(useful[i])) useful.splice(i, 1);
     return { link, name: /[a-z]{2}/i.test(name) ? name : '', messages: (timed ? useful.reverse() : useful).filter((t, i, a) => info(t) || a.length > 1 || t.length > 20) };
   }
   // Messages about the same property stay together. A different village, address or lot size starts another one.
