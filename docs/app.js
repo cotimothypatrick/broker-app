@@ -305,7 +305,7 @@ const TABS = [['today', 'Today', 'today'], ['listings', 'Listings', 'home'], ['a
 function frame(route) {
   const on = { note: 'today', ap: 'today', ask: 'listings', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers', deal: 'deals', dealnew: 'deals' }[route] || route;
   $('tabs').hidden = !link;
-  $('tabs').replaceChildren(...TABS.map(([r, n, i]) => h('a', { href: '#' + r, class: r === 'add' ? 'plus' : '', 'aria-label': r === 'add' ? n : null, 'aria-current': r === on ? 'page' : null }, h('i', {}, ic(i)), r === 'add' ? h('span', { class: 'word' }, n) : n)));
+  $('tabs').replaceChildren(brand(), ...TABS.map(([r, n, i]) => h('a', { href: '#' + r, class: r === 'add' ? 'plus' : '', 'aria-label': r === 'add' ? n : null, 'aria-current': r === on ? 'page' : null }, h('i', {}, ic(i)), r === 'add' ? h('span', { class: 'word' }, n) : n)));
 }
 function badge() {
   const s = Data.status, b = $('sync');
@@ -315,6 +315,7 @@ function badge() {
   b.onclick = () => s.old ? go('update') : Data.sync();
 }
 const head = (title, ...right) => h('header', {}, h('h1', {}, title), h('div', { class: 'right' }, right));
+const brand = () => h('p', { class: 'brand' }, h('img', { src: 'butler.svg', alt: '', width: 36, height: 36 }), 'Broker Butler');
 const bar = (title, right) => h('header', { class: 'top' }, iconBtn('back', 'Back', back), h('b', {}, label(title)), right || h('span', { class: 'gap' }));
 const field = (label, input, note) => h('label', { class: 'field' }, h('span', {}, /\?$|,.* or /.test(label) ? label : caps(label)), input, note && h('small', {}, note));
 const choose = (options, value, empty) => h('select', {}, empty && h('option', { value: '' }, empty), options.map(o => { const [v, n] = Array.isArray(o) ? o : [o, o]; const e = h('option', { value: v }, n); e.selected = v === value; return e; }));
@@ -937,7 +938,7 @@ function viewToday() {
   const alone = ([l, t]) => t?.wait || found(l), open = asks.filter(x => !alone(x)), gapsLine = open.length > 1 ? [{ ...needItem(open.map(x => x[0])), rank: 7 }] : open.map(([l]) => ({ ...askItem(l), rank: 7 }));
   const list = [...mine.filter(t => dueOf(t) <= now).map(taskItem), ...quiet().map(p => ({ ...quietItem(p), rank: 6 })), ...asks.filter(alone).map(([l, t]) => ({ ...askItem(l, t?.wait ? 'No Reply' : ''), late: !!t?.wait, rank: t?.wait ? 5 : 7 })), ...gapsLine, ...dealsToday()].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || (a.at || '').localeCompare(b.at || '') || a.i - b.i);
   const soon = mine.filter(t => dueOf(t) > now), [next, ...rest] = list, show = allToday ? rest : rest.slice(0, LIMIT);
-  return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head('Today', iconBtn('gear', 'Settings', () => go('settings'))),
+  return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head([h('img', { class: 'mark', src: 'butler.svg', alt: '', width: 32, height: 32 }), 'Today'], iconBtn('gear', 'Settings', () => go('settings'))),
     next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.run || next.open)) : h('p', { class: 'mut' }, soon.length || listings().length ? 'All done for today.' : 'Nothing to do yet. Tap + to add your first listing.'),
     rest.length > 0 && [h('h2', {}, 'After That', h('small', {}, String(rest.length))), h('ul', { class: 'rows' }, show.map(row))], show.length < rest.length && btn(`Show ${rest.length - show.length} More`, () => { allToday = true; render(); }, 'plain'),
     soon.length > 0 && fold('Coming up', soon.length, h('ul', { class: 'rows' }, soon.map(taskRow))),
@@ -1767,7 +1768,7 @@ function readCode(text, newKey) {
 function viewConnect() {
   const code = h('textarea', { id: 'code', rows: 4, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }), msg = h('p', { id: 'connect-msg', class: 'bad', role: 'status' });
   const b = h('button', { class: 'main', id: 'connect-btn' }, 'Connect');
-  return [h('h1', {}, 'Connect to Your Drive'), h('p', { class: 'mut' }, 'You do this once on each device.'), h('p', {}, h('a', { class: 'button', href: 'setup.html' }, 'First time? Start the Google setup')),
+  return [brand(), h('h1', {}, 'Connect to Your Drive'), h('p', { class: 'mut' }, 'You do this once on each device.'), h('p', {}, h('a', { class: 'button', href: 'setup.html' }, 'First time? Start the Google setup')),
     h('form', { onsubmit: async e => {
       e.preventDefault(); const got = readCode(code.value, await Store.get('newKey'));
       if (!got) { msg.textContent = code.value.includes('script.google.com') ? 'Use the address that ends with /exec, on the same device you did the setup on.' : 'That is not complete. Copy all of it and paste again.'; return; }
@@ -1792,7 +1793,7 @@ function viewSettings() {
     s.old ? btn('Do the update', () => go('update')) : btn('Sync now', () => Data.sync(), 'soft'), !s.old && s.calendar === false && btn('Set Up Google Calendar', () => go('update'), 'soft'), h('h2', {}, 'Google AI'), h('p', {}, aiKey ? 'Google’s free AI is connected.' : 'Connect Google’s free AI to read messages, screenshots and notes.'), aiKey && aiMeter(), btn(aiKey ? 'Change the key' : 'Connect it', () => go('ai'), 'soft'),
     h('h2', {}, 'End of your messages'), field('Closing line', closingBox), field('Your name, number and license', signBox), btn('Save', async () => { await Data.save({ id: 'me', kind: 'me', closing: closingBox.value.trim(), sign: signBox.value.trim() }); document.activeElement?.blur(); toast('Saved.'); }, 'soft'),
     h('h2', {}, 'This device'), btn('Copy code for another device', async () => { try { await navigator.clipboard.writeText(btoa(JSON.stringify({ ...link, ai: aiKey }))); toast('Copied. Keep this code private. It works like a password.'); } catch { toast('Copying was blocked on this device.'); } }, 'soft'),
-    h('p', { class: 'mut', id: 'version' }, `App version ${VERSION}`), btn('Check for an Update', async () => { toast('Checking…'); if (!(await checkUpdate(true))) toast(navigator.onLine ? `You have the newest version, ${VERSION}.` : 'Connect to the internet first.'); }, 'soft'),
+    h('p', { class: 'mut', id: 'version' }, `Broker Butler, version ${VERSION}`), btn('Check for an Update', async () => { toast('Checking…'); if (!(await checkUpdate(true))) toast(navigator.onLine ? `You have the newest version, ${VERSION}.` : 'Connect to the internet first.'); }, 'soft'),
     btn('Disconnect this device', () => sheet(h('h2', {}, 'Disconnect this device?'), h('p', { class: 'mut' }, s.old || s.sync === 'error' || s.left ? 'Some things are not in Drive yet. They stay on this device, and go to Drive when you connect again.' : 'Everything stays in Drive.'), btn('Disconnect', async () => { closeSheet(); await Store.set('newKey', link.key); await Store.set('link', undefined); link = null; Data.connect(null); render(); }), btn('Cancel', closeSheet, 'plain')), 'plain')];
 }
 function viewUpdate() {

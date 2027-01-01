@@ -1,16 +1,16 @@
 {
   "id": "./",
-  "name": "Broker",
-  "short_name": "Broker",
+  "name": "Broker Butler",
+  "short_name": "Broker Butler",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "background_color": "#1b2f5b",
   "theme_color": "#1b2f5b",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "butler-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "butler-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "butler-mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "share_target": {
     "action": "./share",

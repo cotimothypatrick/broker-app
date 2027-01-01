@@ -40,7 +40,7 @@ module.exports = function google({ version = 3 } = {}) {
   };
   return G;
 };
-const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json', gz: 'application/gzip', gs: 'text/plain', json: 'application/json' };
+const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', svg: 'image/svg+xml', webmanifest: 'application/manifest+json', gz: 'application/gzip', gs: 'text/plain', json: 'application/json' };
 module.exports.serve = port => new Promise(ok => { const s = http.createServer((q, r) => { const f = path.join(__dirname, '../docs', q.url.split('?')[0].replace('/broker/', '') || 'index.html'); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': types[f.split('.').pop()] }); r.end(fs.readFileSync(f)); }).listen(port, () => ok(s)); });
 // Picks a day on the month and a time on the wheels, the way a finger would.
 module.exports.setDay = async (S, iso) => { await S.page().evaluate(() => document.activeElement?.blur()); await S.getByRole('button', { name: /^Date: / }).click(); for (let i = 0; i < 24 && !await S.locator(`.month button:not(.out)[data-day="${iso}"]`).count(); i++) await S.getByRole('button', { name: iso > await S.locator('.month button:not(.out)').last().getAttribute('data-day') ? 'Later Month' : 'Earlier Month' }).click(); await S.locator(`[data-day="${iso}"]`).click(); };

@@ -1,7 +1,7 @@
 // Runs the real app in a browser against a pretend Google.
 const { chromium } = require(process.env.PW || 'playwright'), fs = require('fs'), assert = require('assert'), google = require('./fake.js');
 const PORT = 8123, HOME = `http://localhost:${PORT}/broker/`, EXEC = 'https://script.google.com/macros/s/TEST/exec', shots = process.env.SHOTS;
-const pic = i => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([fs.readFileSync(__dirname + '/../docs/icon-192.png'), Buffer.from('x'.repeat(i))]) });
+const pic = i => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: Buffer.concat([fs.readFileSync(__dirname + '/../docs/butler-192.png'), Buffer.from('x'.repeat(i))]) });
 const step = s => console.log('ok  ' + s);
 async function until(f, what) { for (let i = 0; i < 80; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 100)); } throw new Error('Never happened: ' + what); }
 (async () => {
@@ -54,7 +54,7 @@ async function until(f, what) { for (let i = 0; i < 80; i++) { if (await f()) re
   // Offline, reload, Share menu
   G.mode = 'down'; await p.goto(HOME + '#add'); await p.getByLabel('Message').fill('townhouse mandaluyong 3br 32M'); await pics(p).setInputFiles([pic(20)]); await p.locator('.thumb img').waitFor(); await tap('Save listing'); await p.waitForURL(/#l-/); await see('₱32,000,000'); await p.locator('#sync', { hasText: 'Not in Drive yet' }).waitFor(); await p.reload(); await see('₱32,000,000'); G.mode = 'ok'; await until(async () => { await p.evaluate(() => Data.sync()); return G.photos().length === 9 && G.records().some(r => r.price === 32e6); }, 'catches up'); step('works offline and catches up later');
   await p.waitForFunction(() => navigator.serviceWorker.controller);
-  await p.evaluate(async () => { const dt = new DataTransfer(), x = await (await fetch('icon-192.png')).arrayBuffer(); for (const n of 'abc') dt.items.add(new File([x], n + '.png', { type: 'image/png' })); const f = document.createElement('form'); f.method = 'post'; f.enctype = 'multipart/form-data'; f.action = './share'; const i = document.createElement('input'); i.type = 'file'; i.name = 'photos'; i.multiple = true; i.files = dt.files; f.append(i); document.body.append(f); f.submit(); });
+  await p.evaluate(async () => { const dt = new DataTransfer(), x = await (await fetch('butler-192.png')).arrayBuffer(); for (const n of 'abc') dt.items.add(new File([x], n + '.png', { type: 'image/png' })); const f = document.createElement('form'); f.method = 'post'; f.enctype = 'multipart/form-data'; f.action = './share'; const i = document.createElement('input'); i.type = 'file'; i.name = 'photos'; i.multiple = true; i.files = dt.files; f.append(i); document.body.append(f); f.submit(); });
   await p.locator('.thumb img').nth(2).waitFor(); await tap('Add these to a listing I already have'); await p.locator('#sheet .body').first().click(); await p.locator('h1.price').waitFor(); await until(async () => { await p.evaluate(() => Data.sync()); return G.photos().length === 12; }, 'shared photos saved'); step('photos from the Share menu can join a listing');
   // Delete: asks first, Undo brings everything back, the Drive folder goes to the trash, and another device cannot bring it back
   const gid = await p.evaluate(() => location.hash.slice(3)), folder = () => G.files.find(f => f.appProperties?.folder === gid), rec = () => G.records().find(r => r.id === gid), go = () => p.evaluate(() => Data.sync()); await until(async () => { await go(); return !!folder() && !!rec(); }, 'folder there');
