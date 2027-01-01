@@ -122,7 +122,7 @@ let toastTimer;
 let toastAt = 0;
 function toast(text, ...acts) {
   const hide = () => { $('toast').className = ''; };
-  const action = acts[0], both = []; for (let i = 0; i < acts.length; i += 2) if (acts[i]) both.push(h('button', { type: 'button', onclick: () => { hide(); acts[i + 1](); } }, acts[i])); $('toast').replaceChildren(text, ...both); $('toast').className = action ? 'on act' : 'on'; toastAt = Date.now(); clearTimeout(toastTimer); toastTimer = setTimeout(hide, action ? 10000 : 4500);
+  const action = acts[0], both = []; for (let i = 0; i < acts.length; i += 2) if (acts[i]) both.push(h('button', { type: 'button', onclick: () => { hide(); acts[i + 1](); } }, acts[i])); if ($('sheet').open) $('sheet').append($('toast')); else document.body.append($('toast')); $('toast').replaceChildren(text, ...both); $('toast').className = action ? 'on act' : 'on'; toastAt = Date.now(); clearTimeout(toastTimer); toastTimer = setTimeout(hide, action ? 10000 : 4500);
 }
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const short = p => !p ? 'No price yet' : p >= 1e6 ? '₱' + (p / 1e6).toFixed(p % 1e6 ? 2 : 0).replace(/(\.\d)0$/, '$1') + 'M' : '₱' + p.toLocaleString('en-US');
@@ -300,8 +300,10 @@ const suggest = (() => {
   addEventListener('keydown', e => { if (!box || e.target !== field_) return; if (e.key === 'ArrowDown') mark(at + 1); else if (e.key === 'ArrowUp') mark(at < 0 ? -1 : at - 1); else if (e.key === 'Enter' && at >= 0) box.children[at].click(); else if (e.key === 'Escape') hide(); else return; e.preventDefault(); }, true);
   return { hide, find };
 })();
-function sheet(...kids) { const s = $('sheet'); s.replaceChildren(...kids.flat(9).filter(Boolean)); if (!s.open) s.showModal(); }
+// Only what is inside an open sheet can be tapped, so the message with Undo moves into it, and back out when it closes.
+function sheet(...kids) { const s = $('sheet'), t = $('toast'); document.body.append(t); s.replaceChildren(...kids.flat(9).filter(Boolean)); if (!s.open) s.showModal(); if (t.className) s.append(t); }
 const closeSheet = () => $('sheet').close();
+$('sheet').addEventListener('close', () => { if ($('sheet').contains($('toast'))) document.body.append($('toast')); });
 $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
 
 // ---- Today ----
@@ -332,6 +334,11 @@ async function askLater(id, date) {
   return async () => { if (t) return Data.save({ id: t.id, ...was }); await Data.remove(made.id); await Data.save({ id, askedAt: asked }); };
 }
 const askItem = (l, day = '') => found(l) ? { title: 'Check What the Title Says', sub: titled(l) + '.', day, late: false, act: 'Check It', open: () => foundSheet(l.id), tick: () => resolve(l.id) } : ({ title: 'Resolve ' + titled(l), sub: 'Missing ' + someOf(vital(l).map(g => g[1])) + '.', day, late: false, act: 'Resolve', open: () => go('ask-' + l.id), tick: () => resolve(l.id) });
+function needSheet() {
+  const all = toAsk().filter(([l, t]) => !t?.wait && !found(l)).map(x => x[0]);
+  sheet(h('h2', { tabindex: -1, autofocus: true }, 'Listings That Need Details'), h('ul', { class: 'rows' }, all.map(l => { const x = askItem(l); return row({ ...x, title: titled(l), open: () => { closeSheet(); x.open(); } }); })), btn('Close', closeSheet, 'plain'));
+}
+const needItem = ls => ({ title: `${ls.length} Listings Need Details`, sub: `${titled(ls[0])} and ${ls.length - 1} more.`, act: 'See the Listings', open: needSheet, tick: needSheet });
 const quietItem = p => ({ title: 'Check In With ' + p.name, sub: `${roleText(p)}. Last contact ${low(when(p.last || p.created))}.`, act: 'See the Message', open: () => writeTo(p), tick: async () => { const was = p.last; await Data.save({ id: p.id, last: Date.now() }); toast('Done.', 'Undo', () => Data.save({ id: p.id, last: was })); } });
 function taskItem(t) {
   if (t.people) { const n = folks(t).length, g = (t.groups || []).length, late = t.date < inDays(0), who = [n && (n > 1 ? n + ' People' : folks(t)[0].name), g && plural(g, 'Group')].filter(Boolean).join(' and ');
@@ -880,7 +887,9 @@ function toAsk() {
 const LIMIT = 8; let allToday = false;
 function viewToday() {
   const asks = toAsk(), asked = new Set(asks.map(x => x[1]?.id)), mine = tasks().filter(t => !asked.has(t.id)), now = inDays(0);
-  const list = [...mine.filter(t => dueOf(t) <= now).map(taskItem), ...quiet().map(p => ({ ...quietItem(p), rank: 6 })), ...asks.map(([l, t]) => ({ ...askItem(l, t?.wait ? 'No Reply' : ''), late: !!t?.wait, rank: t?.wait ? 5 : 7 }))].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || (a.at || '').localeCompare(b.at || '') || a.i - b.i);
+  // Someone who did not reply keeps a line, and so does a title that was read. The other listings with missing details share one, so they never bury the day.
+  const alone = ([l, t]) => t?.wait || found(l), open = asks.filter(x => !alone(x)), gapsLine = open.length > 1 ? [{ ...needItem(open.map(x => x[0])), rank: 7 }] : open.map(([l]) => ({ ...askItem(l), rank: 7 }));
+  const list = [...mine.filter(t => dueOf(t) <= now).map(taskItem), ...quiet().map(p => ({ ...quietItem(p), rank: 6 })), ...asks.filter(alone).map(([l, t]) => ({ ...askItem(l, t?.wait ? 'No Reply' : ''), late: !!t?.wait, rank: t?.wait ? 5 : 7 })), ...gapsLine].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || (a.at || '').localeCompare(b.at || '') || a.i - b.i);
   const soon = mine.filter(t => dueOf(t) > now), [next, ...rest] = list, show = allToday ? rest : rest.slice(0, LIMIT);
   return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head('Today', iconBtn('gear', 'Settings', () => go('settings'))),
     next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.run || next.open)) : h('p', { class: 'mut' }, soon.length || listings().length ? 'All done for today.' : 'Nothing to do yet. Tap + to add your first listing.'),
@@ -1720,7 +1729,7 @@ function viewConnect() {
       b.disabled = false;
     } }, field('Web app address, or the code from another device', code), msg, b)];
 }
-const driveState = () => { const s = Data.status; return s.old ? 'Photos are saving to Drive. Your listings, people and notes are only on this device until you do one short update.' : s.sync === 'error' ? 'Not up to date. ' + s.error + '.' : s.sync === 'done' ? 'Everything is saved in Drive.' : 'Checking…'; };
+const driveState = () => { const s = Data.status; return s.old ? 'Photos are saving to Drive. Your listings, people and notes are only on this device until you do one short update.' : s.sync === 'error' ? 'Not up to date. ' + s.error + '.' : s.sync === 'done' ? 'Everything is saved in Drive.' + (s.copied ? ` Last weekly copy: ${dayText(s.copied)}.` : '') : 'Checking…'; };
 // How much of Google's free readings is used today. An estimate, because Google does not tell the app what is left.
 const resetText = () => { const d = new Date(AI.usage().resets), day = dayText(AI.day(d)); return clock(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`) + (day === 'Today' ? ' today' : ' ' + low(day)); };
 function aiMeter() {
@@ -1783,42 +1792,57 @@ function viewAI() {
       btn('Save the key', async () => { const k = key.value.trim(); if (!/^[\w.-]{20,500}$/.test(k)) return toast('That does not look like a full key.'); aiKey = k; await Store.set('ai', k); toast('Saved.'); go(draft?.seen ? 'add' : 'aitest'); }))), aiKey && btn('Test how well it reads', () => go('aitest'), 'soft'), aiKey && btn('Remove the key', async () => { aiKey = ''; await Store.set('ai', undefined); toast('Removed.'); render(); }, 'plain')];
 }
 
-// Moves listings saved by the first version into the separate address fields, and adds what that version missed.
-function tidy() {
-  // A question list closes by itself once everything important is known.
-  for (const t of Data.list('task')) if (t.ask && !t.done) { const l = Data.get(t.listing); if (l && !mustAsk(l)) Data.save({ id: t.id }, o => o.done ? {} : { done: Date.now(), closed: true }); }
-  // Saved details that lost their subject, such as "Can be transformed to 4 cars".
-  for (const l of Data.list('listing')) if (l.v === 4) Data.save({ id: l.id }, o => o.v === 4 ? { v: 5, ...(o.other ? { other: Parse.clear(o.other, o) } : {}) } : {});
-  // The house number gets its own field, only the first number of the street moves.
-  for (const l of Data.list('listing')) if (l.v === 5) Data.save({ id: l.id }, o => { if (o.v !== 5) return {}; const n = Parse.stored(o); return { v: 6, house: n.house, address: n.address || undefined }; });
-  // A lot with an old house on it is a House & Lot now, sold at lot value.
-  for (const l of Data.list('listing')) if (l.v === 6) Data.save({ id: l.id }, o => { if (o.v !== 6) return {}; const n = Parse.resettle(o); return { v: 7, structure: undefined, type: n.type, class: n.class, landOnly: n.landOnly, other: n.other, condition: n.condition, remarks: n.remarks }; });
-  // Occupancy, condition, facing, shape and zoning are picked from a list now. Words that do not fit move to the private notes.
-  for (const l of Data.list('listing')) if (l.v === 7) Data.save({ id: l.id }, o => { if (o.v !== 7) return {}; const n = Parse.picked(o); return { v: 8, ...Object.fromEntries([...Object.keys(Parse.PICKS), 'until', 'age', 'remarks'].map(k => [k, n[k]])) }; });
-  // A reminder to complete someone's details closes once there is a number.
-  for (const t of Data.list('task')) if (t.fill && !t.done && (t.people ? !folks(t).length : Data.get(t.person)?.phone)) Data.save({ id: t.id }, o => o.done ? {} : { done: Date.now() });
-  for (const l of Data.list('listing')) if (l.gross) Data.save({ id: l.id }, o => o.gross ? { gross: undefined, basis: o.basis || 'gross' } : {});
-  for (const l of Data.list('listing')) if (l.carsNote) Data.save({ id: l.id }, o => o.carsNote ? { carsNote: undefined, other: [o.other, o.carsNote].filter(Boolean).join('. ') } : {});
-  for (const l of Data.list('listing')) if (!l.v) {
+// Brings records saved by earlier versions up to date. Each step takes the record as it is and returns what changes.
+const UPGRADES = [
+  [l => l.gross, o => ({ gross: undefined, basis: o.basis || 'gross' })],
+  [l => l.carsNote, o => ({ carsNote: undefined, other: [o.other, o.carsNote].filter(Boolean).join('. ') })],
+  // Moves listings saved by the first version into the separate address fields, and adds what that version missed.
+  [l => !l.v, l => {
     const got = l.raw ? Parse.listing(l.raw) : {}, at = Parse.split(l.address), place = l.area ? { [Parse.isVillage(l.area) ? 'village' : 'brgy']: l.area } : {};
     const known = [place.village, place.brgy, l.city].filter(Boolean).map(Parse.flat);
     at.address = at.address.split(',').filter((x, i) => !i || !known.includes(Parse.flat(x).replace(/^(brgy|barangay) | city$/g, ''))).join(',').trim();
     // The first version guessed "House and lot" when the message did not say.
     const guessed = l.raw && l.type === 'House and lot' && !got.type;
-    Data.save({ id: l.id }, o => o.v ? {} : { v: 2, area: undefined, corner: undefined, ...place, ...(guessed ? { type: undefined } : {}), unit: o.unit || at.unit, address: at.address || got.address, tenants: o.tenants || got.tenants, nego: o.nego || got.nego });
-  }
+    return { v: 2, area: undefined, corner: undefined, ...place, ...(guessed ? { type: undefined } : {}), unit: l.unit || at.unit, address: at.address || got.address, tenants: l.tenants || got.tenants, nego: l.nego || got.nego };
+  }],
   // Lots got a classification, and houses their gate or compound. A commercial listing becomes a lot only if its words say it is land and nothing about a building was filled in.
-  for (const l of Data.list('listing')) if (l.v === 2) {
+  [l => l.v === 2, l => {
     const got = Parse.listing([l.raw, l.other, l.zoning && 'Zoning: ' + l.zoning].filter(Boolean).join('\n')), land = got.type === 'Lot' && got.class, built = ['floor', 'beds', 'baths', 'powder', 'maid', 'cars', 'floors', 'building', 'level', 'furnish'].some(k => l[k]);
     const type = l.type === 'Commercial' && land && !built ? 'Lot' : l.type, gate = l.gate || (['House and lot', 'Townhouse'].includes(type) ? got.gate : undefined), guard = l.guard || (['House and lot', 'Townhouse'].includes(type) ? got.guard : undefined);
-    Data.save({ id: l.id }, o => o.v !== 2 ? {} : { v: 3, type, class: o.class || (type === 'Lot' && land) || undefined, gate, guard, other: (gate || guard) && o.other ? o.other.split(/(?<=\D)\.\s+/).filter(x => !Parse.onlyGate(x)).join('. ') || undefined : o.other });
-  }
+    return { v: 3, type, class: l.class || (type === 'Lot' && land) || undefined, gate, guard, other: (gate || guard) && l.other ? l.other.split(/(?<=\D)\.\s+/).filter(x => !Parse.onlyGate(x)).join('. ') || undefined : l.other };
+  }],
   // Takes repeats and chat lines out of the details and notes of listings saved before. Anything not copied from the message stays, and the message itself is kept.
-  for (const l of Data.list('listing')) if (l.v === 3) Data.save({ id: l.id }, o => {
-    if (o.v !== 3) return {}; if (!o.raw) return { v: 4 };
+  [l => l.v === 3, o => {
+    if (!o.raw) return { v: 4 };
     const raw = Parse.flat(o.raw), now = Parse.neat({ ...o }), keep = k => { const own = Parse.cutUp(o[k]).filter(x => !raw.includes(Parse.flat(x))), left = Parse.cutUp(now[k]); return [...left, ...own.filter(x => !left.some(y => Parse.flat(y) === Parse.flat(x)))].join('. ') || undefined; };
     return { v: 5, other: keep('other'), remarks: keep('remarks'), taxes: now.taxes };
-  });
+  }],
+  // Saved details that lost their subject, such as "Can be transformed to 4 cars".
+  [l => l.v === 4, o => ({ v: 5, ...(o.other ? { other: Parse.clear(o.other, o) } : {}) })],
+  // The house number gets its own field, only the first number of the street moves.
+  [l => l.v === 5, o => { const n = Parse.stored(o); return { v: 6, house: n.house, address: n.address || undefined }; }],
+  // A lot with an old house on it is a House & Lot now, sold at lot value.
+  [l => l.v === 6, o => { const n = Parse.resettle(o); return { v: 7, structure: undefined, type: n.type, class: n.class, landOnly: n.landOnly, other: n.other, condition: n.condition, remarks: n.remarks }; }],
+  // Occupancy, condition, facing, shape and zoning are picked from a list now. Words that do not fit move to the private notes.
+  [l => l.v === 7, o => { const n = Parse.picked(o); return { v: 8, ...Object.fromEntries([...Object.keys(Parse.PICKS), 'until', 'age', 'remarks'].map(k => [k, n[k]])) }; }],
+];
+function upgrade(l) { let out = null; for (const [when, step] of UPGRADES) { const now = { ...l, ...out }; if (when(now)) out = { ...out, ...step(now) }; } return out; }
+function closable(t) {
+  if (t.done) return null;
+  // A question list closes by itself once everything important is known.
+  if (t.ask) { const l = Data.get(t.listing); if (l && !mustAsk(l)) return { done: Date.now(), closed: true }; }
+  // A reminder to complete someone's details closes once there is a number.
+  if (t.fill && (t.people ? !folks(t).length : Data.get(t.person)?.phone)) return { done: Date.now() };
+  return null;
+}
+// Everything that needs a change is saved together, once. Without this, each save would start the next one.
+let tidying = false, tidyNext = false;
+async function tidy() {
+  if (tidying) { tidyNext = true; return; }
+  const old = Data.list('listing').filter(l => UPGRADES.some(([when]) => when(l))), ids = (old.length ? old : Data.list('task').filter(closable)).map(r => r.id); if (!ids.length) return;
+  tidying = true; tidyNext = false; let ok = false;
+  try { await Data.change(ids, old.length ? upgrade : closable); ok = true; } catch {} finally { tidying = false; }
+  if (ok && tidyNext) tidy();
 }
 // ---- routing ----
 let dropFiles = null, turn = 0, shown = '';

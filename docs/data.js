@@ -21,6 +21,14 @@ const DB = (() => {
         tx.oncomplete = () => ok(out); tx.onerror = tx.onabort = () => no(tx.error);
       });
     },
+    async updateAll(ids, fn) {
+      db ??= await open();
+      return new Promise((ok, no) => {
+        const tx = db.transaction('records', 'readwrite'), s = tx.objectStore('records'), now = []; let saved = 0;
+        for (const id of ids) s.get(id).onsuccess = e => { const was = e.target.result, out = fn(was); if (out) { s.put(out); saved++; } if (out || was) now.push(out || was); };
+        tx.oncomplete = () => ok({ now, saved }); tx.onerror = tx.onabort = () => no(tx.error);
+      });
+    },
     put: list => run('records', 'readwrite', s => { for (const r of list) s.put(r); }),
     pic: id => run('pics', 'readonly', s => s.get(id)),
     putPic: (id, blob) => run('pics', 'readwrite', s => s.put(blob, id)),
@@ -38,6 +46,12 @@ const Data = (() => {
     const r = await DB.update(id, old => ({ created: Date.now(), ...old, ...rec, ...(fn && fn(old || {})), id, updated: Math.max(Date.now(), (old?.updated || 0) + 1) }));
     recs.set(id, r); changed(); later();
     return r;
+  }
+  // Many records in one step, with one notice at the end. fn gives what changes in a record, or nothing.
+  async function change(ids, fn) {
+    const all = await DB.updateAll(ids, old => { const o = old && fn(old); return o && { ...old, ...o, id: old.id, updated: Math.max(Date.now(), (old.updated || 0) + 1) }; });
+    for (const r of all.now) if (r.updated > (recs.get(r.id)?.updated || 0)) recs.set(r.id, r);
+    if (all.saved) { changed(); later(); }
   }
   const make = (kind, o) => save({ id: crypto.randomUUID(), kind, ...o });
   const remove = id => save({ id, deleted: true, deletedAt: Date.now() });
@@ -274,6 +288,19 @@ const Data = (() => {
       seen = f.headRevisionId;
     } catch (e) { dirty = true; if (e.status === 404) { fileId = null; seen = null; } throw e; }
   }
+  // A dated copy of the records every week, in its own folder in Drive. Copies are never changed or removed by the app.
+  let copied = '';
+  async function sendCopy() {
+    const now = today(), due = d => !d || (new Date(now) - new Date(d)) / 864e5 >= 7;
+    if (!due(copied) || !recs.size) return;
+    const last = (await json('drive/v3/files?' + new URLSearchParams({ q: "trashed = false and appProperties has { key='kind' and value='backup' }", orderBy: 'createdTime desc', pageSize: 1, fields: 'files(appProperties)' }))).files[0]?.appProperties?.day || '';
+    if (due(last)) {
+      const folder = (await find('folder', 'backups'))?.id || (await send('drive/v3/files?fields=id', 'POST', { name: 'Broker Backups', mimeType: FOLDER, parents: [await root()], appProperties: { folder: 'backups', kind: 'backups' } })).id;
+      await upload({ name: `Broker backup ${now}.json`, parents: [folder], appProperties: { kind: 'backup', day: now } }, new Blob([JSON.stringify({ app: 'broker', saved: new Date().toISOString(), records: [...recs.values()] })], { type: 'application/json' }));
+      copied = now;
+    } else copied = last;
+    status.copied = copied;
+  }
   let dirty = true, behind = false, running = null, again = false, timer = 0;
   function later() { dirty = true; clearTimeout(timer); timer = setTimeout(sync, 1200); }
   function sync() {
@@ -285,7 +312,7 @@ const Data = (() => {
         await reload();
         await sendPhotos();
         try { await token(); } catch (e) { if (!status.old) throw e; }
-        if (!status.old) { await sendRecords(); await sendTrash(); await sendEvents(); if (dirty) await sendRecords(); }
+        if (!status.old) { await sendRecords(); await sendTrash(); await sendEvents(); if (dirty) await sendRecords(); await sendCopy().catch(() => {}); }
         status.sync = status.old ? 'old' : 'done'; status.left = (await Store.photos()).filter(p => p.listing && !resting(recs.get(p.listing))).length;
       } catch (e) { status.sync = 'error'; status.error = e.message; }
       running = null; changed();
@@ -310,7 +337,7 @@ const Data = (() => {
     return l.title || [word || (l.type === 'House and lot' ? 'House & Lot' : l.type === 'Lot' && l.class ? l.class + ' Lot' : l.type || 'Property'), area].filter(Boolean).join(' in ');
   };
   return {
-    status, visitName, guests, withWhom, gist, calWaits, renew: () => { pass = null; }, save, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
+    status, visitName, guests, withWhom, gist, calWaits, renew: () => { pass = null; }, save, change, make, remove, restore, any: id => recs.get(id) || null, list, sync, script, attach, move, small, picture, original, title, get: id => { const r = recs.get(id); return r && !r.deleted ? r : null; },
     onChange: f => listeners.push(f),
     connect(l) { link = l; pass = null; fileId = null; seen = null; rootAsk = null; ids = []; return l ? sync() : null; },
     async start(l) { link = l; recs = new Map((await DB.all()).map(r => [r.id, r])); if (l && typeof document !== 'undefined') sync(); }, reload,

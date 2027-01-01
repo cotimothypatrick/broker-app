@@ -26,7 +26,7 @@ module.exports = function google({ version = 3 } = {}) {
     calls.push(m + ' ' + u.pathname);
     if (u.pathname.endsWith('/generateIds')) return say({ ids: Array.from({ length: 50 }, () => 'g' + ++n) });
     const up = u.pathname.startsWith('/upload/'), id = u.pathname.replace(/^(\/upload)?\/drive\/v3\/files\/?/, ''), f = files.find(x => x.id === id);
-    if (m === 'GET' && !id) return say({ files: files.filter(x => match(u.searchParams.get('q'), x)).slice(0, 1) });
+    if (m === 'GET' && !id) { const all = files.filter(x => match(u.searchParams.get('q'), x)); return say({ files: (/desc/.test(u.searchParams.get('orderBy')) ? all.reverse() : all).slice(0, 1) }); }
     if (m === 'GET') return !f ? say({}, 404) : u.searchParams.get('alt') === 'media' ? say(f.bytes) : say(f);
     let meta, bytes;
     if (up) { const buf = q.postDataBuffer(), b = q.headers()['content-type'].split('boundary=')[1], parts = []; let i = buf.indexOf('--' + b); while (true) { const j = buf.indexOf('--' + b, i + 5); if (j < 0) break; parts.push(buf.subarray(buf.indexOf('\r\n\r\n', i) + 4, j - 2)); i = j; } meta = JSON.parse(parts[0]); bytes = Buffer.from(parts[1]); } else meta = q.postDataJSON();
