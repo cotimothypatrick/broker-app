@@ -282,7 +282,7 @@ function keyFacts(l) {
 }
 const keyRow = l => { const f = keyFacts(l); return f.length > 0 && h('div', { class: 'keys' + (f.length > 4 ? ' five' : '') }, f.map(([i, n, t, u]) => h('div', {}, ic(i), h('b', {}, n, u && h('i', {}, ' ' + u)), h('small', {}, t)))); };
 const basisTag = l => sells(l) && l.price && l.basis !== 'mixed' && BASIS[l.basis] && h('small', { class: 'basis' }, BASIS[l.basis]);
-const sizes = l => { const s = [l.lot && 'LA ' + size('lot', l), l.floor && 'FA ' + size('floor', l)].filter(Boolean).join(', '); return s ? s + ' sqm' : rooms(l); }, sizesOf = l => [l.lot && `Lot ${size('lot', l)} sqm`, l.floor && `Floor ${size('floor', l)} sqm`].filter(Boolean).join(', ');
+const sizesOf = l => ['lot', 'floor'].filter(k => l[k]).map(k => `${nameOf(k, l)} ${size(k, l)} sqm`.replace(/ /g, '\u00a0')).join(', '), sizes = l => sizesOf(l) || rooms(l);
 
 // ---- pictures ----
 function picture(l, cls = '') {
@@ -1549,7 +1549,7 @@ function message(ls, on, style, closing, levels = 'village') {
   const one = (l, i) => {
     const no = i === undefined ? '' : i + 1 + '. ' + (mixed ? word(l) + ': ' : ''), ks = fieldsOf(l).filter(k => k !== 'class' && has(k, l) && !(k === 'until' && has('tenants', l)) && !(k === 'condition' && has('age', l) && Parse.flat(l.age).includes(Parse.flat(l.condition).split(' ').pop()))), occupied = until => (l.tenants && has('tenants', l) ? caps(l.tenants) : 'Occupied') + (until ? ' Until ' + neatly(l.until) : ''), extra = [style !== 'line' && has('landOnly', l) && 'Note: Lot Value Only', has('ejs', l) && 'EJS: Extrajudicial Settlement' + (whoText(l, EJS_LINES) ? ` (${whoText(l, EJS_LINES)})` : ''), has('titleNote', l) && 'Title: ' + titleOf(l), has('pin', l) && 'Map: ' + l.pin];
     const { extra: more, facts } = told(l), slots = k => k === 'cars' ? (['Condo', 'Commercial'].includes(l.type) ? plural(l.cars, 'Parking Slot') : value(k, l)) + more : k === 'tenants' ? occupied(has('until', l)) : value(k, l), sizing = ks.filter(k => ['lot', 'floor'].includes(k)), text = k => k === 'until' ? occupied(true) : neatly(l[k]);
-    if (style === 'line') return join([no + head(l), join([...sizing.map(k => `${k === 'lot' ? 'LA' : 'FA'}: ${size(k, l)} sqm`), rooms(Object.fromEntries(['type', 'beds', 'baths', 'powder', 'cars'].filter(k => k === 'type' || has(k, l)).map(k => [k, l[k]]))), has('price', l) && short(l.price) + (BASIS[l.basis] && l.basis !== 'mixed' ? ' ' + BASIS[l.basis] : ''), rentText(l), has('landOnly', l) && 'Lot Value Only'], ' | '), ...extra], '\n');
+    if (style === 'line') return join([no + head(l), join([...sizing.map(k => `${nameOf(k, l)}: ${size(k, l)} sqm`), rooms(Object.fromEntries(['type', 'beds', 'baths', 'powder', 'cars'].filter(k => k === 'type' || has(k, l)).map(k => [k, l[k]]))), has('price', l) && short(l.price) + (BASIS[l.basis] && l.basis !== 'mixed' ? ' ' + BASIS[l.basis] : ''), rentText(l), has('landOnly', l) && 'Lot Value Only'], ' | '), ...extra], '\n');
     // Numbers and short facts share a line. Anything that reads as a sentence gets its own.
     const words = ks.filter(k => WIDE.includes(k) && k !== 'other');
     if (style === 'short') return join([no + head(l), sizing.map(k => nameOf(k, l) + ': ' + valueOf(k, l)).join(' | '), ks.filter(k => !sizing.includes(k) && !words.includes(k) && k !== 'other').map(slots).join(' | '), ...words.map(text), ...facts, has('price', l) && short(l.price) + nego(l) + (has('each', l) ? ` (${each(l)} per sqm)` : ''), rentText(l), payers(l), ...extra], '\n');
@@ -1603,7 +1603,7 @@ async function viewSend(ids) {
   const forCard = async l => {
     const lines = message([l], on, 'labels', '', level).split('\n'), line = n => lines.find(x => x.startsWith(n + ': '))?.slice(n.length + 2), money = t => { const m = t?.match(/^(\S+)\s*(.*)$/); return m && [m[1], m[2]]; }, rent = money(line('Monthly Rent'));
     const p = on.photos && (l.photos || []).find(x => chosen.has(x.id) && !isPrivate(x)); let photo = null; if (p) { if (!ready.has(p.id)) ready.set(p.id, await forShare(await Data.original(p))); photo = ready.get(p.id); }
-    const facts = [['lot', 'Lot'], ['floor', 'Floor'], ['beds', 'Beds'], ['baths', 'Baths'], ['cars', 'Parking']].map(([k, n]) => [line(nameOf(k, l))?.replace(/ ?sqm\b/g, ' m²').replace(/ \(.*$/, ''), n]).filter(x => x[0]);
+    const facts = [['lot', 'Lot Area'], ['floor', nameOf('floor', l)], ['beds', 'Beds'], ['baths', 'Baths'], ['cars', 'Parking']].map(([k, n]) => [line(nameOf(k, l))?.replace(/ ?sqm\b/g, ' m²').replace(/ \(.*$/, ''), n]).filter(x => x[0]);
     return { photo, land: isLand(l), tag: lines[0].split(':')[0], prices: [money(line('Price')), rent && [rent[0], ['a month', rent[1]].filter(Boolean).join(', ')]].filter(Boolean), title: headline(l, level[l.id]), facts: facts.slice(0, 4), note: line('Note') || '' };
   };
   const makeCards = async my => {
