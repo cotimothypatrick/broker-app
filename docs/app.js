@@ -315,7 +315,7 @@ function badge() {
   b.onclick = () => s.old ? go('update') : Data.sync();
 }
 const head = (title, ...right) => h('header', {}, h('h1', {}, title), h('div', { class: 'right' }, right));
-const brand = () => h('p', { class: 'brand' }, h('img', { src: 'butler.svg', alt: '', width: 36, height: 36 }), 'Broker Butler');
+const brand = () => h('p', { class: 'brand' }, h('img', { src: 'penguin.svg', alt: '', width: 52, height: 45 }), 'Broker Butler');
 const bar = (title, right) => h('header', { class: 'top' }, iconBtn('back', 'Back', back), h('b', {}, label(title)), right || h('span', { class: 'gap' }));
 const field = (label, input, note) => h('label', { class: 'field' }, h('span', {}, /\?$|,.* or /.test(label) ? label : caps(label)), input, note && h('small', {}, note));
 const choose = (options, value, empty) => h('select', {}, empty && h('option', { value: '' }, empty), options.map(o => { const [v, n] = Array.isArray(o) ? o : [o, o]; const e = h('option', { value: v }, n); e.selected = v === value; return e; }));
@@ -938,7 +938,7 @@ function viewToday() {
   const alone = ([l, t]) => t?.wait || found(l), open = asks.filter(x => !alone(x)), gapsLine = open.length > 1 ? [{ ...needItem(open.map(x => x[0])), rank: 7 }] : open.map(([l]) => ({ ...askItem(l), rank: 7 }));
   const list = [...mine.filter(t => dueOf(t) <= now).map(taskItem), ...quiet().map(p => ({ ...quietItem(p), rank: 6 })), ...asks.filter(alone).map(([l, t]) => ({ ...askItem(l, t?.wait ? 'No Reply' : ''), late: !!t?.wait, rank: t?.wait ? 5 : 7 })), ...gapsLine, ...dealsToday()].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || (a.at || '').localeCompare(b.at || '') || a.i - b.i);
   const soon = mine.filter(t => dueOf(t) > now), [next, ...rest] = list, show = allToday ? rest : rest.slice(0, LIMIT);
-  return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head([h('img', { class: 'mark', src: 'butler.svg', alt: '', width: 32, height: 32 }), 'Today'], iconBtn('gear', 'Settings', () => go('settings'))),
+  return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head([h('img', { class: 'mark', src: 'penguin.svg', alt: '', width: 52, height: 45 }), 'Today'], iconBtn('gear', 'Settings', () => go('settings'))),
     next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.run || next.open)) : h('p', { class: 'mut' }, soon.length || listings().length ? 'All done for today.' : 'Nothing to do yet. Tap + to add your first listing.'),
     rest.length > 0 && [h('h2', {}, 'After That', h('small', {}, String(rest.length))), h('ul', { class: 'rows' }, show.map(row))], show.length < rest.length && btn(`Show ${rest.length - show.length} More`, () => { allToday = true; render(); }, 'plain'),
     soon.length > 0 && fold('Coming up', soon.length, h('ul', { class: 'rows' }, soon.map(taskRow))),
