@@ -214,13 +214,59 @@ async function setStatus(id, status, o = {}) {
   for (const t of Data.list('task')) if (t.hold && !t.done && t.listing === id) await Data.save({ id: t.id, done: Date.now() });
   if (status === 'hold' && o.holdUntil) await Data.make('task', { type: 'followup', hold: true, listing: id, person: '', what: 'Still on hold?', date: o.holdUntil });
 }
-// Quick dates for a reminder. "Pick a Date" opens the calendar.
+// ---- Picking a day and a time ----
+// A month to tap. Swipe it, or use the arrows, for another month. The arrow keys work on a computer.
+function monthPick(value, pick, min = '') {
+  const box = h('div', { class: 'month' }), iso = (y, m, d) => AI.day(new Date(y, m, d, 12)); let [y, m] = (value || inDays(0)).split('-').map(Number); m--; let x0 = null, y0 = 0;
+  const turn = n => { if (min && n < 0 && iso(y, m, 0) < min) return; m += n; y += Math.floor(m / 12); m = (m + 12) % 12; draw(); };
+  const arrow = (name, n) => { const b = iconBtn('back', name, () => { turn(n); box.querySelector(`[aria-label="${name}"]`).focus(); }); if (n > 0) b.classList.add('flip'); b.disabled = n < 0 && !!min && iso(y, m, 0) < min; return b; };
+  const draw = focus => {
+    const from = 1 - new Date(y, m, 1).getDay(), days = Array.from({ length: 42 }, (_, i) => iso(y, m, from + i));
+    box.replaceChildren(h('div', { class: 'top' }, arrow('Earlier Month', -1), h('b', { 'aria-live': 'polite' }, new Date(y, m, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })), arrow('Later Month', 1)),
+      h('div', { class: 'grid7' }, ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => h('small', { 'aria-hidden': 'true' }, d)), days.map(d => h('button', { type: 'button', disabled: !!min && d < min, class: [+d.slice(5, 7) !== m + 1 && 'out', d === inDays(0) && 'now'].filter(Boolean).join(' '), 'data-day': d, 'aria-pressed': String(d === value), 'aria-label': dateOf(d).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }), onclick: () => { value = d; pick(d); } }, String(+d.slice(8))))));
+    if (focus) box.querySelector(`[data-day="${focus}"]`)?.focus();
+  };
+  box.onkeydown = e => { const n = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key], at = e.target.dataset?.day; if (!n || !at) return; e.preventDefault(); const to = shift(at, n); if (min && to < min) return; [y, m] = to.split('-').map(Number); m--; draw(to); };
+  box.ontouchstart = e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }; box.ontouchend = e => { const t = e.changedTouches[0], dx = t.clientX - x0; if (x0 !== null && Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(t.clientY - y0)) { e.preventDefault(); turn(dx < 0 ? 1 : -1); } x0 = null; };
+  draw(); return box;
+}
+// Three wheels to swipe: hour, minute, and AM or PM. Hours and minutes go around without an end.
+const ROW = 48;
+function timeWheel(value, set) {
+  const [a, b] = value.split(':').map(Number), mins = [...new Set([...Array.from({ length: 12 }, (_, i) => i * 5), b])].sort((x, y) => x - y), now = { h: a % 12, m: b, p: a < 12 ? 0 : 1 }, starts = [];
+  const tell = () => set(String(now.h + 12 * now.p).padStart(2, '0') + ':' + String(now.m).padStart(2, '0'));
+  const wheel = (k, name, list, text, loops) => {
+    const n = list.length, all = Array.from({ length: n * loops }, (_, i) => list[i % n]), rows = all.map((v, i) => h('div', { onclick: () => to(i, 'smooth') }, text(v)));
+    const el = h('div', { class: 'wheel', tabindex: 0, role: 'spinbutton', 'aria-label': name }, rows); let at = Math.floor(loops / 2) * n + list.indexOf(now[k]);
+    const mark = i => { rows[at].className = ''; at = i; rows[at].className = 'on'; el.setAttribute('aria-valuetext', text(all[at])); el.setAttribute('aria-valuenow', all[at]); };
+    const to = (i, behavior = 'instant') => { if (rows[i]) el.scrollTo({ top: i * ROW, behavior }); };
+    el.onscroll = () => { const i = Math.max(0, Math.min(rows.length - 1, Math.round(el.scrollTop / ROW))); if (i === at) return; mark(i); now[k] = all[i]; tell(); };
+    el.onkeydown = e => { const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); to(at + d); } };
+    mark(at); starts.push(() => to(at)); return el;
+  };
+  const el = h('div', { class: 'wheels' }, wheel('h', 'Hour', Array.from({ length: 12 }, (_, i) => i), v => String(v || 12), 21), h('b', { 'aria-hidden': 'true' }, ':'), wheel('m', 'Minute', mins, v => String(v).padStart(2, '0'), 21), wheel('p', 'AM or PM', [0, 1], v => v ? 'PM' : 'AM', 1));
+  return { el, start: () => starts.forEach(f => f()) };
+}
+// The date and time of an appointment. Tap one to open it right below, and again to close it.
+function whenPick(date, time) {
+  const panel = h('div'), face = (name, text) => h('button', { type: 'button', class: 'face', 'aria-label': `${name}: ${text || 'None'}`, 'aria-expanded': String(open === name), onclick: () => { open = open === name ? '' : name; show(); } }, text || h('span', { class: 'mut' }, 'Choose')); let open = '';
+  const pair = h('div', { class: 'pair' }), one = (name, text) => h('div', { class: 'field' }, h('span', {}, name), face(name, text));
+  const faces = () => pair.replaceChildren(one('Date', dayText(date)), one('Time', clock(time)));
+  const show = () => {
+    if (open === 'Time' && !time) time = '10:00'; faces(); panel.replaceChildren(); if (!open) return;
+    if (open === 'Date') panel.append(monthPick(date, d => { date = d; open = ''; show(); pair.querySelector('button').focus(); }));
+    else { const w = timeWheel(time, t => { time = t; faces(); }); panel.append(w.el, btn('No Time', () => { time = ''; open = ''; show(); }, 'plain')); w.start(); }
+    panel.scrollIntoView({ block: 'nearest' });
+  };
+  faces(); return { el: h('div', {}, pair, panel), fold: () => { open = ''; show(); }, get date() { return date; }, get time() { return time; } };
+}
+// Quick dates for a reminder. "Pick a Date" opens the month.
 function dayChips(value, set, options, none) {
-  const box = h('div', { class: 'chips wrap days' }), date = h('input', { type: 'date', 'aria-label': 'Pick a date', min: inDays(0), onchange: () => { if (date.value) { value = date.value; draw(); set(value); } } });
-  const draw = () => { const own = value && !options.some(o => inDays(o[1]) === value); date.value = value || ''; date.hidden = !own;
-    box.replaceChildren(...(none ? [h('button', { type: 'button', 'aria-pressed': String(!value), onclick: () => { value = ''; draw(); set(''); } }, none)] : []), ...options.map(([n, d]) => h('button', { type: 'button', 'aria-pressed': String(inDays(d) === value), onclick: () => { value = inDays(d); draw(); set(value); } }, n)),
-      h('button', { type: 'button', 'aria-pressed': String(!!own), onclick: () => { date.hidden = false; try { date.showPicker(); } catch { date.focus(); } } }, 'Pick a Date')); };
-  draw(); return { el: h('div', {}, box, date), show: v => { value = v; draw(); } };
+  const box = h('div', { class: 'chips wrap days' }), month = h('div'); let open = false;
+  const draw = () => { const own = value && !options.some(o => inDays(o[1]) === value); month.replaceChildren(...(open ? [monthPick(value, d => { value = d; open = false; draw(); set(d); }, inDays(0))] : []));
+    box.replaceChildren(...(none ? [h('button', { type: 'button', 'aria-pressed': String(!value), onclick: () => { value = ''; open = false; draw(); set(''); } }, none)] : []), ...options.map(([n, d]) => h('button', { type: 'button', 'aria-pressed': String(inDays(d) === value), onclick: () => { value = inDays(d); open = false; draw(); set(value); } }, n)),
+      h('button', { type: 'button', 'aria-pressed': String(!!own), 'aria-expanded': String(open), onclick: () => { open = !open; draw(); if (open) month.scrollIntoView({ block: 'nearest' }); } }, own ? dayText(value) : 'Pick a Date')); };
+  draw(); return { el: h('div', {}, box, month), show: v => { value = v; open = false; draw(); } };
 }
 function holdSheet(id) {
   const l = Data.get(id), note = h('input', { type: 'text', value: l.holdNote || '', autocomplete: 'off', placeholder: 'Owner is traveling' }); let until = !held(l) || (l.holdUntil && l.holdUntil <= inDays(0)) ? inDays(30) : l.holdUntil || '';
@@ -776,7 +822,7 @@ function editTask(t = {}) {
   const viewing = t.type === 'viewing', name = viewing ? 'Appointment' : 'Reminder'; let meet = !!t.meet;
   const what = viewing ? h('textarea', { rows: 3, class: 'long', value: t.what || '' }) : h('input', { type: 'text', value: t.what || '', autocomplete: 'off', placeholder: 'Ask if the price is final' });
   const who = viewing ? namePicker(Data.guests(t), undefined, { label: 'Who Is Viewing' }) : h('input', { type: 'text', value: t.person ? Data.get(t.person)?.name || '' : '', 'data-people': 'on', autocomplete: 'off', placeholder: 'Name' });
-  const date = h('input', { type: 'date', value: t.date || inDays(0) }), time = h('input', { type: 'time', value: t.time || '' }); let on = t.date || inDays(1);
+  const at = whenPick(t.date || inDays(0), t.time || ''); let on = t.date || inDays(1);
   const l = choose(listings().filter(x => listed(x) || x.id === t.listing).map(x => [x.id, titled(x) + ', ' + cost(x)]), t.listing, viewing ? 'Choose' : 'None');
   // An appointment can have several listings, in the order you will visit them.
   let ids = viewing ? visitIds(t).filter(id => Data.any(id)) : []; const rows = h('ul', { class: 'rows stops' }), picks = h('div', { class: 'field' });
@@ -787,19 +833,19 @@ function editTask(t = {}) {
   const part = h('div', {}), kinds = h('div', { class: 'chips wrap' }), draw = () => {
     kinds.replaceChildren(...['Viewing', 'Meeting'].map((n, i) => h('button', { type: 'button', 'aria-pressed': String(meet === !!i), onclick: () => { meet = !!i; draw(); } }, n)));
     drawPicks(); l.setAttribute('aria-label', meet ? 'Listing (Optional)' : 'Which Listing'); picks.replaceChildren(h('span', {}, meet ? 'Listings (Optional)' : 'Which Listings'), rows, l);
-    const place = picks, name = who.el, when = h('div', { class: 'pair' }, field('Date', date), field('Time', time)), note = field('Notes', what);
-    who.label(meet ? 'Who You Are Meeting' : 'Who Is Viewing'); part.replaceChildren(...(meet ? [name, when, note, place] : [place, name, when, note])); };
+    const place = picks, name = who.el, when = at.el, note = field('Notes', what);
+    at.fold(); who.label(meet ? 'Who You Are Meeting' : 'Who Is Viewing'); part.replaceChildren(...(meet ? [name, when, note, place] : [place, name, when, note])); };
   const cal = h('input', { type: 'checkbox', checked: t.cal !== false });
   if (viewing) draw();
   sheet(h('h2', { tabindex: -1, autofocus: true }, (t.id ? 'Edit ' : 'New ') + name),
     viewing ? [kinds, part, h('label', { class: 'check' }, cal, h('span', {}, 'Add to Google Calendar'))]
       : [field('What to Remember', what), h('h3', {}, 'When'), dayChips(on, v => { on = v; }, [['Today', 0], ['Tomorrow', 1], ['In 3 Days', 3], ['Next Week', 7]]).el, field('Person (Optional)', who), field('Listing (Optional)', l)],
     btn('Save ' + name, async () => {
-      const day = viewing ? date.value : on; if (!day) return toast('Pick a date first.');
+      const day = viewing ? at.date : on; if (!day) return toast('Pick a date first.');
       const names = viewing ? who.names().map(x => x.name) : [who.value.trim()].filter(Boolean);
       if (!(names.length || what.value.trim() || l.value || ids.length)) return toast(viewing ? meet ? 'Add who you are meeting first.' : 'Pick a listing or add a name first.' : 'Type what to remember first.');
       const gs = []; for (const n of names) { const x = await personFor(n, meet ? '' : 'Buyer'); if (x && !gs.some(y => y.id === x.id)) gs.push(x); } const p = gs[0], gids = gs.map(x => x.id);
-      const o = { type: t.type || 'followup', ...(viewing ? { meet, cal: cal.checked, with: gids.length > 1 ? gids : [] } : {}), person: p?.id || '', what: what.value.trim(), date: day, time: viewing ? time.value : '', listing: viewing ? ids[0] || '' : l.value, ...(viewing ? { listings: ids } : {}) };
+      const o = { type: t.type || 'followup', ...(viewing ? { meet, cal: cal.checked, with: gids.length > 1 ? gids : [] } : {}), person: p?.id || '', what: what.value.trim(), date: day, time: viewing ? at.time : '', listing: viewing ? ids[0] || '' : l.value, ...(viewing ? { listings: ids } : {}) };
       // A new day or time has to be confirmed again. A new person or a listing taken out only undoes their own confirmation.
       const was = t.id && viewing && Data.get(t.id), moved = was && (was.date !== day || (was.time || '') !== o.time);
       if (was) { const clean = x => Object.fromEntries(Object.entries(x).filter(([k]) => !moved && !(/^(?:(?:re)?b|a):/.test(k) && !gids.includes(k.split(':')[1])) && !(/^(?:re)?l:/.test(k) && !ids.includes(k.split(':')[1])))); Object.assign(o, { ok: clean(marksOf(was, 'ok')), msgs: clean(marksOf(was, 'msgs')), told: false, ...(moved ? { held: 0 } : {}) }); }
@@ -1147,15 +1193,16 @@ function form(id, d, waiting, first) {
     })();
   }
   // Fills in the form from the screenshots, as if the words were pasted. While pictures are still being read it fills in what is clear, and asks nothing yet.
+  const showShots = shots => source.replaceChildren(h('details', {}, h('summary', {}, 'Check the numbers against the picture'), h('div', { class: 'seen', tabindex: 0 }, shots.map(p => h('img', { src: URL.createObjectURL(blobOf(p)), alt: 'The screenshot that was read' })))));
   function takeDetails(early) {
-    if (id || anyway) return; const shots = waiting.filter(p => p.sort?.kind === 'Screenshot' && p.sort.listings?.length), fresh = shots.filter(p => !used.includes(p.id)); if (!fresh.length) return;
+    if (id || anyway) return; const shots = waiting.filter(p => p.sort?.kind === 'Screenshot' && p.sort.listings?.length), fresh = shots.filter(p => !used.includes(p.id)); if (!fresh.length) { if (shots.length && !source.firstChild) showShots(shots); return; } // After a restart the picture is still there to compare.
     const list = Reader.group([...new Set(shots.flatMap(p => p.sort.listings))]), name = shots.map(p => p.sort.name).find(Boolean);
     const use = text => {
       used.push(...fresh.map(p => p.id));
       // Words you have changed by hand stay as they are. Only a new screenshot adds to them.
       const own = d.seen && !F.raw.value.includes(d.seen), known = d.seenIds || []; d.seenIds = shots.map(p => p.id);
       if (own) { const more = fresh.filter(p => !known.includes(p.id)); if (!more.length) return; text = Reader.group([...new Set(more.flatMap(p => p.sort.listings))]).join('\n\n'); }
-      source.replaceChildren(h('details', {}, h('summary', {}, 'Check the numbers against the picture'), h('div', { class: 'seen', tabindex: 0 }, shots.map(p => h('img', { src: URL.createObjectURL(blobOf(p)), alt: 'The screenshot that was read' })))));
+      showShots(shots);
       mapNote.replaceChildren(); if (shots.some(p => p.sort.link) && !F.pin.value) mapNote.append(h('p', { class: 'mut' }, 'There is a map link in the picture. One wrong letter would open another place, so please copy it from the chat and paste it in Google Maps link.'));
       if (!aiKey) source.append(h('p', { class: 'mut' }, 'Your phone read this by itself, and can miss words. ', h('a', { href: '#ai' }, 'Let Google AI Read Screenshots')));
       // A better reading replaces the first one.
