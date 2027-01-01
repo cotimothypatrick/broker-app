@@ -1560,7 +1560,7 @@ function message(ls, on, style, closing, levels = 'village') {
 async function viewSend(ids) {
   const ls = ids.split(',').map(Data.get).filter(Boolean);
   if (!ls.length) return [bar('Send'), h('p', { class: 'mut' }, 'Nothing to send.')];
-  const kept = await Store.get('parts') || {}, on = {}, has = PARTS.filter(p => (p[0] !== 'card' || (ls.length === 1 && navigator.share)) && ls.some(l => p[3](l)));
+  const kept = await Store.get('parts') || {}, on = {}, has = PARTS.filter(p => (p[0] !== 'card' || navigator.share) && ls.some(l => p[3](l)));
   const papers = ls.flatMap(l => (l.docs || []).filter(d => !isChat(d)).map((d, i, all) => { const n = d.kind || 'Document', twins = all.filter(x => (x.kind || 'Document') === n); return [d, n + (twins.length > 1 ? ' ' + (twins.indexOf(d) + 1) : ''), l]; })); has.push(...papers.map(([d, n]) => ['doc-' + d.id, n, 0, () => true]));
   // Who Pays starts ticked every time, so buyers are not surprised later. Private details always start hidden, even if they were sent last time.
   for (const [k, , d] of has) on[k] = d ? k === 'who' || kept[k] !== false : false;
@@ -1575,7 +1575,7 @@ async function viewSend(ids) {
   const count = ls.reduce((n, l) => n + (l.photos?.length || 0), 0);
   const draw = () => { if (!edited) text.value = message(ls, on, style, closing, level); const off = [...new Set(has.filter(p => !on[p[0]] && !p[2]).map(p => ls.length > 1 && p[0].startsWith('doc-') ? 'Documents' : p[1]))]; hidden.textContent = [style === 'line' && 'Quick List shows only the size, rooms, parking and price.', off.length && 'Hidden: ' + off.join(', ') + '.'].filter(Boolean).join(' '); };
   // Chrome allows at most 10 files and 50 MB in one share, documents included. You pick which photos go, starting from your last choice, or the first ones of each listing.
-  const MOST = 10, ready = new Map(), shots = ls.flatMap(l => l.photos || []), chosen = new Set(), cardOn = () => !!on.card && !more, papersOn = () => more ? [] : papers.map(p => p[0]).filter(d => on['doc-' + d.id]);
+  const MOST = 10, ready = new Map(), shots = ls.flatMap(l => l.photos || []), chosen = new Set(), cardOn = () => on.card && !more ? Card.pages(ls.length) : 0, papersOn = () => more ? [] : papers.map(p => p[0]).filter(d => on['doc-' + d.id]);
   // Starred photos come first, then your last choice, or the first ones of each listing.
   { const lists = ls.map(l => { const mine = (l.photos || []).filter(p => !isPrivate(p)), last = l.chosen?.length ? mine.filter(p => p.star || l.chosen.includes(p.id)) : []; return [...(last.length ? last : mine)].sort((a, b) => !!b.star - !!a.star); });
     for (let i = 0; chosen.size < MOST && lists.some(x => i < x.length); i++) for (const x of lists) if (x[i] && chosen.size < MOST) chosen.add(x[i].id); }
@@ -1599,19 +1599,23 @@ async function viewSend(ids) {
   const tip = h('p', { class: 'mut tip', hidden: true }, 'The message gets copied. Paste it after the photos.');
   const showShare = () => { share.disabled = false; share.lastChild.textContent = files?.length ? 'Share ' + word(files) : 'Share'; tip.hidden = !files?.length || more; };
   // The card is made from the same words as the message, so a detail that is hidden there can never show here.
-  const cardPic = h('img', { class: 'cardpic', alt: 'The listing card', hidden: true }), cardBox = h('div', { hidden: true }, h('h2', {}, 'Listing Card'), cardPic, h('p', { class: 'mut' }, 'It shows the details you ticked. Changes you type in the message do not show here.'), !me().sign && h('p', {}, h('a', { href: '#settings' }, 'Add Your Name and Number')));
-  const makeCard = async my => {
-    const l = ls[0], lines = message(ls, on, 'labels', '', level).split('\n'), line = n => lines.find(x => x.startsWith(n + ': '))?.slice(n.length + 2), money = t => { const m = t?.match(/^(\S+)\s*(.*)$/); return m && [m[1], m[2]]; }, rent = money(line('Monthly Rent'));
-    const p = on.photos && shots.find(x => chosen.has(x.id) && !isPrivate(x)); let photo = null; if (p) { if (!ready.has(p.id)) ready.set(p.id, await forShare(await Data.original(p))); photo = ready.get(p.id); }
-    const f = await Card.make({ photo, tag: lines[0].split(':')[0], prices: [money(line('Price')), rent && [rent[0], ['a month', rent[1]].filter(Boolean).join(', ')]].filter(Boolean), title: headline(l, level[l.id]), facts: ['lot', 'floor', 'beds', 'baths', 'cars'].map(k => [line(nameOf(k, l)), nameOf(k, l)]).filter(x => x[0]).slice(0, 4), note: line('Note') || '', sign: (me().sign || '').split('\n').map(x => x.trim()).filter(Boolean) });
-    if (my === wanted) { URL.revokeObjectURL(cardPic.src); cardPic.src = URL.createObjectURL(f); cardPic.hidden = false; } return f;
+  const cardPics = h('div', { class: 'cardpics' }), cardBox = h('div', { hidden: true }, h('h2', {}, 'Listing Card'), cardPics, h('p', { class: 'mut' }, 'It shows the details you ticked. Changes you type in the message do not show here.'), !me().sign && h('p', {}, h('a', { href: '#settings' }, 'Add Your Name and Number')));
+  const forCard = async l => {
+    const lines = message([l], on, 'labels', '', level).split('\n'), line = n => lines.find(x => x.startsWith(n + ': '))?.slice(n.length + 2), money = t => { const m = t?.match(/^(\S+)\s*(.*)$/); return m && [m[1], m[2]]; }, rent = money(line('Monthly Rent'));
+    const p = on.photos && (l.photos || []).find(x => chosen.has(x.id) && !isPrivate(x)); let photo = null; if (p) { if (!ready.has(p.id)) ready.set(p.id, await forShare(await Data.original(p))); photo = ready.get(p.id); }
+    const facts = [['lot', 'Lot'], ['floor', 'Floor'], ['beds', 'Beds'], ['baths', 'Baths'], ['cars', 'Parking']].map(([k, n]) => [line(nameOf(k, l))?.replace(/ ?sqm\b/g, ' m²').replace(/ \(.*$/, ''), n]).filter(x => x[0]);
+    return { photo, land: isLand(l), tag: lines[0].split(':')[0], prices: [money(line('Price')), rent && [rent[0], ['a month', rent[1]].filter(Boolean).join(', ')]].filter(Boolean), title: headline(l, level[l.id]), facts: facts.slice(0, 4), note: line('Note') || '' };
+  };
+  const makeCards = async my => {
+    const list = []; for (const l of ls) list.push(await forCard(l)); const made = await Card.make(list, (me().sign || '').split('\n').map(x => x.trim()).filter(Boolean));
+    if (my === wanted) { for (const i of cardPics.children) URL.revokeObjectURL(i.src); cardPics.replaceChildren(...made.map((f, i) => h('img', { class: 'cardpic', alt: 'Listing card' + (i ? ' ' + (i + 1) : ''), src: URL.createObjectURL(f) }))); } return made;
   };
   const load = () => {
-    cardBox.hidden = !on.card; fitLimit(); drawPicks(); const want = [...(cardOn() ? ['card'] : []), ...papersOn().map(d => [d, true]), ...(on.photos ? shots.filter(p => chosen.has(p.id)) : []).map(p => [p, false])];
+    cardBox.hidden = !on.card; fitLimit(); drawPicks(); const want = [...Array.from({ length: cardOn() }, (_, i) => ['card', i]), ...papersOn().map(d => [d, true]), ...(on.photos ? shots.filter(p => chosen.has(p.id)) : []).map(p => [p, false])];
     const my = ++wanted; files = []; if (!want.length) return showShare();
-    files = null; share.disabled = true; const got = [], left = want.map((w, i) => w === 'card' ? [w, 0, i] : [...w, i]); let failed = '', n = 0;
+    files = null; share.disabled = true; const got = [], left = want.map((w, i) => [...w, i]), cards = cardOn() ? makeCards(my) : null; cards?.catch(() => {}); let failed = '', n = 0;
     const say = () => { if (my === wanted) share.lastChild.textContent = `Getting ${n} of ${want.length}…`; }; say();
-    Promise.all(Array.from({ length: 4 }, async () => { for (let w; my === wanted && (w = left.shift());) { try { if (w[0] === 'card') { got[w[2]] = await makeCard(my); continue; } if (!ready.has(w[0].id)) ready.set(w[0].id, await forShare(await Data.original(w[0]), w[1])); got[w[2]] = ready.get(w[0].id); } catch (e) { failed = e.message; } n++; say(); } }))
+    Promise.all(Array.from({ length: 4 }, async () => { for (let w; my === wanted && (w = left.shift());) { try { if (w[0] === 'card') { got[w[2]] = (await cards)[w[1]]; continue; } if (!ready.has(w[0].id)) ready.set(w[0].id, await forShare(await Data.original(w[0]), w[1])); got[w[2]] = ready.get(w[0].id); } catch (e) { failed = e.message; } n++; say(); } }))
       .then(() => { if (my !== wanted) return; files = got.filter(Boolean); showShare(); if (files.length < want.length) toast(`${plural(want.length - files.length, 'file')} could not be loaded. ${failed}.`, 'Try again', load); });
   };
   // Each name is noted once, even when you share and then copy.

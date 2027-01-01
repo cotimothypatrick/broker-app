@@ -165,4 +165,4 @@ main.add{display:flex;flex-direction:column;min-height:100dvh}main.add>*{flex:no
 @media(min-width:900px){#tabs .brand{display:flex;order:-2}.mark{display:none}}
 .done{text-align:center;padding:36px 0 28px}.done img{display:block;margin:0 auto 14px}.done b{display:block;font-size:20px}.done p{margin:2px 0 0;color:var(--mut)}
 .reader img{flex:none;animation:nod 1.6s ease-in-out infinite}@keyframes nod{50%{transform:translateY(3px) rotate(4deg)}}@media(prefers-reduced-motion:reduce){.reader img{animation:none}}
-.cardpic{display:block;width:min(100%,320px);border-radius:14px;border:1px solid var(--line)}.cardpic[hidden]{display:none}
+.cardpic{display:block;width:min(100%,320px);border-radius:14px;border:1px solid var(--line)}.cardpics{display:flex;flex-wrap:wrap;gap:12px}
