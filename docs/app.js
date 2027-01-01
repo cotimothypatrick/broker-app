@@ -315,7 +315,8 @@ function badge() {
   b.onclick = () => s.old ? go('update') : Data.sync();
 }
 const head = (title, ...right) => h('header', {}, h('h1', {}, title), h('div', { class: 'right' }, right));
-const brand = () => h('p', { class: 'brand' }, h('img', { src: 'penguin.svg', alt: '', width: 52, height: 45 }), 'Broker Butler');
+const brand = () => h('p', { class: 'brand' }, butler(52), 'Broker Butler');
+const butler = (w, cls) => h('img', { class: cls || null, src: 'penguin.svg', alt: '', width: w, height: Math.round(w * .867) });
 const bar = (title, right) => h('header', { class: 'top' }, iconBtn('back', 'Back', back), h('b', {}, label(title)), right || h('span', { class: 'gap' }));
 const field = (label, input, note) => h('label', { class: 'field' }, h('span', {}, /\?$|,.* or /.test(label) ? label : caps(label)), input, note && h('small', {}, note));
 const choose = (options, value, empty) => h('select', {}, empty && h('option', { value: '' }, empty), options.map(o => { const [v, n] = Array.isArray(o) ? o : [o, o]; const e = h('option', { value: v }, n); e.selected = v === value; return e; }));
@@ -937,9 +938,9 @@ function viewToday() {
   // Someone who did not reply keeps a line, and so does a title that was read. The other listings with missing details share one, so they never bury the day.
   const alone = ([l, t]) => t?.wait || found(l), open = asks.filter(x => !alone(x)), gapsLine = open.length > 1 ? [{ ...needItem(open.map(x => x[0])), rank: 7 }] : open.map(([l]) => ({ ...askItem(l), rank: 7 }));
   const list = [...mine.filter(t => dueOf(t) <= now).map(taskItem), ...quiet().map(p => ({ ...quietItem(p), rank: 6 })), ...asks.filter(alone).map(([l, t]) => ({ ...askItem(l, t?.wait ? 'No Reply' : ''), late: !!t?.wait, rank: t?.wait ? 5 : 7 })), ...gapsLine, ...dealsToday()].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || (a.at || '').localeCompare(b.at || '') || a.i - b.i);
-  const soon = mine.filter(t => dueOf(t) > now), [next, ...rest] = list, show = allToday ? rest : rest.slice(0, LIMIT);
-  return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head([h('img', { class: 'mark', src: 'penguin.svg', alt: '', width: 52, height: 45 }), 'Today'], iconBtn('gear', 'Settings', () => go('settings'))),
-    next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.run || next.open)) : h('p', { class: 'mut' }, soon.length || listings().length ? 'All done for today.' : 'Nothing to do yet. Tap + to add your first listing.'),
+  const soon = mine.filter(t => dueOf(t) > now), [next, ...rest] = list, show = allToday ? rest : rest.slice(0, LIMIT), done = !next && (soon.length || listings().length);
+  return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head([!done && butler(52, 'mark'), 'Today'], iconBtn('gear', 'Settings', () => go('settings'))),
+    next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.run || next.open)) : done ? h('div', { class: 'done' }, butler(150), h('b', {}, 'All done for today.'), h('p', {}, 'Your butler will keep watch.')) : h('p', { class: 'mut' }, 'Nothing to do yet. Tap + to add your first listing.'),
     rest.length > 0 && [h('h2', {}, 'After That', h('small', {}, String(rest.length))), h('ul', { class: 'rows' }, show.map(row))], show.length < rest.length && btn(`Show ${rest.length - show.length} More`, () => { allToday = true; render(); }, 'plain'),
     soon.length > 0 && fold('Coming up', soon.length, h('ul', { class: 'rows' }, soon.map(taskRow))),
     noteCard()];
@@ -1162,7 +1163,7 @@ function form(id, d, waiting, first) {
     if (!here() || !saver) return; const on = reading(), shots = waiting.filter(p => p.sort?.kind === 'Screenshot').length;
     main.classList.toggle('filling', on); if (!saver.disabled) nameSave(on ? 'Reading…' : id ? 'Save Changes' : 'Save Listing'); saver.classList.toggle('later', on);
     reader.hidden = !on && !trouble; reader.className = 'reader' + (!on && trouble ? ' warnbox askbox' : '');
-    if (on) reader.replaceChildren(h('i', { class: 'spin', 'aria-hidden': 'true' }), h('div', {}, h('b', {}, filled ? 'Filled in. Still looking at the other pictures' : shots ? `Reading your ${shots > 1 ? 'screenshots' : 'screenshot'}` : 'Looking at your pictures'), h('span', {}, filled ? 'A few details below may still change.' : shots ? 'The details below will fill in by themselves.' : 'If one is a screenshot of a listing, the details below will fill in by themselves.')));
+    if (on) reader.replaceChildren(butler(52), h('div', {}, h('b', {}, filled ? 'Filled in. Still looking at the other pictures' : shots ? `Your butler is reading your ${shots > 1 ? 'screenshots' : 'screenshot'}` : 'Your butler is looking at your pictures'), h('span', {}, filled ? 'A few details below may still change.' : shots ? 'The details below will fill in by themselves.' : 'If one is a screenshot of a listing, the details below will fill in by themselves.')));
     else if (trouble) reader.replaceChildren(h('div', {}, h('b', {}, trouble)));
   }
   const tallOne = async p => { if (isPdf(p)) return false; if (/screenshot/i.test(p.name)) return true; const i = new Image(), u = URL.createObjectURL(blobOf(p)); try { return await new Promise(ok => { i.onload = () => ok(i.naturalHeight / i.naturalWidth > 1.9); i.onerror = () => ok(false); i.src = u; }); } finally { URL.revokeObjectURL(u); } };
