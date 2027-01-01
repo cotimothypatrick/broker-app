@@ -115,7 +115,7 @@ const Data = (() => {
   function folderFor(l) {
     if (l.folder) return l.folder;
     return folders[l.id] ??= (async () => {
-      const f = (await find('folder', l.id)) || await send('drive/v3/files?fields=id', 'POST', { name: title(l), mimeType: FOLDER, parents: [await root()], appProperties: { folder: l.id, kind: 'batch' } });
+      const f = (await find('folder', l.id)) || await send('drive/v3/files?fields=id', 'POST', { name: (l.kind === 'deal' ? 'Deal, ' : '') + title(l), mimeType: FOLDER, parents: [await root()], appProperties: { folder: l.id, kind: 'batch' } });
       await save({ id: l.id, folder: f.id });
       return f.id;
     })().finally(() => { delete folders[l.id]; });

@@ -196,7 +196,7 @@ function editLead(x) {
     const id = x.id || (await Data.make('lead', o)).id; if (x.id) await Data.save({ id, ...o }); await setStage(id, stage);
     const t = leadTask(id), date = stage === 'Not Interested' ? '' : on;
     if (t && !date) await Data.save({ id: t.id, done: Date.now() }); else if (t) await Data.save({ id: t.id, date, person: contactOf(o) }); else if (date) await Data.make('task', { type: 'followup', lead: id, listing, person: contactOf(o), what: '', date });
-    toast('Saved.' + (date && active(Data.get(listing)) && (!x.id || touched) ? ' ' + remindText(date) : '')); render();
+    toast('Saved.' + (date && active(Data.get(listing)) && (!x.id || touched) ? ' ' + remindText(date) : '')); if (stage === 'Offered' && (!x.id || x.stage !== stage)) await dealFromLead(id); render();
   };
   sheet(h('h2', { tabindex: -1, autofocus: true }, x.id ? leadName(x) : 'Add a ' + what), h('p', { class: 'mut' }, titled(l)),
     sentNames.length > 0 && [h('h3', {}, 'You Sent It To'), h('div', { class: 'chips wrap' }, sentNames.map(n => h('button', { type: 'button', onclick: () => pick(n) }, n)))],
@@ -303,7 +303,7 @@ function photo(p, alt, cls = '') {
 // ---- frame ----
 const TABS = [['today', 'Today', 'today'], ['listings', 'Listings', 'home'], ['add', 'Add', 'plus'], ['deals', 'Transactions', 'deal'], ['buyers', 'People', 'buyer']];
 function frame(route) {
-  const on = { note: 'today', ap: 'today', ask: 'listings', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers' }[route] || route;
+  const on = { note: 'today', ap: 'today', ask: 'listings', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers', deal: 'deals', dealnew: 'deals' }[route] || route;
   $('tabs').hidden = !link;
   $('tabs').replaceChildren(...TABS.map(([r, n, i]) => h('a', { href: '#' + r, class: r === 'add' ? 'plus' : '', 'aria-label': r === 'add' ? n : null, 'aria-current': r === on ? 'page' : null }, h('i', {}, ic(i)), r === 'add' ? h('span', { class: 'word' }, n) : n)));
 }
@@ -801,7 +801,7 @@ async function resolve(id, undo) {
 }
 // Changes the stage right away.
 function stageChips(x) {
-  const box = h('div', { class: 'chips wrap' }), draw = () => box.replaceChildren(...['Interested', 'Viewing', 'Offered', 'Not Interested'].map(s => h('button', { type: 'button', 'aria-pressed': String(Data.get(x.id)?.stage === s), onclick: async () => { await setStage(x.id, s); draw(); if (s === 'Not Interested') { closeSheet(); toast('Marked Not Interested. No more reminders for this one.'); } } }, s)));
+  const box = h('div', { class: 'chips wrap' }), draw = () => box.replaceChildren(...['Interested', 'Viewing', 'Offered', 'Not Interested'].map(s => h('button', { type: 'button', 'aria-pressed': String(Data.get(x.id)?.stage === s), onclick: async () => { await setStage(x.id, s); draw(); if (s === 'Offered') { if (await dealFromLead(x.id)) closeSheet(); } if (s === 'Not Interested') { closeSheet(); toast('Marked Not Interested. No more reminders for this one.'); } } }, s)));
   draw(); return box;
 }
 async function finish(t) {
@@ -935,7 +935,7 @@ function viewToday() {
   const asks = toAsk(), asked = new Set(asks.map(x => x[1]?.id)), mine = tasks().filter(t => !asked.has(t.id)), now = inDays(0);
   // Someone who did not reply keeps a line, and so does a title that was read. The other listings with missing details share one, so they never bury the day.
   const alone = ([l, t]) => t?.wait || found(l), open = asks.filter(x => !alone(x)), gapsLine = open.length > 1 ? [{ ...needItem(open.map(x => x[0])), rank: 7 }] : open.map(([l]) => ({ ...askItem(l), rank: 7 }));
-  const list = [...mine.filter(t => dueOf(t) <= now).map(taskItem), ...quiet().map(p => ({ ...quietItem(p), rank: 6 })), ...asks.filter(alone).map(([l, t]) => ({ ...askItem(l, t?.wait ? 'No Reply' : ''), late: !!t?.wait, rank: t?.wait ? 5 : 7 })), ...gapsLine].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || (a.at || '').localeCompare(b.at || '') || a.i - b.i);
+  const list = [...mine.filter(t => dueOf(t) <= now).map(taskItem), ...quiet().map(p => ({ ...quietItem(p), rank: 6 })), ...asks.filter(alone).map(([l, t]) => ({ ...askItem(l, t?.wait ? 'No Reply' : ''), late: !!t?.wait, rank: t?.wait ? 5 : 7 })), ...gapsLine, ...dealsToday()].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || (a.at || '').localeCompare(b.at || '') || a.i - b.i);
   const soon = mine.filter(t => dueOf(t) > now), [next, ...rest] = list, show = allToday ? rest : rest.slice(0, LIMIT);
   return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head('Today', iconBtn('gear', 'Settings', () => go('settings'))),
     next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.run || next.open)) : h('p', { class: 'mut' }, soon.length || listings().length ? 'All done for today.' : 'Nothing to do yet. Tap + to add your first listing.'),
@@ -998,6 +998,7 @@ function viewListing(id) {
   if (n) l.photos.forEach((p, i) => { const [star, hush] = strip.children[i].children; star.setAttribute('aria-pressed', String(!!p.star)); star.textContent = p.star ? '★' : '☆'; hush.setAttribute('aria-pressed', String(isPrivate(p))); hush.textContent = isPrivate(p) ? '✓ Private' : 'Private'; });
   const pays = whoLines(l), then = f => () => { closeSheet(); f(); };
   const more = () => sheet(h('h2', {}, titled(l)), btn('Set a reminder', then(() => editTask({ type: 'followup', listing: id })), 'soft'), btn('Set an Appointment', then(() => editTask({ type: 'viewing', listing: id })), 'soft'),
+    sells(l) && (dealOn(id) ? btn('Open the Deal', then(() => go('deal-' + dealOn(id).id)), 'soft') : listed(l) && btn('Start a Deal', then(() => dealStart(l)), 'soft')),
     listed(l) && gaps(l).length > 0 && btn('Resolve Missing Details', then(() => go('ask-' + id)), 'soft'),
     ...(listed(l) ? [held(l) ? btn('Make active again', then(() => setStatus(id, 'active')), 'soft') : btn('Put on hold', () => holdSheet(id), 'soft'), sells(l) && btn('Mark sold', then(() => setStatus(id, 'sold')), 'soft'), rents(l) && btn('Mark rented', then(() => setStatus(id, 'rented')), 'soft'), btn('Off the market', then(() => setStatus(id, 'off')), 'soft')] : [btn('Put back on the market', then(() => setStatus(id, 'active')), 'soft')]),
     btn('Delete listing', then(() => deleteListing(id)), 'plain bad'), btn('Cancel', closeSheet, 'plain'));
@@ -1079,9 +1080,9 @@ function popUp(box, button, menu) {
   const toggle = () => { if (!menu.hidden) return close(); menu.hidden = false; menu.classList.toggle('up', button.getBoundingClientRect().bottom + menu.offsetHeight + 90 > innerHeight); button.setAttribute('aria-expanded', 'true'); addEventListener('pointerdown', outside); addEventListener('keydown', esc); menu.firstChild.focus({ preventScroll: true }); };
   return { close, toggle };
 }
-function adder(id, label, onFiles, face) {
+function adder(id, label, onFiles, face, anyFile) {
   const take = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) onFiles(f); };
-  const any = h('input', { id, type: 'file', accept: 'image/*,application/pdf', multiple: true, onchange: take }), camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', onchange: take }), photos = h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: take });
+  const any = h('input', { id, type: 'file', accept: anyFile ? null : 'image/*,application/pdf', multiple: true, onchange: take }), camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', onchange: take }), photos = h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: take });
   const files = async () => {
     // Goes straight to Files. The plain way makes Android ask again whether to use the camera.
     if (!window.showOpenFilePicker) return any.click();
@@ -1834,7 +1835,7 @@ async function viewTest() {
 }
 function viewAI() {
   const key = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: '' });
-  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads only when you tap. Look for the sparkle: it reads messages, chat screenshots, titles and lot plans. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, and the titles and lot plans you ask it to read.'),
+  return [bar('Google AI'), h('p', {}, 'Google’s free AI reads only when you tap. Look for the sparkle: it reads messages, chat screenshots, titles and lot plans. You need a free key once.'), h('p', { class: 'mut' }, 'Google may keep and review what you send on the free plan. The app sends your note, the names of your people, and your listings’ types, street names, places, sizes and prices. It does not send house numbers, phone numbers, addresses from your records, or your property photos. It does send the messages you paste and chat screenshots as they are, with any names, numbers and addresses in them, the titles and lot plans you ask it to read, and the steps and dates of a deal when it reads your update.'),
     h('ol', { class: 'steps' }, h('li', {}, h('b', {}, 'Get a Key'), h('p', {}, 'Sign in and accept the terms. If a key is already there, copy it. If not, tap Create API key, then copy it.'), h('a', { class: 'button', href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'Open Google AI Studio')), h('li', {}, h('b', {}, 'Paste It Here'), key,
       btn('Save the key', async () => { const k = key.value.trim(); if (!/^[\w.-]{20,500}$/.test(k)) return toast('That does not look like a full key.'); aiKey = k; await Store.set('ai', k); toast('Saved.'); go(draft?.seen ? 'add' : 'aitest'); }))), aiKey && btn('Test how well it reads', () => go('aitest'), 'soft'), aiKey && btn('Remove the key', async () => { aiKey = ''; await Store.set('ai', undefined); toast('Removed.'); render(); }, 'plain')];
 }
@@ -1893,7 +1894,7 @@ async function tidy() {
 }
 // ---- routing ----
 let dropFiles = null, turn = 0, shown = '';
-const VIEWS = { ap: [viewAppt, 1], aitest: [viewTest], ask: [viewAsk], deals: [() => [head('Transactions')], 1], today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewToday, 1], settings: [viewSettings], update: [viewUpdate], ai: [viewAI] };
+const VIEWS = { ap: [viewAppt, 1], aitest: [viewTest], ask: [viewAsk], deals: [viewDeals, 1], deal: [viewDeal, 1], dealnew: [viewNewDeal], today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewToday, 1], settings: [viewSettings], update: [viewUpdate], ai: [viewAI] };
 // Puts the new parts in place without touching the ones that are already there, so the photo row and the note box never jump.
 function place(kids) {
   const keep = new Set(kids); for (const c of [...main.childNodes]) if (!keep.has(c)) c.remove();
