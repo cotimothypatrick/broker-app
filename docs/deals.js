@@ -178,6 +178,7 @@ function viewDeal(id) {
   return [bar('Deal', btn('Edit', () => dealEdit(id), 'small')), h('h1', { class: 'dealname' }, dealName(d)), h('p', { class: 'mut under' }, [dealWho(d), last && money(last)].filter(Boolean).join('. ')), dealBars(v), h('small', { class: 'mut' }, d.closed ? (d.closed === 'done' ? 'Closed, Done ' : 'Fell Through ') + when(d.closedAt) : v.stage),
     d.closed ? btn('Open It Again', () => dealSave(id, () => ({ closed: undefined, closedAt: undefined }), 'The deal is open again.'), 'soft') : h('div', { class: 'next' }, h('small', {}, 'Next'), h('p', { class: 'big' }, v.next ? v.next.name : v.ready ? 'Collect Your Commission' : 'Close the Deal'), v.next && h('p', {}, 'Waiting on ' + v.next.who), near && h('p', { class: near.date < inDays(0) ? 'late' : 'warn' }, `${near.what}: ${dealNear(near)}`),
       v.next ? btn('Done', () => dealTick(id, v.next.key, true)) : v.ready ? btn('Collected', () => dealPaid(id, true)) : btn('Close the Deal', () => dealClose(id))),
+    !d.closed && btn('Bring It Up to Date', () => dealStand(), 'plain add', 'spark'),
     dealPart('settle', 'Things to Settle', v.left.length ? String(v.left.length) : v.items.length ? 'Settled' : 'None', () => [v.items.map(item), btn('Add Something', () => dealAddItem(id), 'plain add', 'plus')]),
     dealPart('path', 'Steps', `${v.steps.filter(x => x.on || x.skip).length} of ${v.steps.length}`, () => DEAL_PATH.map(stage)),
     dealPart('dates', 'Dates', v.due ? dealNear(v.due) : '', () => [v.dates.length > 0 && h('ul', { class: 'rows steps_' }, v.dates.map(dateRow)), taxOpen && (d.notary ? h('p', { class: 'mut' }, 'Tax dates are a guide. Confirm them with the BIR and the city.') : !d.ticks?.notary && h('p', { class: 'mut' }, 'Tax dates appear once the deed is notarized.')), d.ticks?.notary && taxOpen && btn(d.notary ? 'Change the Notarization Date' : 'Add the Notarization Date', () => dealNotary(id), 'plain add', d.notary ? undefined : 'plus'), btn('Add a Date', () => dealAddDate(id), 'plain add', 'plus')]),
@@ -192,15 +193,23 @@ const dealFile = (d, x) => { const name = x.type?.startsWith('image/') ? 'JPG' :
 // ---- Typed updates ----
 // The box is built once for each deal, so your words stay while the page changes. The sparkle reads them, the arrow keeps them as a note.
 let dealBox = { id: '' }; const dealWords = new Map();
+let dealStand = () => {};
 function dealComposer(id) {
   if (dealBox.id === id) { dealBox.el.querySelector('.picker').hidden = !aiKey; return dealBox.el; }
-  let busy = false; const box = h('textarea', { rows: 1, value: dealWords.get(id) || '', placeholder: 'What happened?', 'aria-label': 'Update', oninput: () => { dealWords.set(id, box.value); tell(); } });
+  let busy = false; const box = h('textarea', { rows: 1, value: dealWords.get(id) || '', placeholder: 'What’s the latest?', 'aria-label': 'Update', oninput: () => { dealWords.set(id, box.value); tell(); } });
+  dealStand = () => { if (!aiKey) return go('ai'); const text = box.value.trim(); dealAsk('Bring It Up to Date', dealOpening(Data.get(id)), async told => { const o = await ask(text, told); if ($('sheet').open) show(text, o, told); }); };
   const write = t => { box.value = t; dealWords.set(id, t); tell(); }, tell = () => { const none = !box.value.trim(); keep.disabled = read.disabled = none || busy; read.setAttribute('aria-label', busy ? 'Reading your update' : 'Read with AI'); read.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('spark')); };
   const note = text => now => ({ log: [...(now.log || []), { at: Date.now(), text }] });
+  const ask = async (text, told, last) => { const want = modelNow(true), d = Data.get(id), o = await AI.deal(dealHide(d, text), aiKey, want.id, { ...d, look: dealLook(d) }, told.map(x => ({ q: x.q, a: dealHide(d, x.a) })), last); return { ...o, by: readBy(want) }; };
+  // Two rounds of questions at most. After that it works with what it knows.
+  const show = (text, o, told = [], round = 1) => {
+    const end = () => dealSuggest(id, o.updates, o.by, () => { if (box.value.trim() === text) write(''); }, note([text, ...told.map(x => `${x.q}${/\?$/.test(x.q) ? '' : ':'} ${x.a}`)].filter(Boolean).join('\n')));
+    return o.ask.length && round < 3 ? dealAsk(o.ask.length > 1 ? 'A Few Questions' : 'One Question', o.ask, async more => { const all = [...told, ...more], next = await ask(text, all, round === 2); if ($('sheet').open) show(text, next, all, round + 1); }, end) : end();
+  };
   const keep = h('button', { type: 'button', class: 'round go dark', 'aria-label': 'Save as a Note', onclick: async () => { const text = box.value.trim(); if (!text) return; write(''); box.blur(); await dealSave(id, note(text), 'Note saved.'); } }, ic('go'));
   const read = arrowButton(async () => {
     const text = box.value.trim(); if (!text || busy) return; if (!aiKey) return go('ai'); busy = true; tell(); box.blur();
-    try { const want = modelNow(true), d = Data.get(id), ups = await AI.deal(text, aiKey, want.id, { ...d, look: dealLook(d) }); busy = false; tell(); dealSuggest(id, text, ups, readBy(want), () => write(''), note(text)); } catch (e) { toast(e.message + '. Your words are still here.', 'Try Again', () => read.click()); }
+    try { const o = await ask(text, []); busy = false; tell(); show(text, o); } catch (e) { toast(e.message + '. Your words are still here.', 'Try Again', () => read.click()); }
     busy = false; tell();
   });
   const models = modelPicker(null, true), add = adder('deal-files', 'Add files', async f => {
@@ -211,23 +220,56 @@ function dealComposer(id) {
 }
 function dealDescribe(d, u) {
   const v = dealLook(d), x = u.item && v.items.find(i => i.id === u.item);
-  return { tick: () => ['Done: ' + v.steps.find(s => s.key === u.step).name, ''], notarized: () => ['Deed Signed and Notarized', dayText(u.date)], offer: () => [`${u.by === 'Buyer' ? 'Offer' : 'Counteroffer'} ${short(u.amount)}`, 'From the ' + u.by], settle: () => ['To Settle: ' + (u.title || u.kind), DEAL_BEFORE[DEAL_KINDS[u.kind][0]]],
+  return { at: () => [u.step === 'end' ? 'All Steps Done' : 'Now At: ' + v.steps.find(s => s.key === u.step).name, u.keys.length > 1 ? `${u.keys.length} earlier steps marked done` : 'Done: ' + v.steps.find(s => s.key === u.keys[0]).name], untick: () => ['Not Done: ' + v.steps.find(s => s.key === u.step).name, ''],
+    skip: () => ['No Contract, Straight to the Deed', ''], payday: () => ['Commission Due', DEAL_PAYDAY[u.when]], withholding: () => ['Seller Pays Withholding Tax', 'In place of CGT'],
+    tick: () => ['Done: ' + v.steps.find(s => s.key === u.step).name, ''], notarized: () => ['Deed Signed and Notarized', dayText(u.date)], offer: () => [`${u.by === 'Buyer' ? 'Offer' : 'Counteroffer'} ${short(u.amount)}`, 'From the ' + u.by], settle: () => ['To Settle: ' + (u.title || u.kind), (n => n ? 'Next: ' + n.t : 'Settled')(dealItemOf(u, 1).steps.find(s => !s.at))],
     settled: () => [u.step === undefined ? 'Settled: ' + x.title : 'Done: ' + x.steps[u.step].t, u.step === undefined ? '' : x.title], date: () => [u.what, dayText(u.date)], collected: () => ['Commission Collected', ''] }[u.do]();
+}
+const dealItemOf = (u, at) => { const x = dealNewItem(u.kind, u.title); if (u.steps.length) x.steps = u.steps.map(t => ({ t, at: 0 })); return { ...x, steps: x.steps.map((s, i) => u.done.includes(i) ? { ...s, at } : s) }; };
+// The buyer, seller and cobroker on this deal go to the AI as what they are, not by name.
+function dealHide(d, text) {
+  const word = s => new RegExp(`(?<![\\p{L}\\p{N}])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'giu'), who = [[d.person, 'the buyer'], [d.seller, 'the seller'], [d.broker, 'the cobroker']].map(([id, as]) => [personName(id).trim(), as]).filter(x => x[0]);
+  const parts = who.map(([n, as]) => [n.split(/\s+/).filter(w => w.length > 2 && !/^(?:sps|mrs|atty|engr|arch|the|and|may|buyer|seller|broker|cobroker|inc|corp|dela|delos|del)\b/i.test(w)), as]), low = w => w.toLowerCase();
+  for (const [n, as] of who) text = text.replace(word(n), as);
+  for (const [list, as] of parts) for (const w of list) { const shared = parts.some(x => x[1] !== as && x[0].some(y => low(y) === low(w))); text = text.replace(word(w), m => m === low(m) ? m : shared ? 'the family' : as); }
+  return text;
+}
+// The same opening questions for every deal. What is different about a deal comes out in the answers, and in what the AI asks after that.
+function dealOpening(d) {
+  const v = dealLook(d), at = v.next ? DEAL_KEYS.indexOf(v.next.key) : 99, kinds = Object.keys(DEAL_KINDS).slice(0, -1).filter(k => !v.left.some(x => x.kind === k));
+  return [{ q: 'Where Is It Now?', a: DEAL_SPOTS.map(x => x[0]), on: DEAL_SPOTS.filter(x => DEAL_KEYS.indexOf(x[1]) <= at).pop()?.[0] || DEAL_SPOTS[0][0] }, { q: 'Who Is It Waiting On?', a: ['The Buyer', 'The Seller', 'The Lawyers', 'A Government Office'], many: true }, { q: 'What Still Needs Settling?', a: kinds, many: true }, { q: 'Dates, Money Due or Other News', a: [], hint: 'Seller moves out Feb 15. 2M retention.' }];
+}
+// Answers are tapped, or typed when none fits. Nothing is sent until you tap Continue.
+function dealAsk(title, list, send, skip) {
+  const rows = list.map(x => {
+    const r = { q: x.q, on: new Set(x.on ? [x.on] : []), type: !x.a.length }, chips = h('div', { class: 'chips wrap' }), input = h('textarea', { rows: 1, class: 'grow', 'aria-label': x.q, placeholder: x.hint || 'Type your answer', oninput: () => ready() });
+    r.answer = () => [...r.on, r.type && input.value.trim()].filter(Boolean).join(', ');
+    const pick = a => { const was = a ? r.on.has(a) : r.type; if (!x.many) { r.on.clear(); r.type = false; } if (a) was ? r.on.delete(a) : r.on.add(a); else r.type = !was; draw(); ready(); if (!a && r.type) input.focus(); };
+    const draw = () => { input.hidden = !r.type; chips.hidden = !x.a.length; chips.replaceChildren(...[...x.a, ''].map(a => { const b = h('button', { type: 'button', 'aria-pressed': String(a ? r.on.has(a) : r.type), onclick: () => pick(a) }); b.textContent = a || 'Something Else'; return b; })); };
+    draw(); r.el = h('div', { class: 'askrow' }, h('b', {}, x.q), chips, input); return r;
+  });
+  const next = btn('Continue', async () => { const say = t => { next.querySelector('span').textContent = t; }; next.disabled = true; say('Reading…'); try { await send(rows.filter(r => r.answer()).map(r => ({ q: r.q, a: r.answer() }))); } catch (e) { toast(e.message + '. Your answers are still here.'); say('Continue'); ready(); } }, 'main', 'spark'), ready = () => { next.disabled = !rows.some(r => r.answer()); }; ready();
+  sheet(h('h2', { tabindex: -1, autofocus: true }, title), rows.map(r => r.el), next, skip ? btn('Skip', skip, 'plain') : btn('Cancel', closeSheet, 'plain'));
 }
 // All the changes you ticked are put together, so they are saved and undone as one.
 const dealApply = ups => now => { const at = Date.now(), o = {}, get = k => o[k] ?? now[k];
   for (const u of ups) {
     if (u.do === 'tick') o.ticks = { ...get('ticks'), [u.step]: at };
+    if (u.do === 'at') o.ticks = { ...get('ticks'), ...Object.fromEntries(u.keys.map(k => [k, at])) };
+    if (u.do === 'untick') { o.ticks = { ...get('ticks'), [u.step]: 0 }; if (u.step === 'notary') o.notary = undefined; }
+    if (u.do === 'skip') o.skip = true;
+    if (u.do === 'payday') o.payday = u.when;
+    if (u.do === 'withholding') o.cwt = true;
     if (u.do === 'notarized') { o.notary = u.date; o.ticks = { ...get('ticks'), notary: at }; }
     if (u.do === 'offer') { o.offers = [...(get('offers') || []), { by: u.by, amount: u.amount, at: at + (get('offers')?.length || 0) }]; o.ticks = { ...get('ticks'), offer: get('ticks')?.offer || at }; }
-    if (u.do === 'settle') o.items = [...(get('items') || []), dealNewItem(u.kind, u.title)];
+    if (u.do === 'settle') o.items = [...(get('items') || []), dealItemOf(u, at)];
     if (u.do === 'settled') o.items = get('items').map(x => x.id === u.item ? { ...x, steps: x.steps.map((s, i) => u.step === undefined || u.step === i ? { ...s, at: s.at || at } : s) } : x);
     if (u.do === 'date') o.dates = [...(get('dates') || []), { id: crypto.randomUUID(), what: u.what, date: u.date, at: 0 }];
     if (u.do === 'collected') o.paid = at;
   }
   return o; };
-function dealSuggest(id, text, ups, by, done, note) {
-  const d = Data.get(id); if (!d) return; if (!ups.length) return toast('No change to the deal was found.', 'Save as a Note', async () => { done(); await dealSave(id, note, 'Note saved.'); });
+function dealSuggest(id, ups, by, done, note) {
+  const d = Data.get(id); if (!d) return; if (!ups.length) { closeSheet(); return toast('No change to the deal was found.', 'Save as a Note', async () => { done(); await dealSave(id, note, 'Note saved.'); }); }
   const rows = ups.map(u => [u, h('input', { type: 'checkbox', checked: true })]);
   sheet(h('h2', { tabindex: -1, autofocus: true }, 'Is This Right?'), h('ul', { class: 'rows' }, rows.map(([u, c]) => { const [a, b] = dealDescribe(d, u); return h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, a), b && h('small', {}, b)))); })), h('p', { class: 'mut by' }, by),
     btn('Save', async () => { const on = rows.filter(r => r[1].checked).map(r => r[0]); closeSheet(); done(); await dealSave(id, now => ({ ...dealApply(on)(now), ...note(now) }), on.length ? plural(on.length, 'update') + ' saved.' : 'Saved as a note.'); }), btn('Cancel', closeSheet, 'plain'));
