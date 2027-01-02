@@ -167,3 +167,4 @@ main.add{display:flex;flex-direction:column;min-height:100dvh}main.add>*{flex:no
 .reader img{flex:none;animation:nod 1.6s ease-in-out infinite}@keyframes nod{50%{transform:translateY(3px) rotate(4deg)}}@media(prefers-reduced-motion:reduce){.reader img{animation:none}}
 .cardpic{display:block;width:min(100%,320px);border-radius:14px;border:1px solid var(--line)}.cardpics{display:flex;flex-wrap:wrap;gap:12px}
 .askrow{margin:0 0 20px}.askrow>b{display:block;font-weight:600;margin:0 0 8px}.askrow .chips{margin:0}.askrow textarea{margin:0;resize:none;field-sizing:content;max-height:30dvh}.askrow .chips:not([hidden])+textarea{margin-top:10px}
+.check.tall small{white-space:pre-line}

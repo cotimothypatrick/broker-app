@@ -188,9 +188,41 @@ function viewDeal(id) {
     dealPart('path', 'Steps', `${v.steps.filter(x => x.on || x.skip).length} of ${v.steps.length}`, () => DEAL_PATH.map(stage)),
     dealPart('dates', 'Dates', v.due ? dealNear(v.due) : '', () => [v.dates.length > 0 && h('ul', { class: 'rows steps_' }, v.dates.map(dateRow)), taxOpen && (d.notary ? h('p', { class: 'mut' }, 'Tax dates are a guide. Confirm them with the BIR and the city.') : !d.ticks?.notary && h('p', { class: 'mut' }, 'Tax dates appear once the deed is notarized.')), d.ticks?.notary && taxOpen && btn(d.notary ? 'Change the Notarization Date' : 'Add the Notarization Date', () => dealNotary(id), 'plain add', d.notary ? undefined : 'plus'), btn('Add a Date', () => dealAddDate(id), 'plain add', 'plus')]),
     dealPart('pay', 'Your Commission', d.paid ? 'Collected' : v.ready ? 'Ready' : 'Not Yet Due', () => [h('ul', { class: 'rows steps_' }, dealLine('Commission Collected', d.paid, () => dealPaid(id, !d.paid))), !d.paid && pay]),
-    dealPart('files', 'Files', files.length ? String(files.length) : 'None', () => [files.length > 0 && h('ul', { class: 'rows docs' }, files.map(x => dealFile(d, x))), d.folder && h('a', { class: 'link', href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(d.folder), target: '_blank', rel: 'noopener' }, 'Open the Folder in Drive'), files.length < 1 && h('p', { class: 'mut' }, 'Add files with + below.')]),
+    dealPart('files', 'Files', files.length ? String(files.length) : 'None', () => [files.length > 0 && h('ul', { class: 'rows docs' }, files.map(x => dealFile(d, x))), d.folder && h('a', { class: 'link', href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(d.folder), target: '_blank', rel: 'noopener' }, 'Open the Folder in Drive'), files.length < 1 && h('p', { class: 'mut' }, 'Add files with + below.'), !d.closed && files.some(dealReads) && (dealBusy.has(id) ? h('p', { class: 'reading mut' }, h('i', { class: 'spin', 'aria-hidden': 'true' }), 'Reading…') : btn('Read with AI', () => dealReadFiles(id), 'plain add', 'spark'))]),
     log.length > 0 && dealPart('log', 'Notes', String(log.length), () => h('ul', { class: 'rows' }, log.map(x => h('li', {}, h('div', { class: 'body' }, h('b', { class: 'note_' }, x.text), h('small', {}, stamp(x.at))), h('button', { type: 'button', class: 'icon', 'aria-label': 'Remove this note', onclick: () => dealSave(id, now => ({ log: now.log.filter(y => y.at !== x.at), follow: now.follow }), 'Removed.') }, '×'))))),
     !d.closed && v.next && btn('Close This Deal', () => dealClose(id), 'plain'), !d.closed && dealComposer(id)];
+}
+// A contract or any paper on the deal, read only after a tap. Text goes without the names saved on the deal. A PDF or a photo goes as it is.
+const dealExt = n => (String(n).match(/\.(\w{1,5})$/)?.[1] || '').toLowerCase(), DEAL_TEXT = ['md', 'txt', 'csv'], dealBusy = new Set();
+const dealReads = x => [...DEAL_TEXT, 'pdf', 'docx'].includes(dealExt(x.name)) || /^(?:image\/|text\/|application\/pdf)/.test(x.type || '') && !['doc', 'xls', 'xlsx'].includes(dealExt(x.name));
+// A Word file is a zip. Its words are in word/document.xml.
+async function dealWord(file) {
+  const b = new Uint8Array(await file.arrayBuffer()), v = new DataView(b.buffer); let e = b.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  for (let i = e < 0 ? 0 : v.getUint16(e + 10, true), at = e < 0 ? 0 : v.getUint32(e + 16, true); i > 0; i--) {
+    const n = v.getUint16(at + 28, true), name = new TextDecoder().decode(b.subarray(at + 46, at + 46 + n));
+    if (name === 'word/document.xml') {
+      const o = v.getUint32(at + 42, true), from = o + 30 + v.getUint16(o + 26, true) + v.getUint16(o + 28, true), part = new Blob([b.subarray(from, from + v.getUint32(at + 20, true))]);
+      const xml = await new Response(v.getUint16(at + 10, true) ? part.stream().pipeThrough(new DecompressionStream('deflate-raw')) : part).text();
+      return [...new DOMParser().parseFromString(xml, 'text/xml').getElementsByTagName('w:p')].map(p => [...p.getElementsByTagName('w:t')].map(t => t.textContent).join('')).join('\n');
+    }
+    at += 46 + n + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+  }
+  throw new Error('This Word file could not be opened. Save it as a PDF and add that');
+}
+async function dealParts(d, docs) {
+  const out = []; let size_ = 0;
+  for (const x of docs) {
+    let f = await Promise.race([Data.original(x), new Promise((_, no) => setTimeout(() => no(new Error('The file took too long to load')), 60000))]); const ext = dealExt(x.name);
+    if (ext === 'docx' || DEAL_TEXT.includes(ext) || /^text\//.test(f.type)) { const text = (ext === 'docx' ? await dealWord(f) : await f.text()).trim(); if (!text) throw new Error(x.name + ' is empty'); if (text.length > 2e5) throw new Error(x.name + ' is too long to read'); out.push({ text: dealHide(d, text) }); continue; }
+    if (ext !== 'pdf' && f.type.startsWith('image/')) try { f = await Data.small(f, i => 2200 / Math.max(i.width, i.height)); } catch {}
+    if ((size_ += f.size) > 14e6) throw new Error('The files are too big to read together'); out.push({ type: ext === 'pdf' ? 'application/pdf' : f.type || 'image/jpeg', data: await base64(f) });
+  }
+  return out;
+}
+function dealReadFiles(id, ids) {
+  if (!aiKey) return go('ai'); const docs = (Data.get(id).docs || []).filter(dealReads); if (!ids && docs.length < 2) ids = docs.map(x => x.id); if (ids) return dealRead(docs.filter(x => ids.includes(x.id)));
+  const rows = [...docs].reverse().map((x, i) => [x, h('input', { type: 'checkbox', checked: !i })]);
+  sheet(h('h2', { tabindex: -1, autofocus: true }, 'Read Which Files?'), h('ul', { class: 'rows' }, rows.map(([x, c]) => h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, x.name))))), btn('Continue', () => { const on = rows.filter(r => r[1].checked).map(r => r[0]).reverse(); if (!on.length) return toast('Tick a file first.'); closeSheet(); dealRead(on); }, 'main', 'spark'), btn('Cancel', closeSheet, 'plain'));
 }
 const dealFile = (d, x) => { const name = x.type?.startsWith('image/') ? 'JPG' : (x.name.match(/\.(\w{1,4})$/)?.[1] || 'File').toUpperCase(), see = x.file ? h('a', { class: 'doc', href: `https://drive.google.com/file/d/${encodeURIComponent(x.file)}/view`, target: '_blank', rel: 'noopener', 'aria-label': 'Open ' + x.name }) : h('span', { class: 'doc' }); see.append(name === 'JPG' ? photo(x, x.name) : name);
   return h('li', {}, see, h('div', { class: 'body' }, h('b', { class: 'note_' }, x.name), !x.file && h('small', {}, 'Saving to Drive…')), h('button', { type: 'button', class: 'icon', 'aria-label': 'Remove ' + x.name, onclick: () => dealSave(d.id, now => ({ docs: now.docs.filter(y => y.id !== x.id), follow: now.follow }), x.file ? 'Removed. The file is still in Drive.' : 'Removed.') }, '×')); };
@@ -198,28 +230,34 @@ const dealFile = (d, x) => { const name = x.type?.startsWith('image/') ? 'JPG' :
 // ---- Typed updates ----
 // The box is built once for each deal, so your words stay while the page changes. The sparkle reads them, the arrow keeps them as a note.
 let dealBox = { id: '' }; const dealWords = new Map();
-let dealStand = () => {};
+let dealStand = () => {}, dealRead = () => {};
 function dealComposer(id) {
   if (dealBox.id === id) { dealBox.el.querySelector('.picker').hidden = !aiKey; return dealBox.el; }
   let busy = false; const box = h('textarea', { rows: 1, value: dealWords.get(id) || '', placeholder: 'What’s the latest?', 'aria-label': 'Update', oninput: () => { dealWords.set(id, box.value); tell(); } });
   dealStand = () => { if (!aiKey) return go('ai'); const text = box.value.trim(); dealAsk('Bring It Up to Date', dealOpening(Data.get(id)), async told => { const o = await ask(text, told); if ($('sheet').open) show(text, o, told); }); };
   const write = t => { box.value = t; dealWords.set(id, t); tell(); }, tell = () => { const none = !box.value.trim(); keep.disabled = read.disabled = none || busy; read.setAttribute('aria-label', busy ? 'Reading your update' : 'Read with AI'); read.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('spark')); };
-  const note = text => now => ({ log: [...(now.log || []), { at: Date.now(), text }] });
-  const ask = async (text, told, last) => { const want = modelNow(true), d = Data.get(id), o = await AI.deal(dealHide(d, text), aiKey, want.id, { ...d, look: dealLook(d) }, told.map(x => ({ q: x.q, a: dealHide(d, x.a) })), last); return { ...o, by: readBy(want) }; };
+  const note = text => now => ({ log: [...(now.log || []), { at: Date.now(), text }] }), lines = told => told.map(x => `${x.q}${/\?$/.test(x.q) ? '' : ':'} ${x.a}`);
+  const ask = async (text, told, last, files) => { const want = modelNow(true), d = Data.get(id), o = await AI.deal(dealHide(d, text), aiKey, want.id, { ...d, look: dealLook(d) }, told.map(x => ({ q: x.q, a: dealHide(d, x.a) })), last, files); return { ...o, by: readBy(want) }; };
   // Two rounds of questions at most. After that it works with what it knows.
-  const show = (text, o, told = [], round = 1) => {
-    const end = () => dealSuggest(id, o.updates, o.by, () => { if (box.value.trim() === text) write(''); }, note([text, ...told.map(x => `${x.q}${/\?$/.test(x.q) ? '' : ':'} ${x.a}`)].filter(Boolean).join('\n')));
-    return o.ask.length && round < 3 ? dealAsk(o.ask.length > 1 ? 'A Few Questions' : 'One Question', o.ask, async more => { const all = [...told, ...more], next = await ask(text, all, round === 2); if ($('sheet').open) show(text, next, all, round + 1); }, end) : end();
+  const show = (text, o, told = [], round = 1, files, from, pasted) => {
+    const end = () => dealSuggest(id, o.updates, o.by, () => { if (box.value.trim() === (pasted || text)) write(''); }, on => note([from ? 'From ' + from : text, ...on.flatMap(u => u.list || []), ...lines(told)].filter(Boolean).join('\n')));
+    return o.ask.length && round < 3 ? dealAsk(o.ask.length > 1 ? 'A Few Questions' : 'One Question', o.ask, async more => { const all = [...told, ...more], next = await ask(text, all, round === 2, files); if ($('sheet').open) show(text, next, all, round + 1, files, from, pasted); }, end) : end();
+  };
+  dealRead = async docs => {
+    if (!docs.length || dealBusy.has(id)) return; if (!aiKey) return go('ai'); dealBusy.add(id); dealOpened.add('files'); render();
+    try { const files = await dealParts(Data.get(id), docs), o = await ask('', [], false, files); dealBusy.delete(id); render(); show('', o, [], 1, files, and(docs.map(x => x.name))); } catch (e) { dealBusy.delete(id); render(); toast(e.message + '. The file is still on the deal.', 'Try Again', () => dealReadFiles(id, docs.map(x => x.id))); }
   };
   const keep = h('button', { type: 'button', class: 'round go dark', 'aria-label': 'Save as a Note', onclick: async () => { const text = box.value.trim(); if (!text) return; write(''); box.blur(); await dealSave(id, note(text), 'Note saved.'); } }, ic('go'));
   const read = arrowButton(async () => {
     const text = box.value.trim(); if (!text || busy) return; if (!aiKey) return go('ai'); busy = true; tell(); box.blur();
-    try { const o = await ask(text, []); busy = false; tell(); show(text, o); } catch (e) { toast(e.message + '. Your words are still here.', 'Try Again', () => read.click()); }
+    // A long paste is read like a paper: its key terms are kept, not all of its words.
+    const paper = text.length > 800 && [{ text: dealHide(Data.get(id), text) }];
+    try { const o = await (paper ? ask('', [], false, paper) : ask(text, [])); busy = false; tell(); show(paper ? '' : text, o, [], 1, paper || undefined, paper ? 'what you pasted' : '', text); } catch (e) { toast(e.message + '. Your words are still here.', 'Try Again', () => read.click()); }
     busy = false; tell();
   });
   const models = modelPicker(null, true), add = adder('deal-files', 'Add files', async f => {
-    const kept = []; for (const x of f.filter(x => x.size && x.size <= MAX)) { try { kept.push(await Store.addPhoto(x, kept.length)); } catch {} }
-    if (kept.length) { dealOpened.add('files'); await Data.attach(Data.get(id), kept.map(x => ({ ...x, kind: '' })), 'docs'); render(); } toast(kept.length < f.length ? plural(f.length - kept.length, 'file') + ' could not be added. Files under 30 MB work.' : 'Added. Saving to Drive in the background.');
+    const kept = []; for (let x of f.filter(x => x.size && x.size <= MAX)) { if (!x.type) x = new File([x], x.name, { type: DEAL_TEXT.includes(dealExt(x.name)) ? 'text/plain' : dealExt(x.name) === 'pdf' ? 'application/pdf' : 'application/octet-stream' }); try { kept.push(await Store.addPhoto(x, kept.length)); } catch {} }
+    if (kept.length) { dealOpened.add('files'); await Data.attach(Data.get(id), kept.map(x => ({ ...x, kind: '' })), 'docs'); render(); } toast(kept.length < f.length ? plural(f.length - kept.length, 'file') + ' could not be added. Files under 30 MB work.' : 'Added. Saving to Drive in the background.', ...(aiKey && kept.some(dealReads) ? ['Read with AI', () => dealRead(kept.filter(dealReads))] : []));
   }, '', true); models.hidden = !aiKey; tell();
   dealBox = { id, el: h('div', { class: 'dock' }, h('div', { class: 'composer note' }, box, h('div', { class: 'tools' }, add, models, h('i', { class: 'gap' }), read, keep))) }; return dealBox.el;
 }
@@ -228,7 +266,7 @@ function dealDescribe(d, u) {
   return { at: () => [u.step === 'end' ? 'All Steps Done' : 'Now At: ' + v.steps.find(s => s.key === u.step).name, u.keys.length > 1 ? `${u.keys.length} earlier steps marked done` : 'Done: ' + v.steps.find(s => s.key === u.keys[0]).name], untick: () => ['Not Done: ' + v.steps.find(s => s.key === u.step).name, ''],
     skip: () => ['No Contract, Straight to the Deed', ''], payday: () => ['Commission Due', DEAL_PAYDAY[u.when]], withholding: () => ['Seller Pays Withholding Tax', 'In place of CGT'],
     tick: () => ['Done: ' + v.steps.find(s => s.key === u.step).name, ''], notarized: () => ['Deed Signed and Notarized', dayText(u.date)], offer: () => [`${u.by === 'Buyer' ? 'Offer' : 'Counteroffer'} ${short(u.amount)}`, 'From the ' + u.by], settle: () => ['To Settle: ' + (u.title || u.kind), (n => n ? 'Next: ' + n.t : 'Settled')(dealItemOf(u, 1).steps.find(s => !s.at))],
-    settled: () => [u.step === undefined ? 'Settled: ' + x.title : 'Done: ' + x.steps[u.step].t, u.step === undefined ? '' : x.title], date: () => [u.what, u.date ? dayText(u.date) + (u.months ? `, ${plural(u.months, 'month')} after the deed` : '') : `${plural(u.months, 'month')} after the deed. Add the deed’s date first.`], steps: () => [x.title, 'Steps: ' + u.steps.join(', ')], waiting: () => ['Waiting on ' + u.on, ''], collected: () => ['Commission Collected', ''] }[u.do]();
+    settled: () => [u.step === undefined ? 'Settled: ' + x.title : 'Done: ' + x.steps[u.step].t, u.step === undefined ? '' : x.title], date: () => [u.what, u.date ? dayText(u.date) + (u.months ? `, ${plural(u.months, 'month')} after the deed` : '') : `${plural(u.months, 'month')} after the deed. Add the deed’s date first.`], steps: () => [x.title, 'Steps: ' + u.steps.join(', ')], waiting: () => ['Waiting on ' + u.on, ''], collected: () => ['Commission Collected', ''], terms: () => ['Save the Key Terms in Notes', u.list.join('\n')] }[u.do]();
 }
 const dealItemOf = (u, at) => { const x = dealNewItem(u.kind, u.title); if (u.steps.length) x.steps = u.steps.map(t => ({ t, at: 0 })); return { ...x, steps: x.steps.map((s, i) => u.done.includes(i) ? { ...s, at } : s) }; };
 // The buyer, seller and cobroker on this deal go to the AI as what they are, not by name.
@@ -276,8 +314,8 @@ const dealApply = ups => now => { const at = Date.now(), o = {}, get = k => o[k]
   const wait = ups.find(u => u.do === 'waiting'), next = wait && dealLook({ ...now, ...o }).next; if (next) o.waiting = { step: next.key, on: wait.on };
   return o; };
 function dealSuggest(id, ups, by, done, note) {
-  const d = Data.get(id); if (!d) return; if (!ups.length) { closeSheet(); return toast('No change to the deal was found.', 'Save as a Note', async () => { done(); await dealSave(id, note, 'Note saved.'); }); }
+  const d = Data.get(id); if (!d) return; if (!ups.length) { closeSheet(); return toast('No change to the deal was found.', 'Save as a Note', async () => { done(); await dealSave(id, note([]), 'Note saved.'); }); }
   const rows = ups.map(u => [u, h('input', { type: 'checkbox', checked: u.do !== 'date' || !!u.date, disabled: u.do === 'date' && !u.date })]);
   sheet(h('h2', { tabindex: -1, autofocus: true }, 'Is This Right?'), h('ul', { class: 'rows' }, rows.map(([u, c]) => { const [a, b] = dealDescribe(d, u); return h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, a), b && h('small', {}, b)))); })), h('p', { class: 'mut by' }, by),
-    btn('Save', async () => { const on = rows.filter(r => r[1].checked).map(r => r[0]); closeSheet(); done(); await dealSave(id, now => ({ ...dealApply(on)(now), ...note(now) }), on.length ? plural(on.length, 'update') + ' saved.' : 'Saved as a note.'); }), btn('Cancel', closeSheet, 'plain'));
+    btn('Save', async () => { const on = rows.filter(r => r[1].checked).map(r => r[0]); closeSheet(); done(); await dealSave(id, now => ({ ...dealApply(on)(now), ...note(on)(now) }), on.length ? plural(on.length, 'update') + ' saved.' : 'Saved as a note.'); }), btn('Cancel', closeSheet, 'plain'));
 }
