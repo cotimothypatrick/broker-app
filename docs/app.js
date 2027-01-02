@@ -303,7 +303,7 @@ function photo(p, alt, cls = '') {
 // ---- frame ----
 const TABS = [['today', 'Today', 'today'], ['listings', 'Listings', 'home'], ['deals', 'Transactions', 'deal'], ['buyers', 'People', 'buyer'], ['kit', 'Toolkit', 'kit']];
 function frame(route) {
-  const on = { add: 'listings', settings: '', ai: '', update: '', note: 'today', ap: 'today', ask: 'listings', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers', deal: 'deals', dealnew: 'deals' }[route] ?? route;
+  const on = { add: 'listings', settings: '', ai: '', update: '', note: 'today', ap: 'today', ask: 'listings', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers', deal: 'deals', dealx: 'deals', dealnew: 'deals' }[route] ?? route;
   $('tabs').hidden = !link;
   $('tabs').replaceChildren(brand(), ...TABS.map(([r, n, i]) => h('a', { href: '#' + r, 'aria-current': r === on ? 'page' : null }, h('i', {}, ic(i)), n)));
 }
@@ -1910,7 +1910,7 @@ async function tidy() {
 }
 // ---- routing ----
 let dropFiles = null, turn = 0, shown = '';
-const VIEWS = { ap: [viewAppt, 1], aitest: [viewTest], ask: [viewAsk], deals: [viewDeals, 1], deal: [viewDeal, 1], dealnew: [viewNewDeal], today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], kit: [viewKit, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewToday, 1], settings: [viewSettings], update: [viewUpdate], ai: [viewAI] };
+const VIEWS = { ap: [viewAppt, 1], aitest: [viewTest], ask: [viewAsk], deals: [viewDeals, 1], deal: [viewDeal, 1], dealx: [viewDealPage, 1], dealnew: [viewNewDeal], today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], kit: [viewKit, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewToday, 1], settings: [viewSettings], update: [viewUpdate], ai: [viewAI] };
 // Puts the new parts in place without touching the ones that are already there, so the photo row and the note box never jump.
 function place(kids) {
   const keep = new Set(kids); for (const c of [...main.childNodes]) if (!keep.has(c)) c.remove();
