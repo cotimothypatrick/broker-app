@@ -1,5 +1,5 @@
-importScripts('store.js?v=89', 'places.js?v=89', 'parse.js?v=89', 'data.js?v=89');
-const CACHE = 'broker-89';
+importScripts('store.js?v=90', 'places.js?v=90', 'parse.js?v=90', 'data.js?v=90');
+const CACHE = 'broker-90';
 // The text reader is big and never changes, so it is kept after the first use.
 const OCR = 'broker-ocr-1';
 const SHELL = ['./', 'setup.html', 'style.css', 'store.js', 'places.js', 'parse.js', 'read.js', 'data.js', 'ai.js', 'samples.js', 'sheet.js', 'deals.js', 'card.js', 'app.js', 'manifest.webmanifest', 'butler.svg', 'penguin.svg', 'figtree.woff2', 'butler-192.png'];

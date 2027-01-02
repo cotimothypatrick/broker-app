@@ -373,6 +373,11 @@ function viewDeal(id) {
     h('div', { class: 'deallinks' }, later.length > 0 && link('Coming Up', later[0].name, 'next'), link('Fee, Files and Notes', ready && 'Fee Ready', 'more', 'soon')),
     dealBusy.has(id) && dealReading(), !d.closed && dealComposer(id)];
 }
+// A note by hand, word for word, without AI.
+function dealLogNote(id) {
+  const box = h('textarea', { rows: 4, class: 'grow', 'aria-label': 'Note', placeholder: 'Buyer prefers calls in the morning' });
+  sheet(h('h2', { tabindex: -1 }, 'Add a Note'), box, btn('Save', () => { const text = box.value.trim(); if (!text) return box.focus(); closeSheet(); dealSave(id, now => ({ log: [...(now.log || []), { at: Date.now(), text }] }), 'Saved.'); }), btn('Cancel', closeSheet, 'plain')); box.focus();
+}
 const dealReading = () => h('p', { class: 'reading mut' }, h('i', { class: 'spin', 'aria-hidden': 'true' }), 'Reading…');
 // The pages behind a deal. Each is one plain list, with nothing folded inside it.
 function viewDealPage(at) {
@@ -384,7 +389,7 @@ function viewDealPage(at) {
   if (page === 'fee') return [bar('Broker’s Fee', !d.closed && iconBtn('plus', 'Add a Release', () => dealFeeEdit(id))), v.fees.length ? h('ul', { class: 'rows steps_' }, v.fees.map(f => dealFeeRow(id, f, () => dealFeeEdit(id, f.id)))) : none('No fee yet. Tap + to add one.')];
   if (page === 'files') { dealComposer(id); const input = h('input', { type: 'file', id: 'page-files', multiple: true, hidden: true, onchange: e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) dealAddFiles(id, f); } }), pick = async () => { if (!window.showOpenFilePicker) return input.click(); try { dealAddFiles(id, await Promise.all((await showOpenFilePicker({ multiple: true })).map(x => x.getFile()))); } catch (e) { if (e.name !== 'AbortError') input.click(); } };
     return [bar('Files', !d.closed && iconBtn('plus', 'Add Files', pick)), input, files.length ? h('ul', { class: 'rows docs' }, files.map(x => dealFile(d, x))) : none('No files yet. Tap + to add one.'), d.folder && h('a', { class: 'link', href: 'https://drive.google.com/drive/folders/' + encodeURIComponent(d.folder), target: '_blank', rel: 'noopener' }, 'Open the Folder in Drive'), !d.closed && files.some(dealReads) && (dealBusy.has(id) ? dealReading() : btn('Read with AI', () => dealReadFiles(id), 'plain add', 'spark'))]; }
-  if (page === 'notes') return [bar('Notes'), log.length ? h('ul', { class: 'rows' }, log.map(x => h('li', {}, h('div', { class: 'body' }, h('b', { class: 'note_' }, x.text), h('small', {}, stamp(x.at))), h('button', { type: 'button', class: 'icon', 'aria-label': 'Remove this note', onclick: () => dealSave(id, now => ({ log: now.log.filter(y => y.at !== x.at), follow: now.follow }), 'Removed.') }, '×')))) : none('Your updates on this deal are kept here.')];
+  if (page === 'notes') return [bar('Notes', iconBtn('plus', 'Add a Note', () => dealLogNote(id))), log.length ? h('ul', { class: 'rows' }, log.map(x => h('li', {}, h('div', { class: 'body' }, h('b', { class: 'note_' }, x.text), h('small', {}, stamp(x.at))), h('button', { type: 'button', class: 'icon', 'aria-label': 'Remove this note', onclick: () => dealSave(id, now => ({ log: now.log.filter(y => y.at !== x.at), follow: now.follow }), 'Removed.') }, '×')))) : none('Your updates on this deal are kept here. Tap + to add a note.')];
   if (page === 'details') return [bar('Details', !d.closed && iconBtn('plus', 'Add a Field', () => dealField(id))), fields.length ? h('ul', { class: 'rows' }, fields.map(x => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => dealField(id, x) }, h('small', {}, x.n), h('b', { class: 'note_' }, x.v))))) : none('Tap + to add a detail you want to keep.'),
     d.offers?.length > 0 && [h('h2', { class: 'stephead' }, h('span', {}, 'Offers')), h('ul', { class: 'rows' }, [...d.offers].reverse().map(x => h('li', {}, h('div', { class: 'body' }, h('b', {}, dealBid(x)), h('small', {}, `From the ${x.by}, ${when(x.at)}`)), h('button', { type: 'button', class: 'icon', 'aria-label': 'Remove ' + dealBid(x), onclick: () => dealSave(id, now => ({ offers: now.offers.filter(y => y.at !== x.at) }), 'Removed.') }, '×'))))]];
   if (page === 'done') return [bar('Finished'), done.length ? done.map(s => [h('h2', { class: 'stephead' }, h('span', {}, s.name)), h('ul', { class: 'rows steps_ todo_' }, s.items.filter(x => x.at).map(x => dealLine(d, x)))]) : none('Nothing finished yet.')];
@@ -502,7 +507,7 @@ async function dealAddFiles(id, f) {
 function dealComposer(id) {
   if (dealBox.id === id) return dealBox.el;
   let busy = false; const box = h('textarea', { rows: 1, value: dealWords.get(id) || '', placeholder: 'What’s the latest?', 'aria-label': 'Update', oninput: () => { dealWords.set(id, box.value); oops.hidden = true; tell(); } }), oops = h('div', { class: 'oops', role: 'alert', hidden: true });
-  const tell = () => { const none = !box.value.trim(); dealBox.slim?.classList.toggle('slim', none && !busy && document.activeElement !== box); send.hidden = none && !busy && !!navigator.clipboard?.readText; paste.hidden = !send.hidden; send.disabled = none || busy; send.setAttribute('aria-label', busy ? 'Reading your update' : 'Save Update'); send.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('go')); }, write = t => { box.value = t; dealWords.set(id, t); tell(); };
+  const tell = () => { const none = !box.value.trim(); dealBox.slim?.classList.toggle('slim', none && !busy && document.activeElement !== box); models.hidden = !aiKey; send.disabled = none || busy; send.setAttribute('aria-label', busy ? 'Reading your update' : 'Save Update'); send.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('go')); }, write = t => { box.value = t; dealWords.set(id, t); tell(); };
   const look = () => { const d = Data.get(id); return { ...d, look: dealLook(d) }; }, answers = told => told.map(x => ({ q: x.q, a: dealHide(Data.get(id), x.a) }));
   const ask = async (text, told, last, files) => files ? AI.sheet(files, aiKey, look(), answers(told), last) : AI.deal(dealHide(Data.get(id), text), aiKey, modelNow(true).id, look(), answers(told), last);
   // One round of questions at most. Skip works with what it knows.
@@ -519,7 +524,7 @@ function dealComposer(id) {
   };
   const asNote = async text => { if (box.value.trim() === text) write(''); await dealSave(id, now => ({ log: [...(now.log || []), { at: Date.now(), text }] }), 'Saved in Notes.'); };
   // A phone keyboard can cut a long paste. This takes the whole text from the clipboard, and a deal sheet opens right away.
-  const paste = h('button', { type: 'button', class: 'model', onclick: async () => { let text = ''; try { text = (await navigator.clipboard.readText()).trim(); } catch { box.focus(); return toast('Allow Broker Butler to see the clipboard, then tap Paste again.'); } if (!text) return toast('Nothing is copied yet.'); write(text); if (isDealSheet(text)) sheetIn(text); else box.focus(); } }, 'Paste');
+  const models = modelPicker(null, true), paste = async () => { let text = ''; try { text = (await navigator.clipboard.readText()).trim(); } catch { box.focus(); return toast('Allow Broker Butler to see the clipboard, then tap Paste again.'); } if (!text) return toast('Nothing is copied yet.'); write(text); if (isDealSheet(text)) sheetIn(text); else box.focus(); };
   const send = h('button', { type: 'button', class: 'round go dark', onclick: async () => {
     const text = box.value.trim(); if (!text || busy) return; box.blur(); if (isDealSheet(text)) return sheetIn(text); const plain = dealPlain(text, Data.get(id)); oops.hidden = true; if (plain) return show(text, plain); if (!aiKey) return asNote(text); busy = true; tell();
     // A long paste is read like a contract. If it turns out to be a long update, it is read as one.
@@ -527,9 +532,9 @@ function dealComposer(id) {
     try { const o = await (paper ? ask('', [], false, paper).catch(e => { if (!/checklist items/.test(e.message)) throw e; paper = null; return ask(text, []); }) : ask(text, [])); busy = false; tell(); await show(paper ? '' : text, o, [], paper || null, paper ? 'what you pasted' : '', text); } catch (e) { oops.replaceChildren(h('p', {}, e.message + '.'), btn('Try Again', () => send.click(), 'plain'), btn('Save as a Note', () => { oops.hidden = true; asNote(text); }, 'plain')); oops.hidden = false; }
     busy = false; tell();
   } });
-  const add = adder('deal-files', 'Add files', f => dealAddFiles(id, f), '', true); tell();
+  const add = adder('deal-files', 'Add files', f => dealAddFiles(id, f), '', true, navigator.clipboard?.readText && ['copy', 'Paste', paste]); tell();
   // One slim line until you tap it.
-  const slim = h('div', { class: 'composer note slim' }, oops, box, h('div', { class: 'tools', onmousedown: e => { if (document.activeElement === box) e.preventDefault(); } }, add, h('i', { class: 'gap' }), paste, send)); box.addEventListener('focus', () => slim.classList.remove('slim')); slim.addEventListener('focusout', e => { if (!slim.contains(e.relatedTarget)) setTimeout(tell); });
+  const slim = h('div', { class: 'composer note slim' }, oops, box, h('div', { class: 'tools', onmousedown: e => { if (document.activeElement === box) e.preventDefault(); } }, add, models, h('i', { class: 'gap' }), send)); box.addEventListener('focus', tell); slim.addEventListener('focusout', e => { if (!slim.contains(e.relatedTarget)) setTimeout(tell); });
   dealBox = { id, el: h('div', { class: 'dock' }, slim), slim }; return dealBox.el;
 }
 // One change in plain words: what it is, and what comes with it.

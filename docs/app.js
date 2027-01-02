@@ -1084,7 +1084,7 @@ function popUp(box, button, menu) {
   const toggle = () => { if (!menu.hidden) return close(); menu.hidden = false; menu.classList.toggle('up', button.getBoundingClientRect().bottom + menu.offsetHeight + 90 > innerHeight); button.setAttribute('aria-expanded', 'true'); addEventListener('pointerdown', outside); addEventListener('keydown', esc); menu.firstChild.focus({ preventScroll: true }); };
   return { close, toggle };
 }
-function adder(id, label, onFiles, face, anyFile) {
+function adder(id, label, onFiles, face, anyFile, extra) {
   const take = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) onFiles(f); };
   const any = h('input', { id, type: 'file', accept: anyFile ? null : 'image/*,application/pdf', multiple: true, onchange: take }), camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', onchange: take }), photos = h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: take });
   const files = async () => {
@@ -1094,7 +1094,7 @@ function adder(id, label, onFiles, face, anyFile) {
     catch (e) { if (e.name !== 'AbortError') any.click(); }
   };
   const item = (icon, name, act) => h('button', { type: 'button', role: 'menuitem', onclick: () => { pop.close(); act(); } }, ic(icon), name);
-  const menu = h('div', { class: 'menu', role: 'menu', hidden: true }, item('camera', 'Camera', () => camera.click()), item('image', 'Photos', () => photos.click()), item('file', 'Files', files));
+  const menu = h('div', { class: 'menu', role: 'menu', hidden: true }, item('camera', 'Camera', () => camera.click()), item('image', 'Photos', () => photos.click()), item('file', 'Files', files), extra && item(...extra));
   const button = h('button', { type: 'button', class: face ? 'soft' : 'round', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => matchMedia('(hover: hover) and (pointer: fine)').matches ? any.click() : pop.toggle() }, ic('plus'), face && h('span', {}, caps(face)));
   const box = h('div', { class: 'adder' }, button, menu, h('div', { hidden: true }, any, camera, photos)), pop = popUp(box, button, menu);
   return box;
