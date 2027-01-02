@@ -147,7 +147,7 @@ ${last ? 'Leave "ask" empty. Use what you know.' : 'Leave "ask" empty unless the
 The deal: ${JSON.stringify({ now: d.look.now?.name || 'payments done', transferNow: d.look.trans?.name || 'done', brokersFee: d.look.fees.map(f => ({ amount: f.amount || undefined, upon: f.name, collected: !!f.at })), notarized: d.notary || 'day not known', newTitle: d.titled || undefined, sellerTax: d.cwt ? 'withholding' : 'CGT' })}
 Its steps, in order, with their items: ${JSON.stringify(d.look.steps.map(s => ({ step: s.name, items: s.items.map(x => ({ item: d.look.items.indexOf(x) + 1, title: x.title, who: x.who, done: !!x.at, date: x.date || undefined, note: x.note || undefined, checklist: !x.at && x.subs.length ? x.subs.map((y, i) => `${i}: ${y.t}${y.at ? ' (done)' : ''}`) : undefined })) })))}
 Message: ${JSON.stringify(note)}${told.length ? '\nYou asked, and the broker answered: ' + JSON.stringify(told) : ''}`;
-  const deal = (note, key, pick, d, told = [], last = false) => call([{ text: dealPrompt(note, d, told, last) }], key, t => readDeal(t, d), 45000, [LINE.find(m => m[0] === pick), GOOD, MANY].filter((m, i, all) => m && all.indexOf(m) === i));
+  const deal = (note, key, pick, d, told = [], last = false) => call([{ text: dealPrompt(note, d, told, last) }], key, t => readDeal(t, d), 20000, [LINE.find(m => m[0] === pick), GOOD, MANY].filter((m, i, all) => m && all.indexOf(m) === i));
   // A contract, or any long text about a deal, becomes a deal sheet: the same fixed layout the skills write (DEAL_SHEET, from skills/). The app then reads the sheet itself.
   // This is done once or twice per deal, so the best reader goes first.
   const sheetPrompt = (d, told, last) => `${DEAL_SHEET}

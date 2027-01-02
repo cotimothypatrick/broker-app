@@ -145,22 +145,41 @@ function dealOffer(id) {
   sheet(h('h2', { tabindex: -1, autofocus: true }, 'Add an Offer'), chips, field('Amount', amount), btn('Save', () => { const n = Parse.amount(amount.value); if (!n) return toast('Type the amount, like 90M.'); closeSheet(); dealPut(id, plan => dealSwap(plan, 'offer', x => ({ ...x, at: x.at || Date.now() })), 'Offer saved.', now => ({ offers: [...(now.offers || []), { by, amount: n, at: Date.now() }] })); }), btn('Cancel', closeSheet, 'plain'));
 }
 // One place for everything about an item, like a reminder on the phone: the words, who, the day and time, a note, and a checklist.
+// The day, the time and the calendar of one item. Edit Item and Remind Me share it.
+function dealWhen(x, start = '') {
+  let due = x.date || start, time = x.time || '', moved = !x.date && !!start, wheel = false;
+  const cal = h('input', { type: 'checkbox', checked: x.rem ? !!x.cal : true }), clock_ = h('div'), calRow = h('label', { class: 'check' }, cal, h('span', {}, 'Add to Google Calendar'));
+  const draw = () => { clock_.hidden = calRow.hidden = !due || !(moved || x.rem); const face = h('button', { type: 'button', class: 'face', 'aria-label': 'Time: ' + (clock(time) || 'None'), 'aria-expanded': String(wheel), onclick: () => { wheel = !wheel; if (wheel && !time) time = '09:00'; draw(); } }, time ? clock(time) : h('span', { class: 'mut' }, 'Add a Time')); clock_.replaceChildren(face); if (wheel) { const w = timeWheel(time, t => { time = t; face.textContent = clock(t); }); clock_.append(w.el, btn('No Time', () => { time = ''; wheel = false; draw(); }, 'plain')); w.start(); } };
+  const day = dayChips(due, t => { due = t; moved = true; if (!t) time = ''; draw(); }, [['Today', 0], ['Tomorrow', 1], ['In 2 Days', 2], ['Next Week', 7]], 'None'); draw();
+  return { el: [day.el, clock_, calRow], get: () => { const rem = moved ? !!due : x.rem; return { ...(moved ? { due, months: undefined, snooze: undefined } : {}), time: rem ? time : '', rem, cal: rem && cal.checked ? x.cal || crypto.randomUUID() : undefined }; },
+    warn: y => { if (y.cal && moved && (Data.status.calendar === false || Data.status.old)) toast('Saved. Google Calendar needs a one-time setup.', 'Set Up', () => go('update')); } };
+}
+// The short way to a reminder: in two days unless you pick another day. A payment has no guess, because its day is its due date.
+function dealRemind(id, item) {
+  const x = dealLook(Data.get(id)).items.find(y => y.id === item), w = dealWhen(x, x.pay ? '' : inDays(2));
+  sheet(h('h2', { tabindex: -1, autofocus: true }, x.pay ? 'Due Date' : 'Remind Me'), h('p', { class: 'mut' }, x.title), w.el, btn('Save', async () => { const y = w.get(), day = 'due' in y ? y.due : x.date; closeSheet(); await dealPut(id, plan => dealSwap(plan, item, z => ({ ...z, ...y })), day ? `${x.pay ? 'Due' : 'Reminder'}: ${dealNear({ ...x, ...y, date: day })}.` : 'No reminder.'); w.warn(y); }), btn('Cancel', closeSheet, 'plain'));
+}
+// A checklist as it is typed: one on each line, with or without a dash, or several on a line with commas between.
+// A comma stays when the line was there before, starts with a dash, or the words after it belong to the words before it.
+function dealLines(text, old = []) {
+  const had = new Set(old.map(s => s.t)), first = t => t.toLowerCase().split(/\s+/).slice(0, 2).join(' '), edited = new Set(old.filter(s => /,/.test(s.t)).map(s => first(s.t)));
+  return [...new Set(text.split('\n').flatMap(line => { const t = line.trim(); if (!t || had.has(t)) return t ? [t] : []; const own = t.replace(/^(?:[-–—*•▪◦]+|\d{1,2}[.)](?=\s))\s*/, ''); if (own !== t || edited.has(first(t))) return [own];
+    const parts = t.split(/,(?!\d)\s*/).map(x => x.trim()); return parts.slice(1).some(x => /^(?:with|without|if|including|from|for|to|by|before|after|on|at|in|of|up|until|when|which|who|where|but|so|or|as|not|plus|then|\d{4}\b|jr\b|sr\b|inc\b)/i.test(x)) ? [t] : parts.map(x => x.replace(/^and\s+/i, '')); }).filter(Boolean))];
+}
 function dealEditItem(id, item, step) {
   const d = Data.get(id), v = dealLook(d), x = v.items.find(y => y.id === item) || dealItem('', { step: step || v.now?.id || v.steps[0]?.id, date: '' }), made = !v.items.includes(x), money = h('input', { type: 'text', autocomplete: 'off', placeholder: '10M', value: dealMoney(x) ? short(dealMoney(x)).slice(1) : '' });
-  const name = h('input', { type: 'text', autocomplete: 'off', value: x.title, placeholder: 'Collect the keys' }), note = h('textarea', { rows: 1, class: 'grow', placeholder: 'Ask for the guard’s number' }), list = h('textarea', { rows: 2, class: 'grow lines', placeholder: 'One on each line' }), to = choose(v.steps.map(s => [s.id, s.name]), x.step); note.value = x.note || ''; list.value = x.subs.map(s => s.t).join('\n');
-  let who = (x.who || '').split(' + ').filter(Boolean), due = x.date, time = x.time || '', moved = false, wheel = false; const own = who.filter(w => !DEAL_WHO.includes(w)).join(', '), other = h('input', { type: 'text', autocomplete: 'off', 'aria-label': 'Someone Else', placeholder: 'Name or office', value: own }); let typed = !!own; who = who.filter(w => DEAL_WHO.includes(w));
+  const name = h('input', { type: 'text', autocomplete: 'off', value: x.title, placeholder: 'Collect the keys' }), note = h('textarea', { rows: 1, class: 'grow', placeholder: 'Ask for the guard’s number' }), list = h('textarea', { rows: 2, class: 'grow lines', placeholder: '- Full set of keys\n- Gate remotes\n- Association clearance' }), to = choose(v.steps.map(s => [s.id, s.name]), x.step); note.value = x.note || ''; list.value = x.subs.map(s => s.t).join('\n');
+  let who = (x.who || '').split(' + ').filter(Boolean); const own = who.filter(w => !DEAL_WHO.includes(w)).join(', '), other = h('input', { type: 'text', autocomplete: 'off', 'aria-label': 'Someone Else', placeholder: 'Name or office', value: own }); let typed = !!own; who = who.filter(w => DEAL_WHO.includes(w));
   const people = h('div', { class: 'chips wrap' }), drawWho = () => { other.hidden = !typed; people.replaceChildren(...DEAL_WHO.map(w => h('button', { type: 'button', 'aria-pressed': String(who.includes(w)), onclick: () => { who = who.includes(w) ? who.filter(y => y !== w) : [...who, w]; drawWho(); } }, w)), h('button', { type: 'button', 'aria-pressed': String(typed), onclick: () => { typed = !typed; drawWho(); if (typed) other.focus(); } }, 'Someone Else')); }; drawWho();
-  const cal = h('input', { type: 'checkbox', checked: x.rem ? !!x.cal : true }), clock_ = h('div'), calRow = h('label', { class: 'check' }, cal, h('span', {}, 'Add to Google Calendar'));
-  const drawTime = () => { clock_.hidden = calRow.hidden = !due || !(moved || x.rem); const face = h('button', { type: 'button', class: 'face', 'aria-label': 'Time: ' + (clock(time) || 'None'), 'aria-expanded': String(wheel), onclick: () => { wheel = !wheel; if (wheel && !time) time = '09:00'; drawTime(); } }, time ? clock(time) : h('span', { class: 'mut' }, 'Add a Time')); clock_.replaceChildren(face); if (wheel) { const w = timeWheel(time, t => { time = t; face.textContent = clock(t); }); clock_.append(w.el, btn('No Time', () => { time = ''; wheel = false; drawTime(); }, 'plain')); w.start(); } };
-  const day = dayChips(due, t => { due = t; moved = true; if (!t) time = ''; drawTime(); }, [['Today', 0], ['Tomorrow', 1], ['In 2 Days', 2], ['Next Week', 7]], 'None');
+  const when_ = dealWhen(x);
   const save = async () => {
-    const title = name.value.trim(); if (!title) { toast('Type what has to be done.'); return name.focus(); } const sum = x.pay && money.value.trim() ? Parse.amount(money.value) : 0; if (x.pay && money.value.trim() && !sum) { toast('Type the amount, like 10M.'); return money.focus(); } const lines = list.value.split('\n').map(t => t.trim()).filter(Boolean), rem = moved ? !!due : x.rem, all = [...who, typed && other.value.trim()].filter(Boolean).join(' + ') || 'Me';
-    const { step: _, date: __, pay: ___, ...was } = x, next = { ...was, ...(x.pay ? { amount: sum || undefined } : {}), title: caps(title), who: all, note: note.value.trim(), subs: lines.map(t => x.subs.find(s => s.t === t) || { t: t[0].toUpperCase() + t.slice(1), at: 0 }), ...(moved ? { due, months: undefined, snooze: undefined } : {}), time: rem ? time : '', rem, cal: rem && cal.checked ? x.cal || crypto.randomUUID() : undefined };
+    const title = name.value.trim(); if (!title) { toast('Type what has to be done.'); return name.focus(); } const sum = x.pay && money.value.trim() ? Parse.amount(money.value) : 0; if (x.pay && money.value.trim() && !sum) { toast('Type the amount, like 10M.'); return money.focus(); } const lines = dealLines(list.value, x.subs), all = [...who, typed && other.value.trim()].filter(Boolean).join(' + ') || 'Me';
+    const { step: _, date: __, pay: ___, ...was } = x, next = { ...was, ...(x.pay ? { amount: sum || undefined } : {}), title: caps(title), who: all, note: note.value.trim(), subs: lines.map(t => x.subs.find(s => s.t === t) || { t: t[0].toUpperCase() + t.slice(1), at: 0 }), ...when_.get() };
     closeSheet(); await dealPut(id, plan => plan.some(s => s.id === to.value && s.items.some(y => y.id === x.id)) ? dealSwap(plan, x.id, y => ({ ...next, at: y.at })) : plan.map(s => { const y = { ...s, items: s.items.filter(y => y.id !== x.id) }; return s.id === to.value ? dealInto(y, next) : y; }), made ? next.title + ' added.' : 'Saved.');
-    if (next.cal && moved && (Data.status.calendar === false || Data.status.old)) toast('Saved. Google Calendar needs a one-time setup.', 'Set Up', () => go('update'));
+    when_.warn(next);
   };
-  sheet(h('h2', { tabindex: -1, autofocus: true }, made ? 'Add an Item' : 'Edit Item'), field('What Has to Be Done', name), x.pay && field('Amount', money), h('h3', {}, 'Who'), people, other, h('h3', {}, x.pay ? 'Due Date' : 'Remind Me'), day.el, clock_, calRow, field('Note (Optional)', note), field('Checklist (Optional)', list), field('Step', to), btn('Save', save),
-    !made && btn('Remove', () => { closeSheet(); dealPut(id, plan => plan.map(s => ({ ...s, items: s.items.filter(y => y.id !== x.id) })), 'Removed: ' + x.title + '.'); }, 'plain bad'), btn('Cancel', closeSheet, 'plain')); drawTime();
+  sheet(h('h2', { tabindex: -1, autofocus: true }, made ? 'Add an Item' : 'Edit Item'), field('What Has to Be Done', name), x.pay && field('Amount', money), h('h3', {}, 'Who'), people, other, h('h3', {}, x.pay ? 'Due Date' : 'Remind Me'), when_.el, field('Checklist (Optional)', list), field('Note (Optional)', note), field('Step', to), btn('Save', save),
+    !made && btn('Remove', () => { closeSheet(); dealPut(id, plan => plan.map(s => ({ ...s, items: s.items.filter(y => y.id !== x.id) })), 'Removed: ' + x.title + '.'); }, 'plain bad'), btn('Cancel', closeSheet, 'plain'));
 }
 // A list to put in order: up with the arrow, out with the cross.
 function dealSort(rows, name) { const ul = h('ul', { class: 'rows order' }), draw = () => ul.replaceChildren(...rows.map((x, i) => h('li', {}, h('span', { class: 'body' }, h('b', {}, name(x))), i > 0 && h('button', { type: 'button', class: 'icon', 'aria-label': 'Move up: ' + name(x), onclick: () => { rows.splice(i - 1, 0, ...rows.splice(i, 1)); draw(); } }, '↑'), h('button', { type: 'button', class: 'icon', 'aria-label': 'Remove ' + name(x), onclick: () => { rows.splice(i, 1); draw(); } }, '×')))); draw(); return ul; }
@@ -309,7 +328,7 @@ function viewDeal(id) {
   const subLine = (x, s, i) => h('li', {}, h('button', { type: 'button', class: 'sub' + (s.at ? ' on' : ''), 'aria-pressed': String(!!s.at), onclick: () => dealSub(id, x.id, i) }, h('i', {}, !!s.at && ic('check')), h('span', {}, s.t)));
   const line = x => { const key = 'row/' + x.id, on = dealOpened.get(key);
     return [h('li', { class: x.at ? 'off own' : '' }, dealCircle(id, x), h('button', { type: 'button', class: 'body', 'aria-expanded': String(!!on), 'aria-label': 'Details: ' + x.title, onclick: () => { dealOpened.set(key, !on); render(); } }, h('b', {}, x.title), dealHint(x, d)), dealChip(x.who)),
-      on && h('li', { class: 'subs' }, x.note && h('p', {}, x.note), h('ul', {}, x.subs.map((s, i) => subLine(x, s, i)), !d.closed && dealAdder('Add to the Checklist', n => h('li', {}, h('span', { class: 'sub' }, h('i'), h('span', {}, n.title))), n => put(plan => dealSwap(plan, x.id, y => ({ ...y, subs: [...y.subs, { t: n.title, at: 0 }] }))))), btn('Edit Item', () => dealEditItem(id, x.id), 'plain'))]; };
+      on && h('li', { class: 'subs' }, h('div', { class: 'itemacts' }, !x.at && !d.closed && btn(x.pay ? 'Set Due Date' : 'Remind Me', () => dealRemind(id, x.id), 'soft', 'bell'), btn('Edit Item', () => dealEditItem(id, x.id), 'soft', 'note')), x.note && h('p', {}, x.note), h('ul', {}, x.subs.map((s, i) => subLine(x, s, i)), !d.closed && dealAdder('Add to the Checklist', n => h('li', {}, h('span', { class: 'sub' }, h('i'), h('span', {}, n.title))), n => put(plan => dealSwap(plan, x.id, y => ({ ...y, subs: [...y.subs, ...dealLines(n.title).filter(t => !y.subs.some(s => s.t === t)).map(t => ({ t: t[0].toUpperCase() + t.slice(1), at: 0 }))] }))))))]; };
   const lines = s => (s.left.length ? s.left : s.items).map(line);
   const body = s => { const done = s.items.filter(x => x.at), old = dealOpened.get('done/' + s.id), city = dealCityNote(d, s.id);
     return [city && h('p', { class: 'citynote' }, h('b', {}, dealCity(d) + ': '), city), h('ul', { class: 'rows steps_' }, lines(s), !d.closed && dealAdder('Add an Item', x => h('li', {}, h('span', { class: 'tick' }, h('i')), h('span', { class: 'body' }, h('b', {}, x.title)), dealChip('Me')), x => put(plan => plan.map(y => y.id === s.id ? dealInto(y, x) : y)))),
@@ -424,9 +443,21 @@ const dealFile = (d, x) => { const name = x.type?.startsWith('image/') ? 'JPG' :
 // One box and one button: type it, paste it, or add a file. A small change is saved right away and can be undone. A contract shows what it found first.
 // The box is built once for each deal, so your words stay while the page changes.
 let dealBox = { id: '' }, dealRead = () => {}; const dealWords = new Map();
+// The day the deed was notarized or the new title came out needs no AI when that is all the message says.
+function dealPlain(text, d) {
+  const t = text.trim().replace(/[.!]+$/, '').replace(/\s+/g, ' '), deed = '(?:the )?(?:doas|deed(?: of (?:absolute )?sale)?)', got = t.match(new RegExp(`^(?:${deed} (?:was |is |has been |got )?notari[sz]ed|notari[sz]ed ${deed})(?: on)? (.+)$`, 'i')), title = !got && t.match(/^(?:the )?new title (?:was |is |came )?(?:released|issued|out)(?: on)? (.+)$/i), date = (got || title) && dealSaid((got || title)[1]); if (!date) return null;
+  return { updates: date === (got ? d.notary : d.titled) ? [] : [{ do: got ? 'notarized' : 'titled', date }], ask: [] };
+}
+// A past day in words. Without a year it is the last time that day came around. Numbers only, like 11/4, can be read two ways, so those go to the AI.
+function dealSaid(s) {
+  if (/^(?:today|kanina|ngayon)$/i.test(s)) return inDays(0); if (/^(?:yesterday|kahapon)$/i.test(s)) return inDays(-1);
+  const m = s.match(/^([a-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?(?:,? (\d{4}))?$/i) || (s.match(/^(\d{1,2})(?:st|nd|rd|th)? ([a-z]{3,9})\.?(?:,? (\d{4}))?$/i) || []).map((x, i, a) => i === 1 ? a[2] : i === 2 ? a[1] : x); if (!m.length) return '';
+  const n = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'].findIndex(x => x.startsWith(m[1].toLowerCase()) || m[1].toLowerCase() === 'sept' && x === 'september'); if (n < 0) return '';
+  const on = y => { const at = new Date(y, n, +m[2]); return at.getMonth() === n ? `${y}-${String(n + 1).padStart(2, '0')}-${String(+m[2]).padStart(2, '0')}` : ''; }, year = +inDays(0).slice(0, 4), date = m[3] ? on(+m[3]) : on(year) > inDays(0) ? on(year - 1) : on(year); return date <= inDays(0) ? date : '';
+}
 function dealComposer(id) {
   if (dealBox.id === id) return dealBox.el;
-  let busy = false; const box = h('textarea', { rows: 1, value: dealWords.get(id) || '', placeholder: 'What’s the latest?', 'aria-label': 'Update', oninput: () => { dealWords.set(id, box.value); tell(); } });
+  let busy = false; const box = h('textarea', { rows: 1, value: dealWords.get(id) || '', placeholder: 'What’s the latest?', 'aria-label': 'Update', oninput: () => { dealWords.set(id, box.value); oops.hidden = true; tell(); } }), oops = h('div', { class: 'oops', role: 'alert', hidden: true });
   const tell = () => { const none = !box.value.trim(); send.hidden = none && !busy && !!navigator.clipboard?.readText; paste.hidden = !send.hidden; send.disabled = none || busy; send.setAttribute('aria-label', busy ? 'Reading your update' : 'Save Update'); send.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('go')); }, write = t => { box.value = t; dealWords.set(id, t); tell(); };
   const look = () => { const d = Data.get(id); return { ...d, look: dealLook(d) }; }, answers = told => told.map(x => ({ q: x.q, a: dealHide(Data.get(id), x.a) }));
   const ask = async (text, told, last, files) => files ? AI.sheet(files, aiKey, look(), answers(told), last) : AI.deal(dealHide(Data.get(id), text), aiKey, modelNow(true).id, look(), answers(told), last);
@@ -446,10 +477,10 @@ function dealComposer(id) {
   // A phone keyboard can cut a long paste. This takes the whole text from the clipboard, and a deal sheet opens right away.
   const paste = h('button', { type: 'button', class: 'model', onclick: async () => { let text = ''; try { text = (await navigator.clipboard.readText()).trim(); } catch { box.focus(); return toast('Allow Broker Butler to see the clipboard, then tap Paste again.'); } if (!text) return toast('Nothing is copied yet.'); write(text); if (isDealSheet(text)) sheetIn(text); else box.focus(); } }, 'Paste');
   const send = h('button', { type: 'button', class: 'round go dark', onclick: async () => {
-    const text = box.value.trim(); if (!text || busy) return; box.blur(); if (isDealSheet(text)) return sheetIn(text); if (!aiKey) return asNote(text); busy = true; tell();
+    const text = box.value.trim(); if (!text || busy) return; box.blur(); if (isDealSheet(text)) return sheetIn(text); const plain = dealPlain(text, Data.get(id)); oops.hidden = true; if (plain) return show(text, plain); if (!aiKey) return asNote(text); busy = true; tell();
     // A long paste is read like a contract. If it turns out to be a long update, it is read as one.
     let paper = text.length > 800 && [{ text: dealHide(Data.get(id), text) }];
-    try { const o = await (paper ? ask('', [], false, paper).catch(e => { if (!/checklist items/.test(e.message)) throw e; paper = null; return ask(text, []); }) : ask(text, [])); busy = false; tell(); await show(paper ? '' : text, o, [], paper || null, paper ? 'what you pasted' : '', text); } catch (e) { toast(e.message + '. Your words are still here.', 'Try Again', () => send.click(), 'Save as a Note', () => asNote(text)); }
+    try { const o = await (paper ? ask('', [], false, paper).catch(e => { if (!/checklist items/.test(e.message)) throw e; paper = null; return ask(text, []); }) : ask(text, [])); busy = false; tell(); await show(paper ? '' : text, o, [], paper || null, paper ? 'what you pasted' : '', text); } catch (e) { oops.replaceChildren(h('p', {}, e.message + '.'), btn('Try Again', () => send.click(), 'plain'), btn('Save as a Note', () => { oops.hidden = true; asNote(text); }, 'plain')); oops.hidden = false; }
     busy = false; tell();
   } });
   const add = adder('deal-files', 'Add files', async f => {
@@ -459,7 +490,7 @@ function dealComposer(id) {
     for (const x of kept) if (DEAL_TEXT.includes(dealExt(x.name)) && isDealSheet(await new Blob([x.data]).text())) return dealRead([x]);
     toast(kept.length < f.length ? plural(f.length - kept.length, 'file') + ' could not be added. Files under 30 MB work.' : 'Added. Saving to Drive in the background.', ...(aiKey && kept.some(dealReads) ? ['Read with AI', () => dealRead(kept.filter(dealReads))] : []));
   }, '', true); tell();
-  dealBox = { id, el: h('div', { class: 'dock' }, h('div', { class: 'composer note' }, box, h('div', { class: 'tools' }, add, h('i', { class: 'gap' }), paste, send))) }; return dealBox.el;
+  dealBox = { id, el: h('div', { class: 'dock' }, h('div', { class: 'composer note' }, oops, box, h('div', { class: 'tools' }, add, h('i', { class: 'gap' }), paste, send))) }; return dealBox.el;
 }
 // One change in plain words: what it is, and what comes with it.
 function dealDescribe(d, u, deed) {
