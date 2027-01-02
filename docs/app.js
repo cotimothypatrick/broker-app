@@ -967,7 +967,7 @@ function viewListings() {
   const search = h('input', { type: 'search', value: query, placeholder: 'Search area, price or source', 'aria-label': 'Search listings', oninput: e => { query = e.target.value; draw(); } });
   const select = btn('Select', () => { picked = new Set(); draw(); }, 'small');
   const add = iconBtn('plus', 'New Listing', () => go('add'));
-  const draw = () => {
+  const dock = noteCard(), draw = () => {
     const all = listings(), quick = Object.keys(QUICK).filter(k => k !== 'Condos' || filter === k || all.some(QUICK.Condos)), m = more;
     // Each filter in use is a chip. Tap it to take it off.
     const used = [m.type && [kind({ type: m.type }), { type: '' }], m.deal && [m.deal === 'rent' ? 'For Rent' : 'For Sale', { deal: '', min: undefined, max: undefined }], m.place && [m.place.slice(2), { place: '' }], ...['tenants', 'condition'].map(k => m[k] && [caps(m[k]), { [k]: '' }]), (m.min || m.max) && [[m.min && 'From ' + short(m.min), m.max && (m.min ? 'to ' : 'Up to ') + short(m.max)].filter(Boolean).join(' '), { min: undefined, max: undefined }], m.off && [m.off === 'hold' ? 'On Hold' : 'Sold, Rented or Off', { off: false }]].filter(Boolean);
@@ -977,11 +977,11 @@ function viewListings() {
     box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, cost(l)), h('span', {}, Data.title(l, tag(l))), held(l) && h('small', { class: 'held' }, 'On Hold'), h('small', {}, listed(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : gone(l)), listed(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)), listed(l) && l.landOnly && h('small', {}, 'Lot Value Only'))));
     if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap + and paste one the way you received it.'));
     foot.replaceChildren(...(picked ? [btn(picked.size ? `Send ${plural(picked.size, 'listing')}` : 'Select the listings to send', () => { if (picked.size) { const ids = [...picked]; picked = null; go('send-' + ids.join(',')); } }), btn('Cancel', () => { picked = null; draw(); }, 'plain')] : []));
-    foot.hidden = !picked; select.hidden = add.hidden = !!picked;
+    foot.hidden = !picked; select.hidden = add.hidden = dock.hidden = !!picked;
   };
   const foot = h('div', { class: 'foot' });
   draw();
-  return [head('Listings', listings().length > 1 && select, add), listings().length > 5 && search, chipBar, box, foot];
+  return [head('Listings', listings().length > 1 && select, add), listings().length > 5 && search, chipBar, box, foot, dock];
 }
 // Private photos stay in the listing and are never picked for sending. You can still tap one to add it for one send.
 const isPrivate = p => p.look === 'private';
@@ -1678,7 +1678,7 @@ function viewPeople() {
   chips.append(...['All', 'Clients', 'Cobrokers'].map(r => h('button', { type: 'button', 'aria-pressed': String(r === tab), onclick: () => { tab = r; only = ''; render(); } }, r)));
   sub.append(...CLIENT.map(t => h('button', { type: 'button', 'aria-pressed': String(t === only), onclick: () => { only = only === t ? '' : t; render(); } }, t + 's')));
   const search = h('input', { type: 'search', value: peopleQuery, placeholder: 'Search a name or number', 'aria-label': 'Search people', oninput: e => { peopleQuery = e.target.value; draw(); } }); draw();
-  return [head('People', iconBtn('plus', 'Add a person', () => go('pe-new'))), search, chips, sub, list];
+  return [head('People', iconBtn('plus', 'Add a person', () => go('pe-new'))), search, chips, sub, list, noteCard()];
 }
 function peopleRows(q) {
   const all = Data.list('person').sort((a, b) => a.name.localeCompare(b.name)), show = q ? suggest.find(q, 100) : all.filter(p => tab === 'All' || (tab === 'Cobrokers' ? has(p, 'Cobroker') : only ? has(p, only) : CLIENT.some(t => has(p, t))));
@@ -1728,7 +1728,7 @@ function describe(u) {
   if (u.do === 'viewing') return [visit(u) + (u.who ? ' with ' + u.who : ''), [l && titled(l), u.what, dayText(u.date) + ' ' + clock(u.time)].filter(Boolean).join('. ')];
   if (u.do === 'wants') return ['Update what ' + u.who + ' wants', wantText(u)];
   if (u.do === 'log') return ['Add to ' + u.who + '’s notes', u.text];
-  return [{ price: 'Change the price', rent: 'Change the monthly rent', lastPrice: 'Save the lowest price', status: 'Change the status', remarks: 'Add a private note' }[u.field], `${titled(l)}: ${u.field === 'rent' ? monthly(u.value) : /rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.field === 'status' ? ({ active: 'Active', hold: 'On Hold', off: 'Off the Market' })[u.value] || caps(u.value) : u.value}`];
+  return [{ price: 'Change the price', rent: 'Change the monthly rent', lastPrice: 'Save the lowest price', status: 'Change the status', remarks: 'Add a private note', nego: 'Change the price terms' }[u.field], `${titled(l)}: ${u.field === 'nego' ? (u.value ? 'Negotiable' : 'Not negotiable') : u.field === 'rent' ? monthly(u.value) : /rice/.test(u.field) ? short(u.value) + (u.field === 'lastPrice' ? ', kept private' : '') : u.field === 'status' ? ({ active: 'Active', hold: 'On Hold', off: 'Off the Market' })[u.value] || caps(u.value) : u.value}`];
 }
 async function apply(u) {
   if (u.do === 'listing' && u.field === 'status') return setStatus(u.listing, u.value);
@@ -1740,35 +1740,74 @@ async function apply(u) {
   if (u.do === 'wants') return Data.save({ id: p.id }, o => ({ wants: { ...o.wants, ...Object.fromEntries(Object.entries({ types: u.types.length ? u.types : undefined, rent: u.rent, areas: u.areas, max: u.max, minLot: u.minLot, text: u.text }).filter(x => x[1])) } }));
   return Data.make('task', { type: u.do, ...(u.do === 'viewing' ? { meet: !!u.meet, cal: true, with: gs.length > 1 ? gs : [] } : {}), person: p?.id || '', listing: u.listing || '', what: u.what, date: u.date, time: u.time || '' });
 }
-// The note box lives in Today. It is built once, so what you typed and the suggestions stay while the rest of the page changes.
+// ---- The AI box ----
+// The same box on every tab and in a deal: one slim line that grows when you tap it. The arrow is the only thing that asks Google AI.
+// o: words (what was typed before), save (keeps it), name, plain (handles text that needs no AI, and says so), run (reads it), bare (without a key), other (a way out when the AI fails), add (the + button, given paste).
+function aiBox(o) {
+  let busy = false; const box = h('textarea', { rows: 1, value: o.words, placeholder: 'What’s the latest?', 'aria-label': 'Update', oninput: () => { o.save(box.value); oops.hidden = true; tell(); } }), oops = h('div', { class: 'oops', role: 'alert', hidden: true }), models = modelPicker(null, true);
+  const tell = () => { const none = !box.value.trim(); slim.classList.toggle('slim', none && !busy && document.activeElement !== box); models.hidden = !aiKey; send.disabled = none || busy; send.setAttribute('aria-label', busy ? 'Reading your update' : 'Save Update'); send.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('go')); };
+  const write = t => { box.value = t; o.save(t); tell(); }, clear = t => { if (box.value.trim() === t) write(''); };
+  // A phone keyboard can cut a long paste. This takes the whole text from the clipboard.
+  const paste = async () => { let text = ''; try { text = (await navigator.clipboard.readText()).trim(); } catch { box.focus(); return toast('Allow Broker Butler to see the clipboard, then tap Paste again.'); } if (!text) return toast('Nothing is copied yet.'); write(text); if (!o.pasted?.(text)) box.focus(); };
+  const send = h('button', { type: 'button', class: 'round go dark', onclick: async () => {
+    const text = box.value.trim(); if (!text || busy) return; box.blur(); oops.hidden = true; if (o.plain?.(text)) return; if (!aiKey) return o.bare(text); busy = true; tell();
+    try { const then = await o.run(text); busy = false; tell(); await then?.(); } catch (e) { oops.replaceChildren(h('p', {}, e.message + '.'), btn('Try Again', () => send.click(), 'plain'), btn(o.other[0], () => { oops.hidden = true; o.other[1](text); }, 'plain')); oops.hidden = false; }
+    busy = false; tell();
+  } });
+  const slim = h('div', { class: 'composer note slim' }, h('i', { class: 'aimark' }, ic('spark')), oops, box, h('div', { class: 'tools', onmousedown: e => { if (document.activeElement === box) e.preventDefault(); } }, o.add(navigator.clipboard?.readText && ['copy', 'Paste', paste]), models, h('i', { class: 'gap' }), send));
+  box.addEventListener('focus', tell); slim.addEventListener('focusout', e => { if (!slim.contains(e.relatedTarget)) setTimeout(tell); }); tell();
+  return { el: h('div', { class: 'dock' }, slim), slim, write, clear, tell };
+}
+// The words of a deal or a listing that a message can name: the number and the street.
+const namedIn = (text, name) => { const a = Parse.flat(String(name).split(',')[0]).replace(/\b(?:st|street|ave|avenue|road|rd|drive)\b/g, '').replace(/\s+/g, ' ').trim(); return a.length > 3 && ` ${Parse.flat(text).replace(/\b(?:st|street|ave|avenue|road|rd|drive)\b/g, '').replace(/\s+/g, ' ')} `.includes(` ${a} `); };
+// A message that names one open deal, and no listing or other person, goes straight to that deal.
+function loneDeal(text) {
+  const deals = Data.list('deal').filter(dealOpen), hit = deals.filter(d => namedIn(text, dealName(d))); if (hit.length !== 1) return null; const d = hit[0], own = [d.person, d.seller, d.broker, d.listing];
+  return Data.list('person').some(p => !own.includes(p.id) && p.name.includes(' ') && namedIn(text, p.name)) || listings().some(l => !own.includes(l.id) && !namedIn(dealName(d), titled(l)) && namedIn(text, titled(l))) || listings().some(l => namedIn(text, titled(l))) && /\b(?:price|asking|negotiable|nego|listing|sold|off the market|on hold)\b/i.test(text) ? null : d;
+}
+// Saves many changes as one, so one Undo takes them all back.
+async function saveAll(run, say) {
+  const KINDS = ['person', 'listing', 'task', 'deal', 'lead'], now = () => new Map(KINDS.flatMap(k => Data.list(k)).map(r => [r.id, r])), was = now(); await run(); const undo = [];
+  for (const [id, r] of now()) { const old = was.get(id); if (!old) undo.push(() => Data.remove(id)); else if (r !== old) { const keys = [...new Set([...Object.keys(r), ...Object.keys(old)])].filter(k => k !== 'updated' && JSON.stringify(r[k]) !== JSON.stringify(old[k])); if (keys.length) undo.push(() => Data.save({ id, ...Object.fromEntries(keys.map(k => [k, old[k]])) })); } }
+  toast(say, 'Undo', async () => { for (const f of undo.reverse()) await f(); render(); }); render();
+}
+// Reads a message from any tab. A small change is saved right away with Undo. Several changes are shown first. News about a deal is read again with that deal's own steps.
+async function readNews(text, clear) {
+  const alone = loneDeal(text); if (alone) { const talk = dealTalk(alone.id, clear, true), plain = dealPlain(text, alone); return plain ? () => talk.show(text, plain) : talk.run(text); }
+  const want = modelNow(true), got = await AI.ask(text, aiKey, want.id, onTab()), by = readBy(want);
+  // The AI is asked here. What it gives back shows or saves the answer.
+  const end = async (o, told = []) => {
+    const ups = o.updates.filter(u => !['deal', 'new'].includes(u.do)), fresh = o.updates.find(u => u.do === 'new'), deals = o.updates.filter(u => u.do === 'deal');
+    if (!ups.length && !deals.length && fresh) { return () => { if (begun(draft)) return toast('You have an unfinished listing. Save or clear it first, then try again.', 'Open It', () => go('add')); draft = { raw: text }; clear(text); go('add'); }; }
+    if (!ups.length && deals.length === 1) { const talk = dealTalk(deals[0].deal, clear, true); return talk.run(text); }
+    const rows = ups.map(u => ({ say: describe(u), run: () => apply(u) }));
+    for (const x of deals) { const d = Data.get(x.deal), talk = dealTalk(d.id, clear, true), r = await talk.ask(x.text, told, true), deed = r.updates.find(u => u.do === 'notarized')?.date || d.notary; if (!r.updates.length) rows.push({ say: [dealName(d) + ': Note', x.text], run: () => dealKeep(d.id, [], x.text) }); for (const u of r.updates) rows.push({ say: dealDescribe(d, u, deed).map((t, i) => i ? t : dealName(d) + ': ' + t), deal: d.id, u, text: x.text }); }
+    if (!rows.length) return () => toast(o.question ? 'It can’t answer questions yet. For now it only saves updates.' : 'Nothing to save was found. Try adding a name or a date.');
+    const save = on => { clear(text); return saveAll(async () => { for (const r of on) if (r.run) await r.run(); for (const id of new Set(on.filter(r => r.deal).map(r => r.deal))) { const mine = on.filter(r => r.deal === id); await dealKeep(id, mine.map(r => r.u), mine[0].text); } }, on.length > 1 ? 'Saved: ' + on.map(r => r.say[0]).join('. ') + '.' : on[0].say.filter(Boolean).join('. ').split('\n')[0].replace(/\.?$/, '.')); };
+    if (rows.length < 4 && !fresh) return () => save(rows);
+    const ticks = rows.map(r => [r, h('input', { type: 'checkbox', checked: true })]);
+    return () => sheet(h('h2', { tabindex: -1, autofocus: true }, 'Save These?'), h('ul', { class: 'rows' }, ticks.map(([r, c]) => h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, r.say[0]), r.say[1] && h('small', {}, r.say[1])))))), fresh && h('p', { class: 'mut' }, 'It also has a new property. Add that one in Listings.'), h('p', { class: 'mut by' }, by),
+      btn('Save', () => { const on = ticks.filter(x => x[1].checked).map(x => x[0]); if (!on.length) return toast('Tick what to save first.'); closeSheet(); return save(on); }), btn('Cancel', closeSheet, 'plain'));
+  };
+  if (!got.ask.length) return end(got);
+  return () => dealAsk(got.ask.length > 1 ? 'A Few Questions' : 'One Question', got.ask, async more => { const then = await end(await AI.ask(text, aiKey, want.id, onTab(), more), more); if ($('sheet').open) { closeSheet(); await then(); } }, async () => { closeSheet(); try { await (await end(got))(); } catch (e) { toast(e.message + '. Your words are still here.'); } });
+}
+const onTab = () => TABS.find(t => t[0] === shown)?.[1] || 'Today';
+// Files from a tab go where you say.
+function placeFiles(files) {
+  const ok = files.filter(f => f.size && f.size <= MAX), pics = ok.filter(docFiles), to = (icon, name, run) => ({ icon, name, run });
+  if (!ok.length) return toast('Files under 30 MB work.');
+  const fresh = pics.length === ok.length && to('home', 'New Listing', async () => { const all = []; for (const f of pics) try { all.push(await Store.addPhoto(f, all.length)); } catch {} if (begun(draft)) await oldDraft(all); go('add'); }), kit = to('kit', 'Toolkit', () => kitAdd(ok)), deals = Data.list('deal').filter(dealOpen).map(d => to('deal', dealName(d), async () => { go('deal-' + d.id); await dealAddFiles(d.id, ok); }));
+  const rows = (shown === 'kit' ? [kit, ...deals, fresh] : shown === 'deals' ? [...deals, fresh, kit] : [fresh, ...deals, kit]).filter(Boolean);
+  sheet(dealGrab(), h('h2', { tabindex: -1, autofocus: true }, 'Where Does This Go?'), rows.map(r => h('button', { type: 'button', class: 'menurow', onclick: () => { closeSheet(); r.run(); } }, ic(r.icon), h('span', {}, r.name))));
+}
+// The box of the tabs. It is built once, so what you typed stays when you go from one tab to another.
 let noteBox = null;
 function noteCard() {
-  if (noteBox) { noteBox.querySelector('.picker').hidden = !aiKey; return noteBox; }
-  let busy = false;
-  const box = h('textarea', { rows: 1, value: noteText, placeholder: 'What just happened?', 'aria-label': 'Note', oninput: () => { noteText = box.value; tell(); } });
-  const write = t => { noteText = box.value = t; tell(); }, tell = () => { const none = !noteText.trim(); save.disabled = none || busy; read.disabled = none || busy; read.setAttribute('aria-label', busy ? 'Reading your note' : 'Read with AI'); read.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('spark')); };
-  // What the AI suggests opens in a sheet. Nothing is saved until you say so.
-  const suggest = (ups, by) => {
-    if (!ups.length) return toast('Nothing to update was found. Try adding a name or a date.');
-    const rows = ups.map(u => [u, h('input', { type: 'checkbox', checked: true })]);
-    sheet(h('h2', { tabindex: -1, autofocus: true }, 'Suggested Updates'), h('ul', { class: 'rows' }, rows.map(([u, c]) => { const [a, b] = describe(u); return h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, a), h('small', {}, b)))); })), h('p', { class: 'mut by' }, by),
-      btn('Save', async e => { e.currentTarget.disabled = true; let n = 0; for (const [u, c] of rows) if (c.checked) { await apply(u); n++; } closeSheet(); if (n) { write(''); toast(`${plural(n, 'update')} saved.`); } render(); }), btn('Cancel', closeSheet, 'plain'));
-  };
-  const read = arrowButton(async () => {
-    if (!noteText.trim() || busy) return; if (!aiKey) return go('ai');
-    busy = true; tell(); box.blur();
-    try { const want = modelNow(true); suggest(await AI.ask(noteText, aiKey, want.id), readBy(want)); } catch (e) { toast(e.message + '. Your note is still here.', 'Try Again', () => read.click()); }
-    busy = false; tell();
-  });
-  // The arrow keeps the note as it is, as a reminder for tomorrow.
-  const save = h('button', { type: 'button', class: 'round go dark', 'aria-label': 'Remind Me Tomorrow', onclick: async () => {
-    const text = noteText.trim(); if (!text) return; write(''); box.blur();
-    const t = await Data.make('task', { type: 'followup', person: '', what: text, date: inDays(1) }); render();
-    toast('Saved for tomorrow.', 'Change', () => editTask(Data.get(t.id)), 'Undo', async () => { await Data.remove(t.id); if (!noteText.trim()) write(text); render(); });
-  } }, ic('go'));
-  const models = modelPicker(null, true); models.hidden = !aiKey; tell();
-  // The whole bar is kept, not only the box, so building the page again never takes the box off the screen.
-  return noteBox = h('div', { class: 'dock' }, h('div', { class: 'composer note' }, box, h('div', { class: 'tools' }, models, h('i', { class: 'gap' }), read, save)));
+  if (!noteBox) { const later = async text => { noteBox.clear(text); const t = await Data.make('task', { type: 'followup', person: '', what: text, date: inDays(1) }); render(); toast('Saved for tomorrow.', 'Change', () => editTask(Data.get(t.id)), 'Undo', async () => { await Data.remove(t.id); if (!noteText.trim()) noteBox.write(text); render(); }); };
+    const sheetIn = text => { if (!isDealSheet(text)) return false; const all = Data.list('deal').filter(dealOpen), hit = all.filter(d => namedIn(text, dealName(d))), open = d => { dealTalk(d.id, () => noteBox.clear(text), true).sheetIn(text); }; if (!all.length) { toast('Add the deal in Transactions first, then paste the sheet there.'); return true; } if (hit.length === 1) { open(hit[0]); return true; } sheet(dealGrab(), h('h2', { tabindex: -1, autofocus: true }, 'Which Deal Is This For?'), all.map(d => h('button', { type: 'button', class: 'menurow', onclick: () => { closeSheet(); open(d); } }, ic('deal'), h('span', {}, dealName(d))))); return true; };
+    noteBox = aiBox({ words: noteText, save: t => { noteText = t; }, plain: sheetIn, pasted: sheetIn, run: text => readNews(text, t => noteBox.clear(t)), bare: later, other: ['Save as a Reminder', later], add: paste => adder('tab-files', 'Add files', placeFiles, '', true, paste) }); }
+  noteBox.tell(); noteBox.el.hidden = false; return noteBox.el;
 }
 
 // ---- Settings and connection ----
