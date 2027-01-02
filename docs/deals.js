@@ -242,7 +242,7 @@ function dealHide(d, text) {
 // The same opening questions for every deal. What is different about a deal comes out in the answers, and in what the AI asks after that.
 function dealOpening(d) {
   const v = dealLook(d), at = v.next ? DEAL_KEYS.indexOf(v.next.key) : 99, kinds = Object.keys(DEAL_KINDS).slice(0, -1).filter(k => !v.left.some(x => x.kind === k));
-  return [{ q: 'Where Is It Now?', a: DEAL_SPOTS.map(x => x[0]), on: DEAL_SPOTS.filter(x => DEAL_KEYS.indexOf(x[1]) <= at).pop()?.[0] || DEAL_SPOTS[0][0] }, { q: 'Who Is It Waiting On?', a: ['The Buyer', 'The Seller', 'The Lawyers', 'A Government Office'], many: true }, { q: 'What Still Needs Settling?', a: kinds, many: true }, { q: 'Dates, Money Due or Other News', a: [], hint: 'Seller moves out Feb 15. 2M retention.' }];
+  return [{ q: 'Where Is It Now?', a: DEAL_SPOTS.map(x => x[0]), on: DEAL_SPOTS.filter(x => DEAL_KEYS.indexOf(x[1]) <= at).pop()?.[0] || DEAL_SPOTS[0][0] }, { q: 'Who Is It Waiting On?', a: ['Me', 'The Buyer', 'The Seller', 'The Lawyers', 'A Government Office'], many: true }, { q: 'What Still Needs Settling?', a: kinds, many: true }, { q: 'Dates, Money Due or Other News', a: [], hint: 'Seller moves out Feb 15. 2M retention.' }];
 }
 // Answers are tapped, or typed when none fits. Nothing is sent until you tap Continue.
 function dealAsk(title, list, send, skip) {
