@@ -1802,12 +1802,14 @@ function placeFiles(files) {
   sheet(dealGrab(), h('h2', { tabindex: -1, autofocus: true }, 'Where Does This Go?'), rows.map(r => h('button', { type: 'button', class: 'menurow', onclick: () => { closeSheet(); r.run(); } }, ic(r.icon), h('span', {}, r.name))));
 }
 // The box of the tabs. It is built once, so what you typed stays when you go from one tab to another.
+// Only the grey hint changes with the tab.
 let noteBox = null;
+const HINTS = { today: 'What just happened?', listings: 'Price change? New details?', deals: 'What’s the latest on a deal?', buyers: 'Who did you talk to?', kit: 'Anything to remember?' };
 function noteCard() {
   if (!noteBox) { const later = async text => { noteBox.clear(text); const t = await Data.make('task', { type: 'followup', person: '', what: text, date: inDays(1) }); render(); toast('Saved for tomorrow.', 'Change', () => editTask(Data.get(t.id)), 'Undo', async () => { await Data.remove(t.id); if (!noteText.trim()) noteBox.write(text); render(); }); };
     const sheetIn = text => { if (!isDealSheet(text)) return false; const all = Data.list('deal').filter(dealOpen), hit = all.filter(d => namedIn(text, dealName(d))), open = d => { dealTalk(d.id, () => noteBox.clear(text), true).sheetIn(text); }; if (!all.length) { toast('Add the deal in Transactions first, then paste the sheet there.'); return true; } if (hit.length === 1) { open(hit[0]); return true; } sheet(dealGrab(), h('h2', { tabindex: -1, autofocus: true }, 'Which Deal Is This For?'), all.map(d => h('button', { type: 'button', class: 'menurow', onclick: () => { closeSheet(); open(d); } }, ic('deal'), h('span', {}, dealName(d))))); return true; };
     noteBox = aiBox({ words: noteText, save: t => { noteText = t; }, plain: sheetIn, pasted: sheetIn, run: text => readNews(text, t => noteBox.clear(t)), bare: later, other: ['Save as a Reminder', later], add: paste => adder('tab-files', 'Add files', placeFiles, '', true, paste) }); }
-  noteBox.tell(); noteBox.el.hidden = false; return noteBox.el;
+  noteBox.el.querySelector('textarea').placeholder = HINTS[location.hash.slice(1)] || HINTS.today; noteBox.tell(); noteBox.el.hidden = false; return noteBox.el;
 }
 
 // ---- Settings and connection ----
