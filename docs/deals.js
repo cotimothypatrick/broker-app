@@ -320,7 +320,8 @@ function viewDeal(id) {
   // The payment it is on, then the later ones. The transfer is one part, with its next move in view once it has started.
   const live = s => s.left.length || !s.items.length, rest = v.steps.filter(s => s !== v.now && !s.moves && live(s)), moves = v.steps.filter(s => s.moves && live(s)), done = v.steps.filter(s => s.items.length && !s.left.length), paid = v.now && v.now.items.find(x => x.pay);
   const files = d.docs || [], log = [...(d.log || [])].reverse(), fields = d.fields || [], near = v.dates.find(x => x.step === v.now?.id && !x.pay), open = v.fees.filter(f => !f.at), ready = open.some(f => f.ready);
-  const trans = () => { const on = dealOpened.get('trans'), s = v.trans; return [dealPart('trans', 'Transfer of Title', v.started ? s.name : plural(moves.length, 'step'), () => { if (v.started && !dealOpened.has('step/' + s.id)) dealOpened.set('step/' + s.id, true); return moves.map(x => part(x, true)); }), v.started && !on && h('ul', { class: 'rows steps_ peek' }, line(s.left[0]))]; };
+  // One tap shows the rest of what it is on, in place. Steps after it follow at the same level, never one fold inside another.
+  const trans = () => { const on = dealOpened.get('trans'), s = v.trans, more = moves.filter(x => x !== s); return [dealPart('trans', 'Transfer of Title', !v.started || on && more.length ? plural(moves.length, 'step') : s.name, () => [more.length > 0 && h('h3', { class: 'stepname' }, s.name), body(s), more.map(x => part(x))]), v.started && !on && h('ul', { class: 'rows steps_ peek' }, line(s.left[0]))]; };
   return [bar('Deal', btn('Edit', () => dealEdit(id), 'small')), h('h1', { class: 'dealname' }, dealName(d)), h('p', { class: 'mut under' }, [dealWho(d), last && money(last)].filter(Boolean).join('. ')),
     d.closed ? [h('p', { class: 'mut' }, (d.closed === 'done' ? 'Closed, Done ' : 'Fell Through ') + when(d.closedAt)), btn('Open It Again', () => dealSave(id, () => ({ closed: undefined, closedAt: undefined }), 'The deal is open again.'), 'soft')] : (v.now || !v.trans) && h('div', { class: 'next' }, h('small', {}, v.now ? v.now.pay ? 'Next Payment' : 'Next Step' : 'All Steps Done'), h('div', { class: 'nexthead' }, h('p', { class: 'big' }, v.now ? v.now.name : 'Close the Deal'), v.now && btn(v.now.pay ? 'Edit Payment' : 'Edit Step', () => dealEditStep(id, v.now.id), 'plain')),
       paid && !paid.at && (dealMoney(paid) || paid.date) && h('p', { class: paid.date && paid.date < inDays(0) ? 'warn' : '' }, [dealMoney(paid) && short(dealMoney(paid)), paid.date && dealNear(paid)].filter(Boolean).join(', ')), near && near !== v.now.left[0] && h('p', { class: near.date < inDays(0) ? 'warn' : '' }, `${near.title}: ${dealNear(near)}`), !v.now && btn('Close the Deal', () => dealClose(id))),
@@ -518,4 +519,24 @@ async function dealSuggest(id, o, note, done, sheetRead) {
   const list = h('ul', { class: 'rows', hidden: true }, rows.map(([u, c]) => { const [a, b] = words(u); return h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, a), b && h('small', {}, b)))); })), all = btn('See All Details', () => { list.hidden = !list.hidden; all.querySelector('span').textContent = list.hidden ? 'See All Details' : 'Hide Details'; }, 'plain');
   sheet(h('h2', { tabindex: -1, autofocus: true }, 'Save This to the Deal?'), here && h('p', {}, words(here)[0]), h('ul', { class: 'rows tally' }, count(some('add'), 'New Items'), count(some('change', 'remove', 'skip', 'withholding', 'fee', 'payment'), 'Changed'), count(some('done', 'notarized', 'titled') + (here?.items.length || 0), 'Marked Done'), count(dates, 'Dates'), count(ups.find(u => u.do === 'terms')?.list.length, 'Key Terms')),
     old.length > 0 && h('label', { class: 'check tall' }, past, h('span', {}, `Mark ${plural(old.length, 'New Item')} in Finished Steps as Done`)), o.by && h('p', { class: 'mut by' }, o.by), btn('Save', () => { const on = rows.filter(r => r[1].checked).map(([u]) => past.checked && old.includes(u) ? { ...u, on: true, subs: u.subs.map(s => ({ ...s, at: 1 })) } : u); closeSheet(); return save(on, on.length ? plural(on.length, 'change') + ' saved.' : 'Saved in Notes.'); }), all, list, btn('Cancel', closeSheet, 'plain'));
+}
+
+// ---- Toolkit ----
+// Files you use again and again, and the papers each office asks for. The lists are the ones new deals start with.
+const KIT = 'kit';
+async function kitAdd(files) {
+  const kept = []; for (let x of files.filter(x => x.size && x.size <= MAX)) { if (!x.type) x = new File([x], x.name, { type: 'application/octet-stream' }); try { kept.push(await Store.addPhoto(x, kept.length)); } catch {} }
+  if (kept.length) { await Data.save({ id: KIT, kind: 'kit', title: 'Templates' }); await Data.attach(Data.get(KIT), kept.map(x => ({ ...x, kind: '' })), 'docs'); render(); }
+  toast(kept.length < files.length ? plural(files.length - kept.length, 'file') + ' could not be added. Files under 30 MB work.' : 'Added. Saving to Drive in the background.');
+}
+function kitList(s) {
+  const text = () => `${s.name} Requirements\n\n` + s.papers.map(x => `- ${x}`).join('\n');
+  sheet(h('h2', { tabindex: -1, autofocus: true }, s.name), h('ul', { class: 'rows papers' }, s.papers.map(x => h('li', {}, h('span', { class: 'body' }, x)))), btn('Copy', async () => { try { await navigator.clipboard.writeText(text()); closeSheet(); toast('Copied. Paste it in any chat.'); } catch { toast('Copying was blocked here.'); } }, 'main', 'copy'), btn('Close', closeSheet, 'plain'));
+}
+function viewKit() {
+  const d = Data.get(KIT), files = [...(d?.docs || [])].reverse(), input = h('input', { id: 'kit-files', type: 'file', multiple: true, hidden: true, onchange: e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) kitAdd(f); } });
+  const pick = async () => { if (!window.showOpenFilePicker) return input.click(); try { kitAdd(await Promise.all((await showOpenFilePicker({ multiple: true })).map(x => x.getFile()))); } catch (e) { if (e.name !== 'AbortError') input.click(); } };
+  const lists = dealStart_().map(s => ({ name: s.name, papers: [...new Set(s.items.filter(x => x.subs.length > 2).flatMap(x => x.subs.map(y => y.t)))] })).filter(s => s.papers.length);
+  return [head('Toolkit', iconBtn('plus', 'Add a Template', pick)), input, h('h2', {}, 'Templates'), files.length ? h('ul', { class: 'rows docs' }, files.map(x => dealFile(d, x))) : h('p', { class: 'mut' }, 'Tap + to add a file you reuse, like a contract or an SPA.'),
+    h('h2', {}, 'Requirements'), h('ul', { class: 'rows' }, lists.map(s => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => kitList(s) }, h('b', {}, s.name), h('small', {}, plural(s.papers.length, 'paper'))))))];
 }

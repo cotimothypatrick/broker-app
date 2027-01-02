@@ -103,7 +103,7 @@ function h(tag, o = {}, ...kids) {
 const ICON = {
   size: 'M5.500 5.500l13 13M5 10V5h5M19 14v5h-5', bed: 'M4 5v14M4 16h16v3M20 16v-3a3 3 0 0 0-3-3h-6v6M7.500 12h.01', bath: 'M3 12h18v1.500a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM6 12V6a2 2 0 0 1 4 0M7 18.500L6 21M17 18.500l1 2.500', car: 'M4 13l2-6.500h12l2 6.500v5H4zM4 13h16M6 18v2.500M18 18v2.500',
   tag: 'M4 4h8l8.500 8.500-7.500 7.500L4 12zM8 8h.01', pin: 'M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', list: 'M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01', next: 'M9 5l7 7-7 7',
-  today: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600L19 19M5 19l1.400-1.400M17.600 6.400L19 5', menu: 'M4 7h16M4 12h16M4 17h16', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
+  today: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600L19 19M5 19l1.400-1.400M17.600 6.400L19 5', menu: 'M3 6h18M3 12h18M3 18h18', kit: 'M4 8h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM8.500 8V5.500A1.500 1.500 0 0 1 10 4h4a1.500 1.500 0 0 1 1.500 1.500V8M3 13h6.500M14.500 13H21M9.500 11.500h5v3h-5z', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
   plus: 'M12 5v14M5 12h14', floor: 'M4 4h16v16H4zM4 11h7M11 4v4M11 14v6M14 13h6', front: 'M3 8v8M21 8v8M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3', go: 'M5 12h14M13 6l6 6-6 6', up: 'M12 19V5M6 11l6-6 6 6', spark: 'M10 4.500C10.800 9 12.500 10.700 17 11.500 12.500 12.300 10.800 14 10 18.500 9.200 14 7.500 12.300 3 11.500 7.500 10.700 9.200 9 10 4.500zM18.500 15.500c.350 1.700 1 2.350 2.500 2.700-1.500.350-2.150 1-2.500 2.700-.350-1.700-1-2.350-2.500-2.700 1.500-.350 2.150-1 2.500-2.700z', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
   camera: 'M8.500 6l1.500-2h4l1.500 2H18a2.500 2.500 0 0 1 2.500 2.500v8A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500v-8A2.500 2.500 0 0 1 6 6zM12 15.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', image: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l4.500-5 9 9M15.500 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z', file: 'M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 18v-5M9.500 15L12 12.500l2.500 2.500',
   deal: 'M7 3h10a1.500 1.500 0 0 1 1.500 1.500V21l-3.200-2-3.300 2-3.300-2-3.200 2V4.500A1.500 1.500 0 0 1 7 3zM9 8h6M9 12h6',
@@ -301,7 +301,7 @@ function photo(p, alt, cls = '') {
 }
 
 // ---- frame ----
-const TABS = [['today', 'Today', 'today'], ['listings', 'Listings', 'home'], ['deals', 'Transactions', 'deal'], ['buyers', 'People', 'buyer']];
+const TABS = [['today', 'Today', 'today'], ['listings', 'Listings', 'home'], ['deals', 'Transactions', 'deal'], ['buyers', 'People', 'buyer'], ['kit', 'Toolkit', 'kit']];
 function frame(route) {
   const on = { add: 'listings', settings: '', ai: '', update: '', note: 'today', ap: 'today', ask: 'listings', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers', deal: 'deals', dealnew: 'deals' }[route] ?? route;
   $('tabs').hidden = !link;
@@ -1910,7 +1910,7 @@ async function tidy() {
 }
 // ---- routing ----
 let dropFiles = null, turn = 0, shown = '';
-const VIEWS = { ap: [viewAppt, 1], aitest: [viewTest], ask: [viewAsk], deals: [viewDeals, 1], deal: [viewDeal, 1], dealnew: [viewNewDeal], today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewToday, 1], settings: [viewSettings], update: [viewUpdate], ai: [viewAI] };
+const VIEWS = { ap: [viewAppt, 1], aitest: [viewTest], ask: [viewAsk], deals: [viewDeals, 1], deal: [viewDeal, 1], dealnew: [viewNewDeal], today: [viewToday, 1], listings: [viewListings, 1], l: [viewListing, 1], add: [viewAdd], edit: [async id => { const l = Data.get(id); return l ? form(id, { ...l }, []) : viewListing(id); }], send: [viewSend], buyers: [viewPeople, 1], kit: [viewKit, 1], p: [viewPerson, 1], pe: [viewEditPerson], note: [viewToday, 1], settings: [viewSettings], update: [viewUpdate], ai: [viewAI] };
 // Puts the new parts in place without touching the ones that are already there, so the photo row and the note box never jump.
 function place(kids) {
   const keep = new Set(kids); for (const c of [...main.childNodes]) if (!keep.has(c)) c.remove();
