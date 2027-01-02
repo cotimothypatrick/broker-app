@@ -529,7 +529,7 @@ function dealComposer(id) {
   } });
   const add = adder('deal-files', 'Add files', f => dealAddFiles(id, f), '', true); tell();
   // One slim line until you tap it.
-  const slim = h('div', { class: 'composer note slim', onfocusout: e => { if (!slim.contains(e.relatedTarget)) tell(); } }, oops, box, h('div', { class: 'tools', onmousedown: e => { if (document.activeElement === box) e.preventDefault(); } }, add, h('i', { class: 'gap' }), paste, send)); box.addEventListener('focus', () => slim.classList.remove('slim'));
+  const slim = h('div', { class: 'composer note slim' }, oops, box, h('div', { class: 'tools', onmousedown: e => { if (document.activeElement === box) e.preventDefault(); } }, add, h('i', { class: 'gap' }), paste, send)); box.addEventListener('focus', () => slim.classList.remove('slim')); slim.addEventListener('focusout', e => { if (!slim.contains(e.relatedTarget)) setTimeout(tell); });
   dealBox = { id, el: h('div', { class: 'dock' }, slim), slim }; return dealBox.el;
 }
 // One change in plain words: what it is, and what comes with it.
