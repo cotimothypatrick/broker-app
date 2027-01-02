@@ -13,7 +13,7 @@ let p0; (async () => {
   const type = async t => { await p.getByLabel('Update', { exact: true }).fill(t); await p.locator('.dock').getByRole('button', { name: 'Save Update' }).click(); };
 
   // Marking a buyer Offered starts the deal, and its own reminder ends
-  await p.goto(HOME + '#deals'); await p.getByText('No open deals.').waitFor(); await fits('empty'); await p.goto(HOME + '#l-' + lid); await p.evaluate(id => editLead({ listing: id, name: 'Ana Sample', stage: 'Offered' }), lid); await tap('Save', S); await p.locator('#toast', { hasText: 'Deal started.' }).waitFor(); assert.equal(await p.evaluate(() => tasks().filter(t => t.lead).length), 0);
+  await p.goto(HOME + '#deals'); await p.getByText('No open deals. Tap + to start one.').waitFor(); await fits('empty'); await p.goto(HOME + '#l-' + lid); await p.evaluate(id => editLead({ listing: id, name: 'Ana Sample', stage: 'Offered' }), lid); await tap('Save', S); await p.locator('#toast', { hasText: 'Deal started.' }).waitFor(); assert.equal(await p.evaluate(() => tasks().filter(t => t.lead).length), 0);
   await undo(); await p.waitForFunction(() => !Data.list('deal').length && tasks().filter(t => t.lead).length === 1); await p.evaluate(id => dealFromLead(Data.list('lead').find(x => x.listing === id).id), lid); await p.locator('#toast').getByRole('button', { name: 'Open' }).click(); await big('Down Payment'); await p.getByText('Next Payment').waitFor(); assert((await it('offer')).at && !(await it('accept')).at); assert.equal(await p.evaluate(id => dealFromLead(Data.list('lead')[0].id), lid), false); await fits('new'); console.log('ok  an offer starts a deal');
 
   // Offers go back and forth. The payment comes last, and then the next payment takes its place

@@ -103,7 +103,7 @@ function h(tag, o = {}, ...kids) {
 const ICON = {
   size: 'M5.500 5.500l13 13M5 10V5h5M19 14v5h-5', bed: 'M4 5v14M4 16h16v3M20 16v-3a3 3 0 0 0-3-3h-6v6M7.500 12h.01', bath: 'M3 12h18v1.500a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM6 12V6a2 2 0 0 1 4 0M7 18.500L6 21M17 18.500l1 2.500', car: 'M4 13l2-6.500h12l2 6.500v5H4zM4 13h16M6 18v2.500M18 18v2.500',
   tag: 'M4 4h8l8.500 8.500-7.500 7.500L4 12zM8 8h.01', pin: 'M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 12.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z', lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3', list: 'M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01', next: 'M9 5l7 7-7 7',
-  today: 'M4 6h16M4 12h16M4 18h10', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
+  today: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600L19 19M5 19l1.400-1.400M17.600 6.400L19 5', menu: 'M4 7h16M4 12h16M4 17h16', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', buyer: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.500 3.500-7 8-7s8 2.500 8 7',
   plus: 'M12 5v14M5 12h14', floor: 'M4 4h16v16H4zM4 11h7M11 4v4M11 14v6M14 13h6', front: 'M3 8v8M21 8v8M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3', go: 'M5 12h14M13 6l6 6-6 6', up: 'M12 19V5M6 11l6-6 6 6', spark: 'M10 4.500C10.800 9 12.500 10.700 17 11.500 12.500 12.300 10.800 14 10 18.500 9.200 14 7.500 12.300 3 11.500 7.500 10.700 9.200 9 10 4.500zM18.500 15.500c.350 1.700 1 2.350 2.500 2.700-1.500.350-2.150 1-2.500 2.700-.350-1.700-1-2.350-2.500-2.700 1.500-.350 2.150-1 2.500-2.700z', more: 'M5 12h.01M12 12h.01M19 12h.01', search: 'M11 17.500a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM16 16l4.500 4.500', back: 'M15 5l-7 7 7 7', check: 'M5 12.500l4.500 4.500L19 7.500',
   camera: 'M8.500 6l1.500-2h4l1.500 2H18a2.500 2.500 0 0 1 2.500 2.500v8A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500v-8A2.500 2.500 0 0 1 6 6zM12 15.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', image: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM4 16l4.500-5 9 9M15.500 10.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z', file: 'M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 18v-5M9.500 15L12 12.500l2.500 2.500',
   deal: 'M7 3h10a1.500 1.500 0 0 1 1.500 1.500V21l-3.200-2-3.300 2-3.300-2-3.200 2V4.500A1.500 1.500 0 0 1 7 3zM9 8h6M9 12h6',
@@ -301,11 +301,11 @@ function photo(p, alt, cls = '') {
 }
 
 // ---- frame ----
-const TABS = [['today', 'Today', 'today'], ['listings', 'Listings', 'home'], ['add', 'Add', 'plus'], ['deals', 'Transactions', 'deal'], ['buyers', 'People', 'buyer']];
+const TABS = [['today', 'Today', 'today'], ['listings', 'Listings', 'home'], ['deals', 'Transactions', 'deal'], ['buyers', 'People', 'buyer']];
 function frame(route) {
-  const on = { note: 'today', ap: 'today', ask: 'listings', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers', deal: 'deals', dealnew: 'deals' }[route] || route;
+  const on = { add: 'listings', settings: '', ai: '', update: '', note: 'today', ap: 'today', ask: 'listings', l: 'listings', send: 'listings', edit: 'listings', p: 'buyers', pe: 'buyers', deal: 'deals', dealnew: 'deals' }[route] ?? route;
   $('tabs').hidden = !link;
-  $('tabs').replaceChildren(brand(), ...TABS.map(([r, n, i]) => h('a', { href: '#' + r, class: r === 'add' ? 'plus' : '', 'aria-label': r === 'add' ? n : null, 'aria-current': r === on ? 'page' : null }, h('i', {}, ic(i)), r === 'add' ? h('span', { class: 'word' }, n) : n)));
+  $('tabs').replaceChildren(brand(), ...TABS.map(([r, n, i]) => h('a', { href: '#' + r, 'aria-current': r === on ? 'page' : null }, h('i', {}, ic(i)), n)));
 }
 function badge() {
   const s = Data.status, b = $('sync');
@@ -314,7 +314,8 @@ function badge() {
   b.hidden = !text; b.textContent = text; b.className = s.old || s.sync === 'error' ? 'warn' : '';
   b.onclick = () => s.old ? go('update') : Data.sync();
 }
-const head = (title, ...right) => h('header', {}, h('h1', {}, title), h('div', { class: 'right' }, right));
+// Every tab has the same header: the menu, the title, and + for what the tab is about.
+const head = (title, ...right) => h('header', { class: 'tabhead' }, iconBtn('menu', 'Settings', () => go('settings')), h('h1', {}, title), h('div', { class: 'right' }, right));
 const brand = () => h('p', { class: 'brand' }, butler(52), 'Broker Butler');
 const butler = (w, cls) => h('img', { class: cls || null, src: 'penguin.svg', alt: '', width: w, height: Math.round(w * .867) });
 const bar = (title, right) => h('header', { class: 'top' }, iconBtn('back', 'Back', back), h('b', {}, label(title)), right || h('span', { class: 'gap' }));
@@ -939,8 +940,8 @@ function viewToday() {
   const alone = ([l, t]) => t?.wait || found(l), open = asks.filter(x => !alone(x)), gapsLine = open.length > 1 ? [{ ...needItem(open.map(x => x[0])), rank: 7 }] : open.map(([l]) => ({ ...askItem(l), rank: 7 }));
   const list = [...mine.filter(t => dueOf(t) <= now).map(taskItem), ...quiet().map(p => ({ ...quietItem(p), rank: 6 })), ...asks.filter(alone).map(([l, t]) => ({ ...askItem(l, t?.wait ? 'No Reply' : ''), late: !!t?.wait, rank: t?.wait ? 5 : 7 })), ...gapsLine, ...dealsToday()].map((x, i) => ({ ...x, i })).sort((a, b) => a.rank - b.rank || (a.at || '').localeCompare(b.at || '') || a.i - b.i);
   const soon = mine.filter(t => dueOf(t) > now), [next, ...rest] = list, show = allToday ? rest : rest.slice(0, LIMIT), done = !next && (soon.length || listings().length);
-  return [h('p', { class: 'date' }, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })), head([!done && butler(52, 'mark'), 'Today'], iconBtn('gear', 'Settings', () => go('settings'))),
-    next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.run || next.open)) : done ? h('div', { class: 'done' }, butler(150), h('b', {}, 'All done for today.'), h('p', {}, 'Your butler will keep watch.')) : h('p', { class: 'mut' }, 'Nothing to do yet. Tap + to add your first listing.'),
+  return [head([!done && butler(40, 'mark'), h('span', {}, 'Today', h('small', {}, new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })))], iconBtn('plus', 'Add a reminder or appointment', () => sheet(h('h2', {}, 'Add to Today'), btn('Reminder', () => editTask({ type: 'followup' }), 'soft'), btn('Appointment', () => editTask({ type: 'viewing' }), 'soft'), btn('Cancel', closeSheet, 'plain')))),
+    next ? h('div', { class: 'next' }, h('small', {}, 'Next'), h('ul', { class: 'rows' }, row(next)), next.act && btn(next.act, next.run || next.open)) : done ? h('div', { class: 'done' }, butler(150), h('b', {}, 'All done for today.'), h('p', {}, 'Your butler will keep watch.')) : h('p', { class: 'mut' }, 'Nothing to do yet. Add your first listing in Listings.'),
     rest.length > 0 && [h('h2', {}, 'After That', h('small', {}, String(rest.length))), h('ul', { class: 'rows' }, show.map(row))], show.length < rest.length && btn(`Show ${rest.length - show.length} More`, () => { allToday = true; render(); }, 'plain'),
     soon.length > 0 && fold('Coming up', soon.length, h('ul', { class: 'rows' }, soon.map(taskRow))),
     noteCard()];
@@ -965,6 +966,7 @@ function viewListings() {
   const box = h('div', { class: 'grid cards' }), chipBar = h("div", { class: "chips" });
   const search = h('input', { type: 'search', value: query, placeholder: 'Search area, price or source', 'aria-label': 'Search listings', oninput: e => { query = e.target.value; draw(); } });
   const select = btn('Select', () => { picked = new Set(); draw(); }, 'small');
+  const add = iconBtn('plus', 'New Listing', () => go('add'));
   const draw = () => {
     const all = listings(), quick = Object.keys(QUICK).filter(k => k !== 'Condos' || filter === k || all.some(QUICK.Condos)), m = more;
     // Each filter in use is a chip. Tap it to take it off.
@@ -973,13 +975,13 @@ function viewListings() {
     const words = Parse.flat(query).split(' ').filter(Boolean);
     const show = all.filter(l => QUICK[filter](l) && passes(l) && words.every(w => Parse.flat([titled(l), kind(l), l.city, tag(l), l.gate, l.guard, l.block, l.house, /greenhills/i.test(l.village || l.brgy) && 'GH', l.other, l.unit, l.village, l.brgy, l.via, l.tenants, l.condition, l.zoning, l.facing, l.until && 'until ' + l.until, l.city, l.address, l.source, cost(l), rents(l) && 'rent lease', l.repairs, l.furnish, l.lot, l.remarks].join(' ')).includes(w)));
     box.replaceChildren(...show.map(l => h('button', { type: 'button', class: 'card', 'aria-pressed': picked ? String(picked.has(l.id)) : null, onclick: () => { if (!picked) return go('l-' + l.id); picked.has(l.id) ? picked.delete(l.id) : picked.add(l.id); draw(); } }, picture(l, l.photos?.length ? 'tall' : ''), h('b', {}, cost(l)), h('span', {}, Data.title(l, tag(l))), held(l) && h('small', { class: 'held' }, 'On Hold'), h('small', {}, listed(l) ? [l.type && (l.address || l.block) && tag(l), sizes(l)].filter(Boolean).join(', ') || 'Details needed' : gone(l)), listed(l) && (l.lot || l.floor) && rooms(l) && h('small', {}, rooms(l)), listed(l) && l.landOnly && h('small', {}, 'Lot Value Only'))));
-    if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap Add and paste one the way you received it.'));
+    if (!show.length) box.replaceChildren(h('p', { class: 'mut wide' }, all.length ? 'Nothing matches.' : 'No listings yet. Tap + and paste one the way you received it.'));
     foot.replaceChildren(...(picked ? [btn(picked.size ? `Send ${plural(picked.size, 'listing')}` : 'Select the listings to send', () => { if (picked.size) { const ids = [...picked]; picked = null; go('send-' + ids.join(',')); } }), btn('Cancel', () => { picked = null; draw(); }, 'plain')] : []));
-    foot.hidden = !picked; select.hidden = !!picked;
+    foot.hidden = !picked; select.hidden = add.hidden = !!picked;
   };
   const foot = h('div', { class: 'foot' });
   draw();
-  return [head('Listings', listings().length > 1 && select), listings().length > 5 && search, chipBar, box, foot];
+  return [head('Listings', listings().length > 1 && select, add), listings().length > 5 && search, chipBar, box, foot];
 }
 // Private photos stay in the listing and are never picked for sending. You can still tap one to add it for one send.
 const isPrivate = p => p.look === 'private';
@@ -1766,7 +1768,7 @@ function noteCard() {
   } }, ic('go'));
   const models = modelPicker(null, true); models.hidden = !aiKey; tell();
   // The whole bar is kept, not only the box, so building the page again never takes the box off the screen.
-  return noteBox = h('div', { class: 'dock' }, h('div', { class: 'composer note' }, box, h('div', { class: 'tools' }, h('button', { type: 'button', class: 'round', 'aria-label': 'Add a reminder or appointment', onclick: () => sheet(h('h2', {}, 'Add to Today'), btn('Reminder', () => editTask({ type: 'followup' }), 'soft'), btn('Appointment', () => editTask({ type: 'viewing' }), 'soft'), btn('Cancel', closeSheet, 'plain')) }, ic('plus')), models, h('i', { class: 'gap' }), read, save)));
+  return noteBox = h('div', { class: 'dock' }, h('div', { class: 'composer note' }, box, h('div', { class: 'tools' }, models, h('i', { class: 'gap' }), read, save)));
 }
 
 // ---- Settings and connection ----

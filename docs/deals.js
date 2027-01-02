@@ -285,7 +285,7 @@ function dealCard(d) {
 }
 function viewDeals() {
   const all = Data.list('deal'), open = all.filter(dealOpen), key = d => dealLook(d).dates[0]?.date || '9', shut = all.filter(d => d.closed).sort((a, b) => b.closedAt - a.closedAt);
-  return [head('Transactions', open.length > 0 && iconBtn('plus', 'New Deal', () => dealStart())), !open.length && [h('p', { class: 'mut' }, 'No open deals.'), btn('New Deal', () => dealStart(), 'main', 'plus')], ...open.sort((a, b) => key(a).localeCompare(key(b)) || b.updated - a.updated).map(dealCard),
+  return [head('Transactions', iconBtn('plus', 'New Deal', () => dealStart())), !open.length && h('p', { class: 'mut' }, 'No open deals. Tap + to start one.'), ...open.sort((a, b) => key(a).localeCompare(key(b)) || b.updated - a.updated).map(dealCard),
     shut.length > 0 && fold('Closed', shut.length, h('ul', { class: 'rows' }, shut.map(d => h('li', {}, h('button', { type: 'button', class: 'body', onclick: () => go('deal-' + d.id) }, h('b', {}, dealName(d)), h('small', {}, `${d.closed === 'done' ? 'Done' : 'Fell Through'}, ${when(d.closedAt)}`))))))];
 }
 
