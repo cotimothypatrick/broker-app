@@ -251,6 +251,17 @@ const Data = (() => {
       try { await script({ action: 'event', id: t.id, ...(now ? JSON.parse(now) : { remove: true }) }); } catch (e) { status.calError = e.message; return; }
       await save({ id: t.id, inCal: now || undefined });
     }
+    // Reminders on a deal. Each has an id of its own, and the deal keeps what got there.
+    for (const d of [...recs.values()].filter(r => r.kind === 'deal' && (r.plan || r.calSent))) {
+      const sent = { ...d.calSent }, want = {}; let moved = false;
+      if (!d.deleted && !d.closed) for (const x of d.plan.flatMap(s => s.items)) if (x.cal && x.rem && x.due && (!x.at || x.due < today())) want[x.cal] = x.at ? sent[x.cal] : JSON.stringify({ title: x.title + ', ' + (d.title || 'Deal'), date: x.due, time: x.time || '', place: '', notes: [x.who !== 'Me' && x.who, x.note].filter(Boolean).join('\n') });
+      for (const id of new Set([...Object.keys(sent), ...Object.keys(want)])) {
+        const now = want[id]; if (now === sent[id] || now && !sent[id] && JSON.parse(now).date < today()) continue;
+        try { await script({ action: 'event', id, ...(now ? JSON.parse(now) : { remove: true }) }); } catch (e) { status.calError = e.message; break; }
+        if (now) sent[id] = now; else delete sent[id]; moved = true;
+      }
+      if (moved) await save({ id: d.id, calSent: sent }); if (status.calError) return;
+    }
   }
 
   // ---- records ----

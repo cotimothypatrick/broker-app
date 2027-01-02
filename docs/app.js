@@ -9,7 +9,7 @@ const addTag = (id, t) => t && !has(Data.get(id), t) ? Data.save({ id }, o => ({
 // A cobroker who is not buying for themselves brings a buyer.
 const bringsBuyer = p => has(p, 'Cobroker') && !has(p, 'Buyer');
 // Capital letters for names and labels: "newly renovated" becomes "Newly Renovated".
-const caps = t => typeof t !== 'string' ? t : t.replace(/(^|[ /-])([a-zñ])(?=([\w’'&]*))/g, (m, a, b, w) => a.trim() !== '-' && a && /^(?:sqm|per|or|and|the|of|to|in|meters|a|an|for|on|at|by|with|from|km|m|ft|pm|am|as|than)$/.test(b + w) ? m : a + b.toUpperCase());
+const caps = t => typeof t !== 'string' ? t : t.replace(/(^|[ /-])([a-zñ])(?![A-Z])(?=([\w’'&]*))/g, (m, a, b, w) => a.trim() !== '-' && a && /^(?:sqm|per|or|and|the|of|to|in|meters|a|an|for|on|at|by|with|from|km|m|ft|pm|am|as|than)$/.test(b + w) ? m : a + b.toUpperCase());
 // Labels, buttons and headings get capital letters too. Full sentences and questions stay as they are.
 const label = t => typeof t !== 'string' || /[?.…!:]$|[.?!] /.test(t) ? t : caps(t);
 // Short values get capital letters. Longer ones read as a sentence.
