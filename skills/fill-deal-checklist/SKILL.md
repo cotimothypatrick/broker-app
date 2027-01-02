@@ -26,6 +26,8 @@ The code block starts with the line `BROKER DEAL v1`. This is a made-up example:
 BROKER DEAL v1
 Order: Offer > Due Diligence > Contract > Conveyance + Turnover > Transfer
 Skip: Offer
+Now: Full Payment, Less Any Retention
+Not needed: Check Unpaid Taxes and Dues
 Deed date: 2027-02-10
 Seller tax: Withholding
 Commission: At the Deed and Full Payment
@@ -33,12 +35,12 @@ Commission: At the Deed and Full Payment
 [Due Diligence]
 - [x] Check the Title at the Registry of Deeds
   - Certified true copy from the Registry of Deeds
-- [ ] Collect the Seller's Corporate Papers
+- [x] Collect the Seller's Corporate Papers
   - Board resolution and secretary's certificate
   - Latest GIS
 
 [Contract]
-- [ ] Down Payment or Earnest Money Paid | 2027-01-20
+- [x] Down Payment or Earnest Money Paid | 2027-01-20
   - ₱5M manager's check to the seller
   - Get the acknowledgment receipt
 
@@ -72,6 +74,8 @@ Write a top line only when the contract or the broker says it. Leave out the res
 
 - `Order:` only when the stages do not follow the usual order, which is Offer > Due Diligence > Contract > Conveyance > Transfer > Turnover. Name all six once. Use `+` for two that happen together, such as turnover on the day the deed is signed.
 - `Skip:` stages this deal does not have, with a comma between them.
+- `Now:` the one fixed step the deal is at, in its exact words, when the broker says where the deal is. The app marks every fixed step before it as done. Write `Now: End` when all of them are done.
+- `Not needed:` fixed steps that do not apply to this deal, in their exact words, with ` ; ` between them.
 - `Deed date:` the day the deed of sale was signed and notarized, and only if that has already happened. A planned date goes on the step `Deed Signed and Notarized` instead.
 - `Seller tax:` `CGT` or `Withholding`. Withholding also covers CWT and EWT.
 - `Commission:` exactly one of `At the Deed and Full Payment`, `When the Retention Is Released`, `After the Full Transfer`, `When the eCAR Is Out`.
@@ -83,7 +87,7 @@ Write a top line only when the contract or the broker says it. Leave out the res
 - A deadline goes after ` | ` and is either `YYYY-MM-DD` or `N months after deed`, with nothing else. Any other deadline, such as "30 days after the eCAR", is a detail line.
 - Work out a date only when the contract gives both the start day and the number of days. Mention it under "Please check".
 - Details are lines that start with two spaces and `- `. Use up to eight, each under 150 characters: amounts, papers to collect, things to check.
-- `- [x]` means finished. Use it only when the paper itself proves it, such as a signed page or a receipt, or when the broker says so. A contract that says someone will pay does not prove they paid. For one finished detail, end its line with ` (done)`.
+- `- [x]` means finished. Use it only when the paper itself proves it, such as a signed page or a receipt, or when the broker says so. When the broker says the deal is past a stage, tick everything under that stage except what they say is still open. A contract that says someone will pay does not prove they paid. For one finished detail, end its line with ` (done)`.
 - Write amounts as ₱5M or ₱1,234,500. Never round.
 - Keep it to 10 to 20 items. Group small things as details of one item.
 

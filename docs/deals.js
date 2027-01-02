@@ -48,7 +48,7 @@ function dealTaxDates(d) {
 // A deal from before Due Diligence was a stage (no v) does not get its fixed steps, so it does not go back.
 // Everything a screen needs to know about a deal, worked out from what was ticked.
 function dealLook(d) {
-  const ticks = d.ticks || {}, more = d.details || {}, order = dealOrder(d), skips = dealSkips(d), steps = order.flat().flatMap(k => (k === 5 && !(d.v > 1) ? [] : DEAL_PATH[k][2]).map(([key, name, who]) => ({ key, k, who, name: key === 'cgt' && d.cwt ? 'Pay Withholding Tax at the BIR' : name, on: ticks[key] || 0, skip: skips.includes(k), subs: more[key]?.steps || [], months: more[key]?.months, due: more[key] ? dealDue(d, more[key]) : '' })));
+  const ticks = d.ticks || {}, more = d.details || {}, order = dealOrder(d), skips = dealSkips(d), off = d.off || [], steps = order.flat().flatMap(k => (k === 5 && !(d.v > 1) ? [] : DEAL_PATH[k][2]).map(([key, name, who]) => ({ key, k, who, name: key === 'cgt' && d.cwt ? 'Pay Withholding Tax at the BIR' : name, on: ticks[key] || 0, skip: skips.includes(k) || off.includes(key), off: off.includes(key), subs: more[key]?.steps || [], months: more[key]?.months, due: more[key] ? dealDue(d, more[key]) : '' })));
   const items = dealItems(d), rows = items.map(x => ({ item: x.id, k: x.before, name: x.title, on: dealSettled(x), subs: x.steps, months: x.months, due: dealDue(d, x) })), left = items.filter(x => !dealSettled(x)), all = k => steps.filter(x => x.k === k).every(x => x.on || x.skip);
   const parts = order.map(ks => { const list = ks.flatMap(k => [...steps.filter(x => x.k === k && !x.skip), ...rows.filter(x => x.k === k)]), done = list.filter(x => x.on).length; return { ks, name: (a => (a.length ? a : ks).map(k => DEAL_STAGES[k]).join(' + '))(ks.filter(k => !skips.includes(k) || rows.some(x => x.k === k))), rows: list, done, skip: !list.length && ks.every(k => skips.includes(k)), full: done === list.length }; }).filter(x => x.ks.length > 1 || x.rows.length || x.skip || ![4, 5].includes(x.ks[0]));
   // The fixed steps lead, in the order of this deal. What is under Turnover has its turn too. Last comes whatever is still open on the list.
@@ -207,7 +207,7 @@ function viewDeal(id) {
     const key = 'row/' + (x.item || x.key), on = dealOpened.get(key), open = x.subs.filter(s => !s.at).length, due = x.due || !x.on && v.dates.find(y => y.key && y.key === x.key)?.date, who = v.next && !v.next.item && v.next.key === x.key ? v.next.who : '';
     const hint = x.key === 'notary' && d.notary ? dayText(d.notary) : on ? '' : x.subs.length === 1 ? x.subs[0].t : x.subs.length ? x.on || open === x.subs.length ? plural(x.subs.length, 'detail') : `${x.subs.length - open} of ${x.subs.length} done` : x.months && !due ? `${plural(x.months, 'month')} after the deed` : '';
     return [h('li', { class: x.on ? 'off own' : '' }, h('button', { type: 'button', class: 'tick' + (x.on ? ' on' : ''), 'aria-pressed': String(!!x.on), 'aria-label': x.name, onclick: () => dealSettle(id, x, !x.on) }, h('i', {}, !!x.on && ic('check'))), h('button', { type: 'button', class: 'body', 'aria-expanded': String(!!on), 'aria-label': 'Details: ' + x.name, onclick: () => { dealOpened.set(key, !on); render(); } }, h('b', {}, x.name), hint && h('small', {}, hint)), due && !x.on ? h('span', { class: due < inDays(0) ? 'late' : 'day' }, dealNear({ date: due })) : who.length > 0 && who.length < 4 && h('span', { class: 'day' }, caps(who))),
-      on && h('li', { class: 'subs' }, h('ul', {}, x.subs.map((s, i) => h('li', {}, h('button', { type: 'button', class: 'sub' + (s.at ? ' on' : ''), 'aria-pressed': String(!!s.at), onclick: () => dealSub(id, x, i) }, h('i', {}, !!s.at && ic('check')), h('span', {}, s.t))))), btn(x.subs.length || x.item ? 'Edit' : 'Add Details or a Date', () => x.key === 'notary' && x.on ? dealNotary(id) : dealItemEdit(id, x), 'plain'))];
+      on && h('li', { class: 'subs' }, h('ul', {}, x.subs.map((s, i) => h('li', {}, h('button', { type: 'button', class: 'sub' + (s.at ? ' on' : ''), 'aria-pressed': String(!!s.at), onclick: () => dealSub(id, x, i) }, h('i', {}, !!s.at && ic('check')), h('span', {}, s.t))))), btn(x.subs.length || x.item ? 'Edit' : 'Add Details or a Date', () => x.key === 'notary' && x.on ? dealNotary(id) : dealItemEdit(id, x), 'plain'), !x.item && !x.on && btn('Not Needed in This Deal', () => dealSave(id, now => ({ off: [...(now.off || []), x.key] }), 'Removed: ' + x.name + '.'), 'plain'))];
   };
   const list = a => a.length > 0 && h('ul', { class: 'rows steps_' }, a.map(line));
   const stage = (x, n) => { const k = x.ks[0], has = y => x.ks.includes(y), skipped = dealSkips(d).includes(1), todo = x.rows.filter(y => !y.on), done = x.rows.filter(y => y.on), old = dealOpened.get('done/' + k);
@@ -215,6 +215,7 @@ function viewDeal(id) {
       has(0) && [d.offers?.length > 0 && h('ul', { class: 'rows' }, [...d.offers].reverse().map(x => h('li', {}, h('div', { class: 'body' }, h('b', {}, money(x)), h('small', {}, `From the ${x.by}, ${when(x.at)}`)), h('button', { type: 'button', class: 'icon', 'aria-label': 'Remove ' + money(x), onclick: () => dealSave(id, now => ({ offers: now.offers.filter(y => y.at !== x.at) }), 'Removed.') }, '×')))), btn('Add an Offer', () => dealOffer(id), 'plain add', 'plus')],
       has(1) && (skipped || !v.steps.every(y => y.k !== 1 || y.on)) && btn(skipped ? 'Use a Contract After All' : 'Skip, Straight to the Deed', () => dealSave(id, now => ({ skip: undefined, skips: skipped ? dealSkips(now).filter(k => k !== 1) : [...dealSkips(now), 1] }), skipped ? 'The contract is back.' : 'Contract skipped.'), 'plain'),
       has(3) && taxOpen && d.ticks?.notary && (d.notary ? h('p', { class: 'mut' }, 'Tax dates are a guide. Confirm them with the BIR and the city.') : btn('Add the Notarization Date', () => dealNotary(id), 'plain add', 'plus')),
+      v.steps.filter(y => y.off && has(y.k)).map(y => btn('Bring Back: ' + y.name, () => dealSave(id, now => ({ off: now.off.filter(z => z !== y.key) }), 'It’s back.'), 'plain')),
       !x.full && done.length > 0 && [btn(old ? 'Hide Done' : `Show ${done.length} Done`, () => { dealOpened.set('done/' + k, !old); render(); }, 'plain'), old && list(done)]], !x.full && !x.skip && (has(v.at) || has(4) && n <= v.parts.findIndex(y => y.ks.includes(v.at)) + 1), x.full && !x.skip); };
   const taxOpen = v.steps.some(x => ['dst', 'cgt', 'ttax'].includes(x.key) && !x.on), pay = choose(DEAL_PAYDAY.map((n, i) => [String(i), n]), String(d.payday || 0)); pay.setAttribute('aria-label', 'When It Is Due'); pay.onchange = () => dealSave(id, () => ({ payday: +pay.value }), 'Saved.');
   const files = d.docs || [], log = [...(d.log || [])].reverse(), near = v.due && v.due.date <= inDays(30) ? v.due : null;
@@ -232,19 +233,24 @@ function viewDeal(id) {
 // A checklist in one fixed layout, which the Claude and Gemini skills write from a contract. The app reads it by itself, word for word, without AI.
 // The first line is BROKER DEAL v1. A stage is in square brackets, an item has a box, and the lines under an item are its details. Changing this layout means changing the skills too.
 const dealFlat = t => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ' ').trim();
-const isDealSheet = t => /^[\s>#*`]*(?:```\w*\s*)?[\s#*]*broker deal v1\b/i.test(t || '');
+// Found also when other words were copied with it, or when its first line was left out. What comes after the sheet is not part of it.
+const dealSheetOf = t => { t = String(t || '').replace(/\r/g, ''); const a = t.search(/^[^\n]{0,20}broker deal v1\b/im), b = /\\?\[(?:offer|due diligence|contract|conveyance|transfer|turnover)\\?\]/gi, c = (t.match(/(?:\[\s*[xX✓]?\s*\\?\]|[☐☑✅])\s*\S/g) || []).length; const from = a >= 0 ? a : c > 2 && (t.match(b) || []).length > 1 ? t.search(b) : -1; return from < 0 ? '' : t.slice(from).split(/\n\s*(?:```|[#*\s]*please check\b)/i)[0]; };
+const isDealSheet = t => !!dealSheetOf(t);
 function readDealSheet(d, text) {
   const v = dealLook(d), ups = [], odd = [], terms = [], seen = new Set(), list = []; let stage = -2, last = null;
   const find = (a, t) => a.findIndex(x => dealFlat(x) === dealFlat(t)), day = t => { const m = t.match(/^(\d{4})-(\d\d)-(\d\d)$/), x = m && new Date(+m[1], m[2] - 1, +m[3], 12); return x && AI.day(x) === t ? t : ''; };
   const when_ = t => { const m = t.match(/^(\d{1,2}) months? after (?:the )?deed$/i); return day(t) ? { date: t } : m && +m[1] > 0 && +m[1] <= 60 ? { date: '', months: +m[1] } : null; };
-  for (const raw of text.split(/\r?\n/)) {
-    const t = raw.replace(/\*\*/g, '').replace(/\\([[\]|*_])/g, '$1').replace(/^(\s*(?:[-*•]\s*)?)☐/, '$1[ ]').replace(/^(\s*(?:[-*•]\s*)?)[☑✅]/, '$1[x]').trim(); if (!t || /^```/.test(t) || isDealSheet(t)) continue;
+  const off = new Set(d.off || []); let here = null;
+  for (const raw of dealSheetOf(text).split('\n')) {
+    const t = raw.replace(/\*\*/g, '').replace(/\\([[\]|*_])/g, '$1').replace(/^(\s*(?:[-*•]\s*)?)☐/, '$1[ ]').replace(/^(\s*(?:[-*•]\s*)?)[☑✅]/, '$1[x]').trim(); if (!t || /^[^a-z0-9]*$/i.test(t) || /broker deal v1/i.test(t)) continue;
     const head = t.match(/^(?:#+\s*)?\[([^\]]{2,})\]$/), item = t.match(/^(?:[-*•]\s*)?\[\s*([xX✓]?)\s*\]\s*(.+)$/), fact = stage === -2 && t.match(/^([A-Za-z ]+):\s*(.+)$/);
     if (head) { const k = find(DEAL_STAGES, head[1]); last = null; stage = k >= 0 ? k : dealFlat(head[1]) === 'key terms' ? 9 : -1; if (stage === -1) odd.push(t); continue; }
     if (fact) {
       const key = dealFlat(fact[1]), val = fact[2].trim(), at = x => find(DEAL_STAGES, x);
       if (key === 'order') { const order = val.split('>').map(g => g.split('+').map(at)); if (JSON.stringify(dealOrder({ order })) !== JSON.stringify(order)) odd.push(t); else if (JSON.stringify(order) !== JSON.stringify(dealOrder(d))) ups.push({ do: 'order', order }); }
       else if (key === 'skip') for (const x of val.split(',')) { const k = at(x); if (k < 0) odd.push(t); else if (!dealSkips(d).includes(k) && !v.steps.some(y => y.k === k && y.on)) ups.push({ do: 'skip', stage: k }); }
+      else if (key === 'now') { const s = v.steps.findIndex(y => dealFlat(y.name) === dealFlat(val) || y.key === 'cgt' && /^pay (?:cgt|withholding)/i.test(val)); if (s >= 0 || dealFlat(val) === 'end') here = s < 0 ? v.steps.length : s; else odd.push(t); }
+      else if (key === 'not needed') for (const x of val.split(';')) { const y = v.steps.find(y => dealFlat(y.name) === dealFlat(x)); if (!y) odd.push(t); else if (!y.skip && !y.on) { off.add(y.key); ups.push({ do: 'off', step: y.key }); } }
       else if (key === 'deed date' && day(val)) { if (val !== d.notary) ups.push({ do: 'notarized', date: val }); }
       else if (key === 'seller tax' && /^(?:cgt|withholding)$/i.test(val)) { if (/^w/i.test(val) && !d.cwt) ups.push({ do: 'withholding' }); }
       else if (key === 'commission' && find(DEAL_PAYDAY, val) >= 0) { const n = find(DEAL_PAYDAY, val); if (n !== (d.payday || 0) && !d.paid) ups.push({ do: 'payday', when: n }); }
@@ -253,13 +259,14 @@ function readDealSheet(d, text) {
     if (item && stage >= 0 && stage < 9) { const [title, ...more] = item[2].split('|').map(x => x.trim()), due = more.length ? when_(more.join('|')) : {}; if (!due) odd.push(t); list.push(last = { title, stage, on: !!item[1], steps: [], done: [], date: '', ...due }); continue; }
     const line = t.replace(/^[-*•]\s*/, ''); if (stage === 9) terms.push(line); else if (last && !item) { const done = /\s*\(done\)$/i; if (done.test(line)) last.done.push(last.steps.length); last.steps.push(line.replace(done, '')); } else odd.push(t);
   }
-  const names = { [dealFlat('Pay CGT at the BIR')]: 'cgt', [dealFlat('Pay Withholding Tax at the BIR')]: 'cgt' }, signed = ups.some(u => u.do === 'notarized');
+  const names = { [dealFlat('Pay CGT at the BIR')]: 'cgt', [dealFlat('Pay Withholding Tax at the BIR')]: 'cgt' }, signed = ups.some(u => u.do === 'notarized'), gone = ups.filter(u => u.do === 'skip').map(u => u.stage);
+  const past = here === null ? [] : v.steps.slice(0, here).filter(x => !x.on && !x.skip && !off.has(x.key) && !gone.includes(x.k) && !(x.key === 'notary' && signed)).map(x => x.key); if (past.length) ups.unshift({ do: 'at', step: v.steps[here]?.key || 'end', keys: past });
   for (const x of list) {
     const flat = dealFlat(x.title); if (!flat || seen.has(flat)) { odd.push(x.title); continue; } seen.add(flat);
     const dated = x.date || x.months, key = names[flat] || DEAL_PATH.flatMap(s => s[2]).find(y => dealFlat(y[1]) === flat)?.[0], step = key && v.steps.find(y => y.key === key), same = a => a.map(s => dealFlat(s.t ?? s));
     if (step) {
-      const steps = x.steps.filter(t => !same(step.subs).includes(dealFlat(t))); if (steps.length || dated && !(x.months ? x.months === step.months : x.date === step.due)) ups.push({ do: 'detail', step: key, steps, date: x.date, months: x.months });
-      if (x.on && !step.on && !(key === 'notary' && signed)) ups.push({ do: 'tick', step: key }); continue;
+      const steps = x.steps.filter(t => !same(step.subs).includes(dealFlat(t))); const fresh = dated && !step.on && !(x.months ? x.months === step.months : x.date === step.due); if (steps.length || fresh) ups.push({ do: 'detail', step: key, steps, date: fresh ? x.date : '', months: fresh ? x.months : undefined });
+      if (x.on && !step.on && !past.includes(key) && !(key === 'notary' && signed)) ups.push({ do: 'tick', step: key }); continue;
     }
     const kind = Object.keys(DEAL_KINDS).slice(0, -1).find(k => dealFlat(k) === flat), old = v.items.find(y => dealFlat(y.title) === flat);
     if (old) {
@@ -269,7 +276,7 @@ function readDealSheet(d, text) {
     } else ups.push({ do: 'settle', kind: kind || 'Something Else', title: kind ? '' : caps(x.title), stage: x.stage, steps: x.steps, done: x.on ? x.steps.map((_, i) => i) : x.done, on: x.on, date: x.date, months: x.months });
   }
   const had = new Set((d.log || []).flatMap(x => x.text.split('\n'))), fresh = terms.filter(t => !had.has(t)); if (fresh.length) ups.push({ do: 'terms', list: fresh });
-  return { updates: ups, ask: [], odd, by: odd.length ? `${plural(odd.length, 'line')} could not be read: ${odd.slice(0, 5).join('; ')}` : 'Read as written, without AI.' };
+  return { updates: ups, ask: [], odd, items: list.length, whole: stage === 9, by: odd.length ? `${plural(odd.length, 'line')} could not be read: ${odd.slice(0, 5).join('; ')}` : 'Read as written, without AI.' };
 }
 // A contract or any paper on the deal, read only after a tap. Text goes without the names saved on the deal. A PDF or a photo goes as it is.
 const dealExt = n => (String(n).match(/\.(\w{1,5})$/)?.[1] || '').toLowerCase(), DEAL_TEXT = ['md', 'txt', 'csv'], dealBusy = new Set();
@@ -314,27 +321,31 @@ function dealComposer(id) {
   if (dealBox.id === id) { dealBox.el.querySelector('.picker').hidden = !aiKey; return dealBox.el; }
   let busy = false; const box = h('textarea', { rows: 1, value: dealWords.get(id) || '', placeholder: 'What’s the latest?', 'aria-label': 'Update', oninput: () => { dealWords.set(id, box.value); tell(); } });
   dealStand = () => { if (!aiKey) return go('ai'); const text = box.value.trim(); dealAsk('Bring It Up to Date', dealOpening(Data.get(id)), async told => { const o = await ask(text, told); if ($('sheet').open) show(text, o, told); }); };
-  const write = t => { box.value = t; dealWords.set(id, t); tell(); }, tell = () => { const none = !box.value.trim(); keep.disabled = read.disabled = none || busy; read.setAttribute('aria-label', busy ? 'Reading your update' : 'Read with AI'); read.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('spark')); };
+  const write = t => { box.value = t; dealWords.set(id, t); tell(); }, tell = () => { const none = !box.value.trim(); keep.disabled = read.disabled = none || busy; paste.hidden = !none || busy || !navigator.clipboard?.readText; read.hidden = !paste.hidden; read.setAttribute('aria-label', busy ? 'Reading your update' : 'Read with AI'); read.replaceChildren(busy ? h('i', { class: 'spin', 'aria-hidden': 'true' }) : ic('spark')); };
   const note = text => now => ({ log: [...(now.log || []), { at: Date.now(), text }] }), lines = told => told.map(x => `${x.q}${/\?$/.test(x.q) ? '' : ':'} ${x.a}`);
-  const ask = async (text, told, last, files) => { const want = modelNow(true), d = Data.get(id), o = await AI.deal(dealHide(d, text), aiKey, want.id, { ...d, look: dealLook(d) }, told.map(x => ({ q: x.q, a: dealHide(d, x.a) })), last, files); return { ...o, by: readBy(want) }; };
+  const ask = async (text, told, last, files) => { const d = Data.get(id);
+    if (files) { const o = await AI.sheet(files, aiKey, { ...d, look: dealLook(d) }, told.map(x => ({ q: x.q, a: dealHide(d, x.a) })), last); return { ...o, by: readBy(AI.best) + (o.odd.length ? ' ' + o.by : '') }; }
+    const want = modelNow(true), o = await AI.deal(dealHide(d, text), aiKey, want.id, { ...d, look: dealLook(d) }, told.map(x => ({ q: x.q, a: dealHide(d, x.a) })), last); return { ...o, by: readBy(want) }; };
   // Two rounds of questions at most. After that it works with what it knows.
   const show = (text, o, told = [], round = 1, files, from, pasted) => {
-    const end = () => dealSuggest(id, o.updates, o.by, () => { if (box.value.trim() === (pasted || text)) write(''); }, on => note([from ? 'From ' + from : text, ...on.flatMap(u => u.list || []), ...lines(told)].filter(Boolean).join('\n')));
+    const end = () => dealSuggest(id, o.updates, o.by, () => { if (box.value.trim() === (pasted || text)) write(''); }, on => note([from ? 'From ' + from : text, ...on.flatMap(u => u.list || []), ...lines(told)].filter(Boolean).join('\n')), !!o.items);
     return o.ask.length && round < 3 ? dealAsk(o.ask.length > 1 ? 'A Few Questions' : 'One Question', o.ask, async more => { const all = [...told, ...more], next = await ask(text, all, round === 2, files); if ($('sheet').open) show(text, next, all, round + 1, files, from, pasted); }, end) : end();
   };
-  const sheetIn = text => show('', readDealSheet(Data.get(id), text), [], 1, [], 'the deal sheet', text);
+  const sheetIn = text => { const o = readDealSheet(Data.get(id), text); show('', o.whole ? o : { ...o, by: 'There are no Key Terms, so the end may have been cut off. ' + o.by }, [], 1, [], 'the deal sheet', text); };
   dealRead = async docs => {
     if (!docs.length || dealBusy.has(id)) return;
     if (docs.length === 1 && DEAL_TEXT.includes(dealExt(docs[0].name))) try { const text = await (await Data.original(docs[0])).text(); if (isDealSheet(text)) return show('', readDealSheet(Data.get(id), text), [], 1, [], docs[0].name); } catch {}
     if (!aiKey) return go('ai'); dealBusy.add(id); dealOpened.set('files', true); render();
     try { const files = await dealParts(Data.get(id), docs), o = await ask('', [], false, files); dealBusy.delete(id); render(); show('', o, [], 1, files, and(docs.map(x => x.name))); } catch (e) { dealBusy.delete(id); render(); toast(e.message + '. The file is still on the deal.', 'Try Again', () => dealReadFiles(id, docs.map(x => x.id))); }
   };
+  // A phone keyboard can cut a long paste. This takes the whole text from the clipboard, and a deal sheet opens right away.
+  const paste = h('button', { type: 'button', class: 'model', onclick: async () => { let text = ''; try { text = (await navigator.clipboard.readText()).trim(); } catch { box.focus(); return toast('Allow Broker Butler to see the clipboard, then tap Paste again.'); } if (!text) return toast('Nothing is copied yet.'); write(text); if (isDealSheet(text)) sheetIn(text); else box.focus(); } }, 'Paste');
   const keep = h('button', { type: 'button', class: 'round go dark', 'aria-label': 'Save as a Note', onclick: async () => { const text = box.value.trim(); if (!text) return; box.blur(); if (isDealSheet(text)) return sheetIn(text); write(''); await dealSave(id, note(text), 'Note saved.'); } }, ic('go'));
   const read = arrowButton(async () => {
     const text = box.value.trim(); if (!text || busy) return; if (isDealSheet(text)) { box.blur(); return sheetIn(text); } if (!aiKey) return go('ai'); busy = true; tell(); box.blur();
-    // A long paste is read like a paper: its key terms are kept, not all of its words.
-    const paper = text.length > 800 && [{ text: dealHide(Data.get(id), text) }];
-    try { const o = await (paper ? ask('', [], false, paper) : ask(text, [])); busy = false; tell(); show(paper ? '' : text, o, [], 1, paper || undefined, paper ? 'what you pasted' : '', text); } catch (e) { toast(e.message + '. Your words are still here.', 'Try Again', () => read.click()); }
+    // A long paste is read like a contract. If it turns out to be a long update, it is read as one.
+    let paper = text.length > 800 && [{ text: dealHide(Data.get(id), text) }];
+    try { const o = await (paper ? ask('', [], false, paper).catch(e => { if (!/checklist items/.test(e.message)) throw e; paper = null; return ask(text, []); }) : ask(text, [])); busy = false; tell(); show(paper ? '' : text, o, [], 1, paper || undefined, paper ? 'what you pasted' : '', text); } catch (e) { toast(e.message + '. Your words are still here.', 'Try Again', () => read.click()); }
     busy = false; tell();
   });
   const models = modelPicker(null, true), add = adder('deal-files', 'Add files', async f => {
@@ -344,12 +355,12 @@ function dealComposer(id) {
     for (const x of kept) if (DEAL_TEXT.includes(dealExt(x.name)) && isDealSheet(await new Blob([x.data]).text())) return dealRead([x]);
     toast(kept.length < f.length ? plural(f.length - kept.length, 'file') + ' could not be added. Files under 30 MB work.' : 'Added. Saving to Drive in the background.', ...(aiKey && kept.some(dealReads) ? ['Read with AI', () => dealRead(kept.filter(dealReads))] : []));
   }, '', true); models.hidden = !aiKey; tell();
-  dealBox = { id, el: h('div', { class: 'dock' }, h('div', { class: 'composer note' }, box, h('div', { class: 'tools' }, add, models, h('i', { class: 'gap' }), read, keep))) }; return dealBox.el;
+  dealBox = { id, el: h('div', { class: 'dock' }, h('div', { class: 'composer note' }, box, h('div', { class: 'tools' }, add, models, h('i', { class: 'gap' }), paste, read, keep))) }; return dealBox.el;
 }
 function dealDescribe(d, u, deed) {
   const v = dealLook(d), x = u.item && v.items.find(i => i.id === u.item), day_ = u.date || u.months && deed && dealMonths(deed, u.months), by = [day_ && dayText(day_), u.months && `${plural(u.months, 'month')} after the deed`].filter(Boolean).join(', '), more = () => [by, ...(u.steps || [])].filter(Boolean).join('\n');
   return { at: () => [u.step === 'end' ? 'All Steps Done' : 'Now At: ' + v.steps.find(s => s.key === u.step).name, u.keys.length > 1 ? `${u.keys.length} earlier steps marked done` : 'Done: ' + v.steps.find(s => s.key === u.keys[0]).name], untick: () => ['Not Done: ' + v.steps.find(s => s.key === u.step).name, ''],
-    order: () => ['Order of Stages', u.order.map(g => g.map(k => DEAL_STAGES[k]).join(' + ')).join('\n')], skip: () => [u.stage === 1 ? 'No Contract, Straight to the Deed' : 'Skip ' + DEAL_STAGES[u.stage], ''], payday: () => ['Commission Due', DEAL_PAYDAY[u.when]], withholding: () => ['Seller Pays Withholding Tax', 'In place of CGT'],
+    off: () => ['Not Needed: ' + v.steps.find(s => s.key === u.step).name, ''], past: () => [`Mark ${plural(u.list.length, 'Item')} in Finished Stages as Done`, u.list.map(x => x.title || x.kind).join('\n')], order: () => ['Order of Stages', u.order.map(g => g.map(k => DEAL_STAGES[k]).join(' + ')).join('\n')], skip: () => [u.stage === 1 ? 'No Contract, Straight to the Deed' : 'Skip ' + DEAL_STAGES[u.stage], ''], payday: () => ['Commission Due', DEAL_PAYDAY[u.when]], withholding: () => ['Seller Pays Withholding Tax', 'In place of CGT'],
     tick: () => ['Done: ' + v.steps.find(s => s.key === u.step).name, ''], notarized: () => ['Deed Signed and Notarized', dayText(u.date)], offer: () => [`${u.by === 'Buyer' ? 'Offer' : 'Counteroffer'} ${short(u.amount)}`, 'From the ' + u.by], settle: () => [u.title || u.kind, [by, ...dealItemOf(u, 1).steps.map(s => s.t + (s.at ? ' (done)' : ''))].filter(Boolean).join('\n')], detail: () => [v.steps.find(s => s.key === u.step).name, more()],
     settled: () => [u.step === undefined ? 'Settled: ' + x.title : 'Done: ' + x.steps[u.step].t, u.step === undefined ? '' : x.title], date: () => [u.what, by], steps: () => [x.title, more()], waiting: () => ['Waiting on ' + u.on, ''], collected: () => ['Commission Collected', ''], terms: () => ['Save the Key Terms in Notes', u.list.join('\n')] }[u.do]();
 }
@@ -387,6 +398,7 @@ const dealApply = ups => now => { const at = Date.now(), o = {}, get = k => k ==
     if (u.do === 'untick') { o.ticks = { ...get('ticks'), [u.step]: 0 }; if (u.step === 'notary') o.notary = undefined; }
     if (u.do === 'skip') { o.skips = [...(o.skips || dealSkips(now)), u.stage]; o.skip = undefined; }
     if (u.do === 'order') o.order = u.order;
+    if (u.do === 'off') o.off = [...(get('off') || []), u.step];
     if (u.do === 'payday') o.payday = u.when;
     if (u.do === 'withholding') o.cwt = true;
     if (u.do === 'notarized') { o.notary = u.date; o.ticks = { ...get('ticks'), notary: at }; }
@@ -401,11 +413,13 @@ const dealApply = ups => now => { const at = Date.now(), o = {}, get = k => k ==
   if (o.items) o.dates = [];
   const wait = ups.find(u => u.do === 'waiting'), next = wait && dealLook({ ...now, ...o }).next; if (next) o.waiting = { step: next.key, on: wait.on };
   return o; };
-function dealSuggest(id, ups, by, done, note) {
+function dealSuggest(id, ups, by, done, note, sheetRead) {
   const d = Data.get(id); if (!d) return; if (!ups.length) { closeSheet(); return toast('No change to the deal was found.', 'Save as a Note', async () => { done(); await dealSave(id, note([]), 'Note saved.'); }); }
+  // New items under a stage this deal is already past were most likely done too. One tick decides for all of them.
+  const after = dealLook({ ...d, ...dealApply(ups)(d) }), now_ = after.step ? after.parts.findIndex(x => x.ks.includes(after.step.k)) : after.parts.length, old = ups.filter(u => sheetRead && u.do === 'settle' && !u.on && u.stage !== 4 && after.parts.findIndex(x => x.ks.includes(u.stage)) < now_); if (old.length) ups = [{ do: 'past', list: old }, ...ups];
   const rows = ups.map(u => [u, h('input', { type: 'checkbox', checked: true })]), deed = ups.find(u => u.do === 'notarized')?.date || d.notary;
   // A long list, as from a contract, is grouped under the same headers as the deal.
   const row = ([u, c]) => { const [a, b] = dealDescribe(d, u, deed); return h('li', {}, h('label', { class: 'check tall' }, c, h('span', {}, h('b', {}, a), b && h('small', {}, b)))); }, where = ([u]) => u.do === 'skip' ? -1 : u.stage ?? (u.do === 'detail' ? dealLook(d).steps.find(s => s.key === u.step).k : -1), groups = rows.length < 7 ? [[-1, rows]] : [-1, ...dealOrder(d).flat()].map(k => [k, rows.filter(r => where(r) === k)]).filter(g => g[1].length);
   sheet(h('h2', { tabindex: -1, autofocus: true }, 'Is This Right?'), groups.map(([k, a]) => [k >= 0 && h('h3', {}, DEAL_STAGES[k]), h('ul', { class: 'rows' }, a.map(row))]), h('p', { class: 'mut by' }, by),
-    btn('Save', async () => { const on = rows.filter(r => r[1].checked).map(r => r[0]); closeSheet(); done(); await dealSave(id, now => ({ ...dealApply(on)(now), ...note(on)(now) }), on.length ? plural(on.length, 'update') + ' saved.' : 'Saved as a note.'); }), btn('Cancel', closeSheet, 'plain'));
+    btn('Save', async () => { let on = rows.filter(r => r[1].checked).map(r => r[0]); const past = on.find(u => u.do === 'past'); if (past) on = on.filter(u => u !== past).map(u => past.list.includes(u) ? { ...u, on: true, done: u.steps.length ? u.steps.map((_, i) => i) : dealNewItem(u.kind).steps.map((_, i) => i) } : u); closeSheet(); done(); for (const r of rows) if (on.includes(r[0]) && where(r) >= 0 && after.parts.findIndex(x => x.ks.includes(where(r))) >= now_) dealOpenAt(id, where(r));  await dealSave(id, now => ({ ...dealApply(on)(now), ...note(on)(now) }), on.length ? plural(on.length, 'update') + ' saved.' : 'Saved as a note.'); }), btn('Cancel', closeSheet, 'plain'));
 }

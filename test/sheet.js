@@ -1,0 +1,3 @@
+// Writes docs/sheet.js from the skill, so the app, Claude and Gemini all follow the same instructions. Run it after changing the skill: node test/sheet.js
+const fs = require('fs'), dir = __dirname + '/../', make = () => { const t = fs.readFileSync(dir + 'skills/fill-deal-checklist/SKILL.md', 'utf8'); return '// Made from skills/fill-deal-checklist/SKILL.md by test/sheet.js. Do not edit it here.\nconst DEAL_SHEET = ' + JSON.stringify(t.slice(t.indexOf('# Fill the deal checklist'), t.indexOf('## After the sheet')).trim()) + ';\n'; };
+module.exports = make; if (require.main === module) fs.writeFileSync(dir + 'docs/sheet.js', make());
